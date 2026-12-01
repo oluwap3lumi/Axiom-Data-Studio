@@ -10,7 +10,7 @@ import { ProfileView } from "@/components/profile-view";
 import { PageHeader } from "@/components/shell";
 import { Button, EmptyState, ErrorNotice, Loading, Notices, Panel, StateBadge, Tabs, Tag } from "@/components/ui";
 import { ApiError, type DatasetVersion, type Job, apiPost, downloadUrl } from "@/lib/api/client";
-import { keys, useDataset, useJob, useLineage, useProfile, useProject, useRejects, useVersions } from "@/lib/api/hooks";
+import { PROFILE_POLLS, keys, useDataset, useJob, useLineage, useProfile, useProject, useRejects, useVersions } from "@/lib/api/hooks";
 import { formatBytes, formatCount, formatDateTime, shortDigest } from "@/lib/format";
 
 type TabId = "profile" | "quality" | "preview" | "schema" | "rejects" | "versions" | "lineage";
@@ -104,9 +104,14 @@ function ProfileTab({ v }: { v: DatasetVersion }) {
       </div>
       {error !== null && <ErrorNotice error={error} />}
       {profile.isPending && <Loading label="Loading profile…" />}
-      {notFound && (
+      {notFound && profile.errorUpdateCount < PROFILE_POLLS && (
+        <div role="status">
+          <Loading label="Waiting for the profile job (it runs automatically after import)…" />
+        </div>
+      )}
+      {notFound && profile.errorUpdateCount >= PROFILE_POLLS && (
         <EmptyState title="No profile yet">
-          The profile job runs automatically after import. Check “Recent runs” on the project page, or re-run it here.
+          No profile has been computed for this version. Check “Recent runs” on the project page, or re-run it here.
         </EmptyState>
       )}
       {profile.error && !notFound && <ErrorNotice error={profile.error} onRetry={() => profile.refetch()} />}

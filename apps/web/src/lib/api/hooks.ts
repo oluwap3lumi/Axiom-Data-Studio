@@ -88,7 +88,17 @@ export function useProfile(versionId: string | undefined) {
     enabled: Boolean(versionId),
     queryFn: ({ signal }) => apiGet<ProfileReport>(`/dataset-versions/${versionId}/profile`, { signal }),
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
+    // The profile job is chained after import and may still be running when the dataset
+    // page opens: keep checking (bounded) while the profile does not exist yet.
+    refetchInterval: (q) => profileRefetchInterval(q.state.error, q.state.errorUpdateCount),
   });
+}
+
+export const PROFILE_POLLS = 30;
+
+/** Poll every 2 s while the profile is "not found" (job still running), at most PROFILE_POLLS times. */
+export function profileRefetchInterval(error: unknown, errorCount: number): number | false {
+  return error instanceof ApiError && error.status === 404 && errorCount < PROFILE_POLLS ? 2000 : false;
 }
 
 export function usePreview(versionId: string, offset: number, limit: number, basePath?: string) {
