@@ -9,6 +9,9 @@ const API_PORT = 8012;
 const WEB_PORT = 3012;
 const home = process.env.AXIOM_E2E_HOME ?? mkdtempSync(join(tmpdir(), "axiom-e2e-"));
 process.env.AXIOM_E2E_HOME = home; // keep stable across Playwright worker processes
+// CI (and AXIOM_E2E_PROD=1) tests the production build, i.e. what users run: no on-demand
+// route compilation (which took >14 s on loaded Windows runners). Requires `pnpm build`.
+const prod = Boolean(process.env.CI) || process.env.AXIOM_E2E_PROD === "1";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -25,7 +28,7 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
   },
   webServer: {
-    command: `node "${resolve(import.meta.dirname, "../../scripts/dev.mjs")}"`,
+    command: `node "${resolve(import.meta.dirname, "../../scripts/dev.mjs")}"${prod ? " --prod" : ""}`,
     url: `http://127.0.0.1:${WEB_PORT}/projects`,
     timeout: 180_000,
     reuseExistingServer: false,
