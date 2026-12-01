@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from axiom_api import jobs as jobq
 from axiom_api.persistence.db import new_id, session_scope, utcnow
 from axiom_api.persistence.models import (
+    AnalysisResult,
     Artifact,
     Dataset,
     DatasetVersion,
@@ -47,6 +48,8 @@ from axiom_engine.nodes import builtin_registry
 from axiom_engine.profiling.basic import profile_parquet
 from axiom_engine.quality.basic import check_quality
 from axiom_engine.reporting.exports import profile_csv, profile_html, quality_csv
+from axiom_engine.stats.core import run_method
+from axiom_engine.stats.registry import get_method
 from axiom_engine.storage.local import LocalArtifactStore
 
 PARQUET = "application/vnd.apache.parquet"
@@ -315,10 +318,75 @@ def handle_quality(ctx: JobContext) -> dict[str, Any]:
         return {"quality_report_id": record.id, "passed": r.passed, "failed": r.failed}
 
 
+def _analysis_title(title: str, variables: dict[str, list[str]]) -> str:
+    named = [v for vs in variables.values() for v in vs]
+    text = f"{title}: {', '.join(named)}" if named else title
+    return text if len(text) <= 200 else text[:197] + "..."
+
+
+def handle_analysis(ctx: JobContext) -> dict[str, Any]:
+    """Run a registered statistical method on a verified snapshot (same code as CLI/nodes)."""
+    method = get_method(ctx.payload["method_id"])
+    if method.version != int(ctx.payload.get("method_version", method.version)):
+        raise EngineError(
+            "method_version_unavailable",
+            f"Method {method.id} v{ctx.payload.get('method_version')} is not installed.",
+        )
+    version_id, locator, digest, schema, _, _, _ = _load_version(ctx)
+    path = ctx.store.resolve(locator)
+    if not ctx.store.verify(locator, digest):
+        raise EngineError("artifact_corrupt", "The snapshot failed checksum verification.")
+    envelope = run_method(
+        method,
+        path,
+        schema,
+        ctx.payload.get("config") or {},
+        ctx.exec_ctx,
+        dataset_version_id=version_id,
+        artifact_digest=digest,
+        run_id=ctx.run_id,
+    )
+    ctx.exec_ctx.check_cancelled()
+    out = _write(
+        ctx, "analysis.json", json.dumps(envelope.model_dump(mode="json"), ensure_ascii=False)
+    )
+    with session_scope(ctx.sessions) as s:
+        art = add_artifact(
+            s,
+            ctx.store,
+            project_id=ctx.project_id,
+            path=out,
+            kind="statistical_result",
+            media_type=MEDIA["json"],
+            run_id=ctx.run_id,
+        )
+        record = AnalysisResult(
+            id=new_id(),
+            project_id=ctx.project_id,
+            dataset_version_id=version_id,
+            run_id=ctx.run_id,
+            method_id=method.id,
+            method_version=method.version,
+            config=envelope.parameters,
+            status=envelope.status.value,
+            title=_analysis_title(method.title, envelope.result.variables),
+            n_rows=envelope.result.sample.n_rows,
+            n_used=envelope.result.sample.n_used,
+            artifact_id=art.id,
+        )
+        s.add(record)
+        return {
+            "analysis_result_id": record.id,
+            "artifact_id": art.id,
+            "status": record.status,
+        }
+
+
 HANDLERS: dict[str, Handler] = {
     "dataset.import": handle_import,
     "dataset.profile": handle_profile,
     "dataset.quality": handle_quality,
+    "analysis.run": handle_analysis,
 }
 
 __all__ = ["HANDLERS", "Handler", "Job", "JobContext"]

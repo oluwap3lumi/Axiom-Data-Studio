@@ -6,6 +6,9 @@ Accepts a portable manifest (``axiom.workflow-manifest``), a workflow document
 match the pinned digest unless ``--allow-digest-mismatch`` is passed. Uses the engine only:
 no web UI or API is needed.
 
+``axiom methods`` lists the statistical method registry; ``axiom analyze`` runs one method
+on a Parquet snapshot with the same engine code as the API runner and workflow nodes.
+
 Exit codes: 0 success, 1 run failed, 2 invalid workflow/arguments, 3 cancelled.
 """
 
@@ -203,6 +206,61 @@ def cmd_export_sql(args: argparse.Namespace) -> int:
     return 0
 
 
+def _json_arg(value: str) -> Any:
+    """Inline JSON, or ``@path`` to read JSON from a file."""
+    try:
+        text = Path(value[1:]).read_text(encoding="utf-8") if value.startswith("@") else value
+        return json.loads(text)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(f"invalid JSON argument: {exc}") from exc
+
+
+def cmd_methods(args: argparse.Namespace) -> int:
+    from axiom_engine.stats.registry import list_methods  # noqa: PLC0415 - optional extra
+
+    methods = list_methods()
+    if args.json:
+        print(json.dumps([m.model_dump(mode="json") for m in methods], indent=2))
+    else:
+        for m in methods:
+            print(f"{m.id:<22} v{m.version}  {m.family:<12} {m.title}")
+    return 0
+
+
+def cmd_analyze(args: argparse.Namespace) -> int:
+    from axiom_engine.stats.core import run_method  # noqa: PLC0415 - optional extra
+    from axiom_engine.stats.registry import get_method  # noqa: PLC0415
+
+    data = Path(args.data)
+    if not data.is_file():
+        raise CliError(f"input file not found: {args.data}")
+    schema = (
+        DatasetSchema.model_validate(_json_arg(args.schema)) if args.schema else infer_schema(data)
+    )
+    config = _json_arg(args.config)
+    if not isinstance(config, dict):
+        raise CliError("--config must be a JSON object")
+    workspace = Path(args.workspace)
+    env = run_method(
+        get_method(args.method),
+        data,
+        schema,
+        config,
+        ExecutionContext(workspace / "tmp"),
+        dataset_version_id=args.dataset_version_id,
+        artifact_digest=f"sha256:{sha256_file(data)[0]}",
+    )
+    text = json.dumps(env.model_dump(mode="json"), indent=2, ensure_ascii=False)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        print(
+            f"{env.status.value}: {env.method.id} n_used={env.result.sample.n_used} -> {args.out}"
+        )
+    else:
+        print(text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="axiom", description="Axiom Data Studio command line")
     sub = p.add_subparsers(dest="command", required=True)
@@ -221,6 +279,20 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--target", required=True)
     s.add_argument("--input", action="append", default=[], metavar="VERSION_ID=PATH")
     s.set_defaults(func=cmd_export_sql)
+    s = sub.add_parser("methods", help="list registered statistical methods")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_methods)
+    s = sub.add_parser("analyze", help="run a statistical method on a Parquet file")
+    s.add_argument("data", help="Parquet snapshot")
+    s.add_argument("--method", required=True)
+    s.add_argument("--config", default="{}", help="JSON object or @file.json")
+    s.add_argument(
+        "--schema", help="DatasetSchema JSON or @file (keeps declared units); default: inferred"
+    )
+    s.add_argument("--dataset-version-id")
+    s.add_argument("--out", help="write the result envelope here instead of stdout")
+    s.add_argument("--workspace", default=".axiom-cli")
+    s.set_defaults(func=cmd_analyze)
     return p
 
 

@@ -19,6 +19,7 @@ from axiom_engine.contracts.ingestion import (
 from axiom_engine.contracts.profile import ProfileEnvelope
 from axiom_engine.contracts.quality import QualityEnvelope
 from axiom_engine.contracts.schema import DatasetSchema
+from axiom_engine.contracts.stats import StatEnvelope
 from axiom_engine.contracts.workflow import WorkflowDocument
 
 T = TypeVar("T")
@@ -383,3 +384,33 @@ class QueryRunOut(BaseModel):
     truncated: bool
     elapsed_ms: int
     tables: dict[str, str] = Field(description="alias -> dataset version id")
+
+
+# --- statistical analysis (P3) ----------------------------------------------------------
+class AnalysisRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    method_id: str = Field(min_length=1, max_length=64)
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class AnalysisResultSummaryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    project_id: str
+    dataset_version_id: str
+    run_id: str
+    method_id: str
+    method_version: int
+    status: str
+    title: str
+    n_rows: int
+    n_used: int
+    created_at: dt.datetime
+
+
+class AnalysisResultOut(AnalysisResultSummaryOut):
+    config: dict[str, Any]
+    artifact: ArtifactOut
+    envelope: StatEnvelope

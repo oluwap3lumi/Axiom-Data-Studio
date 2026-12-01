@@ -48,6 +48,7 @@ COUNT_TABLES = (
     "node_runs",
     "profile_reports",
     "quality_reports",
+    "analysis_results",
 )
 _CHUNK = 1024 * 1024
 

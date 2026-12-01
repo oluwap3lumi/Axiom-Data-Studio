@@ -2773,10 +2773,530 @@
           }
         }
       }
+    },
+    "/api/v1/stat-methods": {
+      "get": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Read Methods",
+        "operationId": "read_methods_api_v1_stat_methods_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MethodInfo"
+                  },
+                  "title": "Response Read Methods Api V1 Stat Methods Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stat-methods/{method_id}": {
+      "get": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Read Method",
+        "operationId": "read_method_api_v1_stat_methods__method_id__get",
+        "parameters": [
+          {
+            "name": "method_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "title": "Method Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dataset-versions/{version_id}/analysis-runs": {
+      "post": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Run Analysis",
+        "operationId": "run_analysis_api_v1_dataset_versions__version_id__analysis_runs_post",
+        "parameters": [
+          {
+            "name": "version_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Version Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/analysis-results": {
+      "get": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "List Results",
+        "operationId": "list_results_api_v1_projects__project_id__analysis_results_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "dataset_version_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dataset Version Id"
+            }
+          },
+          {
+            "name": "method_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Method Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AnalysisResultSummaryOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analysis-results/{result_id}": {
+      "get": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Read Result",
+        "operationId": "read_result_api_v1_analysis_results__result_id__get",
+        "parameters": [
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Result Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisResultOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AnalysisResultOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "dataset_version_id": {
+            "type": "string",
+            "title": "Dataset Version Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "method_id": {
+            "type": "string",
+            "title": "Method Id"
+          },
+          "method_version": {
+            "type": "integer",
+            "title": "Method Version"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "n_rows": {
+            "type": "integer",
+            "title": "N Rows"
+          },
+          "n_used": {
+            "type": "integer",
+            "title": "N Used"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config"
+          },
+          "artifact": {
+            "$ref": "#/components/schemas/ArtifactOut"
+          },
+          "envelope": {
+            "$ref": "#/components/schemas/StatEnvelope"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "dataset_version_id",
+          "run_id",
+          "method_id",
+          "method_version",
+          "status",
+          "title",
+          "n_rows",
+          "n_used",
+          "created_at",
+          "config",
+          "artifact",
+          "envelope"
+        ],
+        "title": "AnalysisResultOut"
+      },
+      "AnalysisResultSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "dataset_version_id": {
+            "type": "string",
+            "title": "Dataset Version Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "method_id": {
+            "type": "string",
+            "title": "Method Id"
+          },
+          "method_version": {
+            "type": "integer",
+            "title": "Method Version"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "n_rows": {
+            "type": "integer",
+            "title": "N Rows"
+          },
+          "n_used": {
+            "type": "integer",
+            "title": "N Used"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "dataset_version_id",
+          "run_id",
+          "method_id",
+          "method_version",
+          "status",
+          "title",
+          "n_rows",
+          "n_used",
+          "created_at"
+        ],
+        "title": "AnalysisResultSummaryOut"
+      },
+      "AnalysisRunRequest": {
+        "properties": {
+          "method_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Method Id"
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method_id"
+        ],
+        "title": "AnalysisRunRequest"
+      },
       "ArtifactOut": {
         "properties": {
           "id": {
@@ -2815,6 +3335,100 @@
           "created_at"
         ],
         "title": "ArtifactOut"
+      },
+      "Assumption": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "statement": {
+            "type": "string",
+            "title": "Statement"
+          },
+          "assessable": {
+            "type": "boolean",
+            "title": "Assessable",
+            "description": "Whether Axiom runs a diagnostic for it"
+          },
+          "diagnostic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnostic"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "statement",
+          "assessable"
+        ],
+        "title": "Assumption"
+      },
+      "AssumptionCheck": {
+        "properties": {
+          "assumption_id": {
+            "type": "string",
+            "title": "Assumption Id"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "statistic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statistic"
+          },
+          "p_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Value"
+          },
+          "finding": {
+            "type": "string",
+            "enum": [
+              "no_evidence_against",
+              "evidence_against",
+              "not_assessed",
+              "violated"
+            ],
+            "title": "Finding"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "assumption_id",
+          "method",
+          "finding",
+          "note"
+        ],
+        "title": "AssumptionCheck",
+        "description": "Evidence about an assumption. A check never 'proves' an assumption holds."
       },
       "BooleanSummary": {
         "properties": {
@@ -3723,6 +4337,195 @@
         ],
         "title": "EdgeSpec"
       },
+      "EffectSize": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Low"
+          },
+          "ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci High"
+          },
+          "ci_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Level"
+          },
+          "ci_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Method"
+          },
+          "definition": {
+            "type": "string",
+            "title": "Definition"
+          },
+          "undefined_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undefined Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "value",
+          "definition"
+        ],
+        "title": "EffectSize"
+      },
+      "Estimate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "se": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Se"
+          },
+          "ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Low"
+          },
+          "ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci High"
+          },
+          "ci_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Level"
+          },
+          "ci_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Method"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "undefined_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undefined Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "Estimate"
+      },
       "EvidenceRow": {
         "properties": {
           "row_number": {
@@ -3768,6 +4571,25 @@
           "values"
         ],
         "title": "EvidenceRow"
+      },
+      "Exclusion": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason",
+          "count"
+        ],
+        "title": "Exclusion"
       },
       "HTTPValidationError": {
         "properties": {
@@ -3855,6 +4677,35 @@
           "n"
         ],
         "title": "Histogram"
+      },
+      "Hypotheses": {
+        "properties": {
+          "null": {
+            "type": "string",
+            "title": "Null"
+          },
+          "alternative": {
+            "type": "string",
+            "title": "Alternative"
+          },
+          "tail": {
+            "type": "string",
+            "enum": [
+              "two-sided",
+              "less",
+              "greater"
+            ],
+            "title": "Tail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "null",
+          "alternative",
+          "tail"
+        ],
+        "title": "Hypotheses"
       },
       "ImportOptions": {
         "properties": {
@@ -4390,6 +5241,145 @@
           "dataset_schema"
         ],
         "title": "ManifestInput"
+      },
+      "MeasurementScale": {
+        "type": "string",
+        "enum": [
+          "nominal",
+          "ordinal",
+          "interval",
+          "ratio",
+          "binary"
+        ],
+        "title": "MeasurementScale",
+        "description": "Stevens' levels of measurement plus binary. Declared by the user, never guessed for\nordinal data (an integer column can be a count, a rating or an identifier)."
+      },
+      "MethodInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "family": {
+            "type": "string",
+            "enum": [
+              "descriptive",
+              "diagnostic",
+              "inferential",
+              "predictive",
+              "causal",
+              "mechanistic",
+              "qualitative",
+              "prescriptive"
+            ],
+            "title": "Family"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "purpose": {
+            "type": "string",
+            "title": "Purpose"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/VariableRole"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "parameters_schema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Parameters Schema"
+          },
+          "assumptions": {
+            "items": {
+              "$ref": "#/components/schemas/Assumption"
+            },
+            "type": "array",
+            "title": "Assumptions"
+          },
+          "sample_requirements": {
+            "type": "string",
+            "title": "Sample Requirements"
+          },
+          "missing_policy": {
+            "type": "string",
+            "title": "Missing Policy"
+          },
+          "computation": {
+            "type": "string",
+            "title": "Computation",
+            "description": "Exactness, complexity and memory notes"
+          },
+          "outputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Outputs"
+          },
+          "interpretation_rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Interpretation Rules"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/Reference"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "library": {
+            "type": "string",
+            "title": "Library"
+          },
+          "workflow_node_type": {
+            "type": "string",
+            "title": "Workflow Node Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "family",
+          "title",
+          "purpose",
+          "roles",
+          "parameters_schema",
+          "assumptions",
+          "sample_requirements",
+          "missing_policy",
+          "computation",
+          "outputs",
+          "interpretation_rules",
+          "limitations",
+          "references",
+          "library",
+          "workflow_node_type"
+        ],
+        "title": "MethodInfo",
+        "description": "Declarative registry entry (served to the UI and the method advisor)."
       },
       "MethodRef": {
         "properties": {
@@ -4935,6 +5925,37 @@
         "title": "OnRowError",
         "description": "What to do when a row cannot be parsed or cast to the declared schema."
       },
+      "Page_AnalysisResultSummaryOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisResultSummaryOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[AnalysisResultSummaryOut]"
+      },
       "Page_DatasetOut_": {
         "properties": {
           "items": {
@@ -5160,7 +6181,8 @@
           "table",
           "profile",
           "quality_report",
-          "file"
+          "file",
+          "statistical_result"
         ],
         "title": "PortType"
       },
@@ -6040,6 +7062,31 @@
         ],
         "title": "QueryTable"
       },
+      "Reference": {
+        "properties": {
+          "citation": {
+            "type": "string",
+            "title": "Citation"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "citation"
+        ],
+        "title": "Reference"
+      },
       "RejectsOut": {
         "properties": {
           "dataset_version_id": {
@@ -6076,6 +7123,55 @@
           "rows"
         ],
         "title": "RejectsOut"
+      },
+      "ResultTable": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "columns",
+          "rows"
+        ],
+        "title": "ResultTable"
       },
       "RevisionOut": {
         "properties": {
@@ -6412,6 +7508,39 @@
         "type": "object",
         "title": "RunRequest"
       },
+      "SampleAccounting": {
+        "properties": {
+          "n_rows": {
+            "type": "integer",
+            "title": "N Rows",
+            "description": "Rows in the input table"
+          },
+          "n_used": {
+            "type": "integer",
+            "title": "N Used",
+            "description": "Rows/observations used by the computation"
+          },
+          "exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/Exclusion"
+            },
+            "type": "array",
+            "title": "Exclusions"
+          },
+          "missing_policy": {
+            "type": "string",
+            "title": "Missing Policy"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "n_rows",
+          "n_used",
+          "missing_policy"
+        ],
+        "title": "SampleAccounting"
+      },
       "ScatterResult": {
         "properties": {
           "x": {
@@ -6666,6 +7795,195 @@
         ],
         "title": "SqlExportOut"
       },
+      "StatEnvelope": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "title": "Schema Version",
+            "default": 1
+          },
+          "method": {
+            "$ref": "#/components/schemas/MethodRef"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SemanticStatus"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/InputRef"
+            },
+            "type": "array",
+            "title": "Inputs"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Parameters"
+          },
+          "population": {
+            "$ref": "#/components/schemas/Population"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/Notice"
+            },
+            "type": "array",
+            "title": "Diagnostics"
+          },
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Assumptions"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/Notice"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          },
+          "result": {
+            "$ref": "#/components/schemas/StatisticalResult"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "status",
+          "inputs",
+          "parameters",
+          "population",
+          "provenance",
+          "result"
+        ],
+        "title": "StatEnvelope"
+      },
+      "StatisticalResult": {
+        "properties": {
+          "analysis_kind": {
+            "type": "string",
+            "title": "Analysis Kind"
+          },
+          "variables": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Variables"
+          },
+          "sample": {
+            "$ref": "#/components/schemas/SampleAccounting"
+          },
+          "alpha": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alpha"
+          },
+          "hypotheses": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Hypotheses"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tests": {
+            "items": {
+              "$ref": "#/components/schemas/TestStatistic"
+            },
+            "type": "array",
+            "title": "Tests"
+          },
+          "estimates": {
+            "items": {
+              "$ref": "#/components/schemas/Estimate"
+            },
+            "type": "array",
+            "title": "Estimates"
+          },
+          "effect_sizes": {
+            "items": {
+              "$ref": "#/components/schemas/EffectSize"
+            },
+            "type": "array",
+            "title": "Effect Sizes"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/ResultTable"
+            },
+            "type": "array",
+            "title": "Tables"
+          },
+          "assumption_checks": {
+            "items": {
+              "$ref": "#/components/schemas/AssumptionCheck"
+            },
+            "type": "array",
+            "title": "Assumption Checks"
+          },
+          "interpretation": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Interpretation"
+          },
+          "charts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Charts",
+            "description": "Bounded chart data"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "analysis_kind",
+          "variables",
+          "sample"
+        ],
+        "title": "StatisticalResult"
+      },
       "TemporalSummary": {
         "properties": {
           "min": {
@@ -6698,6 +8016,109 @@
           "max"
         ],
         "title": "TemporalSummary"
+      },
+      "TestStatistic": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "statistic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statistic"
+          },
+          "df": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Df"
+          },
+          "df2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Df2"
+          },
+          "p_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Value"
+          },
+          "p_adjusted": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Adjusted"
+          },
+          "adjustment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment"
+          },
+          "exact": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exact"
+          },
+          "undefined_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undefined Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "statistic"
+        ],
+        "title": "TestStatistic"
       },
       "UploadOut": {
         "properties": {
@@ -6934,6 +8355,50 @@
           "count"
         ],
         "title": "ValueCount"
+      },
+      "VariableRole": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "scales": {
+            "items": {
+              "$ref": "#/components/schemas/MeasurementScale"
+            },
+            "type": "array",
+            "title": "Scales"
+          },
+          "min_count": {
+            "type": "integer",
+            "title": "Min Count",
+            "default": 1
+          },
+          "max_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Count",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "scales"
+        ],
+        "title": "VariableRole"
       },
       "WorkflowCreate": {
         "properties": {

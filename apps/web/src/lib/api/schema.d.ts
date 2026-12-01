@@ -704,10 +704,166 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stat-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Methods */
+        get: operations["read_methods_api_v1_stat_methods_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stat-methods/{method_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Method */
+        get: operations["read_method_api_v1_stat_methods__method_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dataset-versions/{version_id}/analysis-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Analysis */
+        post: operations["run_analysis_api_v1_dataset_versions__version_id__analysis_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/analysis-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Results */
+        get: operations["list_results_api_v1_projects__project_id__analysis_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analysis-results/{result_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Result */
+        get: operations["read_result_api_v1_analysis_results__result_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AnalysisResultOut */
+        AnalysisResultOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Dataset Version Id */
+            dataset_version_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Method Id */
+            method_id: string;
+            /** Method Version */
+            method_version: number;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** N Rows */
+            n_rows: number;
+            /** N Used */
+            n_used: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Config */
+            config: {
+                [key: string]: unknown;
+            };
+            artifact: components["schemas"]["ArtifactOut"];
+            envelope: components["schemas"]["StatEnvelope"];
+        };
+        /** AnalysisResultSummaryOut */
+        AnalysisResultSummaryOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Dataset Version Id */
+            dataset_version_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Method Id */
+            method_id: string;
+            /** Method Version */
+            method_version: number;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** N Rows */
+            n_rows: number;
+            /** N Used */
+            n_used: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** AnalysisRunRequest */
+        AnalysisRunRequest: {
+            /** Method Id */
+            method_id: string;
+            /** Config */
+            config?: {
+                [key: string]: unknown;
+            };
+        };
         /** ArtifactOut */
         ArtifactOut: {
             /** Id */
@@ -725,6 +881,41 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** Assumption */
+        Assumption: {
+            /** Id */
+            id: string;
+            /** Statement */
+            statement: string;
+            /**
+             * Assessable
+             * @description Whether Axiom runs a diagnostic for it
+             */
+            assessable: boolean;
+            /** Diagnostic */
+            diagnostic?: string | null;
+        };
+        /**
+         * AssumptionCheck
+         * @description Evidence about an assumption. A check never 'proves' an assumption holds.
+         */
+        AssumptionCheck: {
+            /** Assumption Id */
+            assumption_id: string;
+            /** Method */
+            method: string;
+            /** Statistic */
+            statistic?: number | null;
+            /** P Value */
+            p_value?: number | null;
+            /**
+             * Finding
+             * @enum {string}
+             */
+            finding: "no_evidence_against" | "evidence_against" | "not_assessed" | "violated";
+            /** Note */
+            note: string;
         };
         /** BooleanSummary */
         BooleanSummary: {
@@ -1032,6 +1223,46 @@ export interface components {
             /** To Port */
             to_port: string;
         };
+        /** EffectSize */
+        EffectSize: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number | null;
+            /** Ci Low */
+            ci_low?: number | null;
+            /** Ci High */
+            ci_high?: number | null;
+            /** Ci Level */
+            ci_level?: number | null;
+            /** Ci Method */
+            ci_method?: string | null;
+            /** Definition */
+            definition: string;
+            /** Undefined Reason */
+            undefined_reason?: string | null;
+        };
+        /** Estimate */
+        Estimate: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number | null;
+            /** Se */
+            se?: number | null;
+            /** Ci Low */
+            ci_low?: number | null;
+            /** Ci High */
+            ci_high?: number | null;
+            /** Ci Level */
+            ci_level?: number | null;
+            /** Ci Method */
+            ci_method?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Undefined Reason */
+            undefined_reason?: string | null;
+        };
         /** EvidenceRow */
         EvidenceRow: {
             /**
@@ -1043,6 +1274,13 @@ export interface components {
             values: {
                 [key: string]: number | string | boolean | null;
             };
+        };
+        /** Exclusion */
+        Exclusion: {
+            /** Reason */
+            reason: string;
+            /** Count */
+            count: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1083,6 +1321,18 @@ export interface components {
             counts: number[];
             /** N */
             n: number;
+        };
+        /** Hypotheses */
+        Hypotheses: {
+            /** Null */
+            null: string;
+            /** Alternative */
+            alternative: string;
+            /**
+             * Tail
+             * @enum {string}
+             */
+            tail: "two-sided" | "less" | "greater";
         };
         /**
          * ImportOptions
@@ -1252,6 +1502,61 @@ export interface components {
             /** Row Count */
             row_count: number;
             dataset_schema: components["schemas"]["DatasetSchema"];
+        };
+        /**
+         * MeasurementScale
+         * @description Stevens' levels of measurement plus binary. Declared by the user, never guessed for
+         *     ordinal data (an integer column can be a count, a rating or an identifier).
+         * @enum {string}
+         */
+        MeasurementScale: "nominal" | "ordinal" | "interval" | "ratio" | "binary";
+        /**
+         * MethodInfo
+         * @description Declarative registry entry (served to the UI and the method advisor).
+         */
+        MethodInfo: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: number;
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "descriptive" | "diagnostic" | "inferential" | "predictive" | "causal" | "mechanistic" | "qualitative" | "prescriptive";
+            /** Title */
+            title: string;
+            /** Purpose */
+            purpose: string;
+            /** Roles */
+            roles: components["schemas"]["VariableRole"][];
+            /** Parameters Schema */
+            parameters_schema: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Assumptions */
+            assumptions: components["schemas"]["Assumption"][];
+            /** Sample Requirements */
+            sample_requirements: string;
+            /** Missing Policy */
+            missing_policy: string;
+            /**
+             * Computation
+             * @description Exactness, complexity and memory notes
+             */
+            computation: string;
+            /** Outputs */
+            outputs: string[];
+            /** Interpretation Rules */
+            interpretation_rules: string[];
+            /** Limitations */
+            limitations: string[];
+            /** References */
+            references: components["schemas"]["Reference"][];
+            /** Library */
+            library: string;
+            /** Workflow Node Type */
+            workflow_node_type: string;
         };
         /** MethodRef */
         MethodRef: {
@@ -1426,6 +1731,17 @@ export interface components {
          * @enum {string}
          */
         OnRowError: "reject_rows" | "fail";
+        /** Page[AnalysisResultSummaryOut] */
+        Page_AnalysisResultSummaryOut_: {
+            /** Items */
+            items: components["schemas"]["AnalysisResultSummaryOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
         /** Page[DatasetOut] */
         Page_DatasetOut_: {
             /** Items */
@@ -1508,7 +1824,7 @@ export interface components {
          * PortType
          * @enum {string}
          */
-        PortType: "table" | "profile" | "quality_report" | "file";
+        PortType: "table" | "profile" | "quality_report" | "file" | "statistical_result";
         /** PortableManifest */
         PortableManifest: {
             /**
@@ -1857,6 +2173,13 @@ export interface components {
             /** Dataset Version Id */
             dataset_version_id: string;
         };
+        /** Reference */
+        Reference: {
+            /** Citation */
+            citation: string;
+            /** Url */
+            url?: string | null;
+        };
         /** RejectsOut */
         RejectsOut: {
             /** Dataset Version Id */
@@ -1871,6 +2194,22 @@ export interface components {
             rows: {
                 [key: string]: unknown;
             }[];
+        };
+        /** ResultTable */
+        ResultTable: {
+            /** Name */
+            name: string;
+            /** Columns */
+            columns: string[];
+            /** Rows */
+            rows: components["schemas"]["JsonValue"][][];
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            /** Note */
+            note?: string | null;
         };
         /** RevisionOut */
         RevisionOut: {
@@ -2004,6 +2343,23 @@ export interface components {
              */
             use_cache: boolean;
         };
+        /** SampleAccounting */
+        SampleAccounting: {
+            /**
+             * N Rows
+             * @description Rows in the input table
+             */
+            n_rows: number;
+            /**
+             * N Used
+             * @description Rows/observations used by the computation
+             */
+            n_used: number;
+            /** Exclusions */
+            exclusions?: components["schemas"]["Exclusion"][];
+            /** Missing Policy */
+            missing_policy: string;
+        };
         /**
          * ScatterResult
          * @description Bounded point sample for a scatter plot of two numeric columns.
@@ -2095,12 +2451,94 @@ export interface components {
              */
             inputs: string[];
         };
+        /** StatEnvelope */
+        StatEnvelope: {
+            /**
+             * Schema Version
+             * @default 1
+             */
+            schema_version: number;
+            method: components["schemas"]["MethodRef"];
+            status: components["schemas"]["SemanticStatus"];
+            /** Inputs */
+            inputs: components["schemas"]["InputRef"][];
+            /** Parameters */
+            parameters: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            population: components["schemas"]["Population"];
+            /** Diagnostics */
+            diagnostics?: components["schemas"]["Notice"][];
+            /** Assumptions */
+            assumptions?: string[];
+            /** Warnings */
+            warnings?: components["schemas"]["Notice"][];
+            /** Limitations */
+            limitations?: string[];
+            provenance: components["schemas"]["Provenance"];
+            result: components["schemas"]["StatisticalResult"];
+        };
+        /** StatisticalResult */
+        StatisticalResult: {
+            /** Analysis Kind */
+            analysis_kind: string;
+            /** Variables */
+            variables: {
+                [key: string]: string[];
+            };
+            sample: components["schemas"]["SampleAccounting"];
+            /** Alpha */
+            alpha?: number | null;
+            hypotheses?: components["schemas"]["Hypotheses"] | null;
+            /** Tests */
+            tests?: components["schemas"]["TestStatistic"][];
+            /** Estimates */
+            estimates?: components["schemas"]["Estimate"][];
+            /** Effect Sizes */
+            effect_sizes?: components["schemas"]["EffectSize"][];
+            /** Tables */
+            tables?: components["schemas"]["ResultTable"][];
+            /** Assumption Checks */
+            assumption_checks?: components["schemas"]["AssumptionCheck"][];
+            /** Interpretation */
+            interpretation?: string[];
+            /**
+             * Charts
+             * @description Bounded chart data
+             */
+            charts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Duration Ms */
+            duration_ms?: number | null;
+        };
         /** TemporalSummary */
         TemporalSummary: {
             /** Min */
             min: string | null;
             /** Max */
             max: string | null;
+        };
+        /** TestStatistic */
+        TestStatistic: {
+            /** Name */
+            name: string;
+            /** Statistic */
+            statistic: number | null;
+            /** Df */
+            df?: number | null;
+            /** Df2 */
+            df2?: number | null;
+            /** P Value */
+            p_value?: number | null;
+            /** P Adjusted */
+            p_adjusted?: number | null;
+            /** Adjustment */
+            adjustment?: string | null;
+            /** Exact */
+            exact?: boolean | null;
+            /** Undefined Reason */
+            undefined_reason?: string | null;
         };
         /** UploadOut */
         UploadOut: {
@@ -2179,6 +2617,25 @@ export interface components {
             value: number | string | boolean | null;
             /** Count */
             count: number;
+        };
+        /** VariableRole */
+        VariableRole: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Scales */
+            scales: components["schemas"]["MeasurementScale"][];
+            /**
+             * Min Count
+             * @default 1
+             */
+            min_count: number;
+            /**
+             * Max Count
+             * @default 1
+             */
+            max_count: number | null;
         };
         /** WorkflowCreate */
         WorkflowCreate: {
@@ -3690,6 +4147,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueryRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_methods_api_v1_stat_methods_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MethodInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_method_api_v1_stat_methods__method_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                method_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MethodInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_analysis_api_v1_dataset_versions__version_id__analysis_runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_results_api_v1_projects__project_id__analysis_results_get: {
+        parameters: {
+            query?: {
+                dataset_version_id?: string | null;
+                method_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AnalysisResultSummaryOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_result_api_v1_analysis_results__result_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisResultOut"];
                 };
             };
             /** @description Validation Error */

@@ -16,6 +16,8 @@ Axiom Data Studio is licensed under the Apache License 2.0 (`LICENSE`). **No thi
 | FastAPI, Starlette, Pydantic, SQLAlchemy, Alembic, uvicorn | MIT / BSD-3-Clause | API, metadata | |
 | openpyxl, defusedxml | MIT, PSF | XLSX ingestion | |
 | SQLGlot | MIT | SQL workspace policy | |
+| NumPy, SciPy, statsmodels, pandas | BSD-3-Clause | statistical methods (`stats` extra) | NumPy/SciPy wheels bundle OpenBLAS (BSD-3) and runtime libraries under their own permissive licenses |
+| Hypothesis | MPL-2.0 | property-based tests | unmodified, dev only |
 | Next.js, React | MIT | UI | |
 | @xyflow/react (React Flow) | MIT | workflow canvas | |
 | Apache ECharts, zrender | Apache-2.0, BSD-3-Clause | charts | |

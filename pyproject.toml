@@ -4,7 +4,7 @@ version = "0.1.0"
 license = "Apache-2.0"
 description = "Axiom Data Studio — uv workspace root (not a distributable package)"
 requires-python = ">=3.11"
-dependencies = ["axiom-engine", "axiom-api", "axiom-runner", "axiom-cli"]
+dependencies = ["axiom-engine[stats]", "axiom-api", "axiom-runner", "axiom-cli"]
 
 [tool.uv]
 package = false
@@ -19,7 +19,7 @@ axiom-runner = { workspace = true }
 axiom-cli = { workspace = true }
 
 [dependency-groups]
-dev = ["pytest", "pytest-timeout", "httpx", "ruff", "mypy", "types-openpyxl"]
+dev = ["pytest", "pytest-timeout", "httpx", "ruff", "mypy", "types-openpyxl", "hypothesis"]
 
 [tool.ruff]
 line-length = 100
@@ -28,6 +28,8 @@ extend-exclude = ["apps/web", "node_modules", ".axiom"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "SIM", "RUF", "PL", "N"]
+# Typographic symbols are deliberate in user-facing statistical text (minus, en dash, ×).
+allowed-confusables = ["−", "–", "×"]
 ignore = ["PLR0913", "PLR2004", "PLR0911", "PLR0912", "PLR0915", "S608", "RUF012"]
 
 [tool.ruff.lint.isort]
@@ -53,6 +55,11 @@ warn_unreachable = true
 mypy_path = ["packages/engine/src", "packages/cli/src", "apps/api/src", "apps/runner/src"]
 packages = ["axiom_engine", "axiom_cli", "axiom_api", "axiom_runner"]
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# Scientific libraries without bundled type information; call sites are wrapped and tested.
+module = ["scipy.*", "pandas.*", "statsmodels.*"]
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["duckdb.*"]

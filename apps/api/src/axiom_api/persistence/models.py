@@ -209,6 +209,28 @@ class QualityReportRecord(Base):
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
 
+class AnalysisResult(Base):
+    """A statistical method run on a dataset version (envelope stored as an artifact)."""
+
+    __tablename__ = "analysis_results"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False)
+    dataset_version_id: Mapped[str] = mapped_column(
+        ForeignKey("dataset_versions.id"), nullable=False, index=True
+    )
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), nullable=False)
+    method_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    method_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    n_rows: Mapped[int] = mapped_column(Integer, nullable=False)
+    n_used: Mapped[int] = mapped_column(Integer, nullable=False)
+    artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id"), nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
 class Workflow(Base):
     __tablename__ = "workflows"
     __table_args__ = (UniqueConstraint("project_id", "name_key"),)

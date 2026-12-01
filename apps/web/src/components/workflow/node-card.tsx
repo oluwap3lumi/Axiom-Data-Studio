@@ -30,6 +30,7 @@ const PORT_COLOR: Record<string, string> = {
   profile: "var(--chart-pos)",
   quality_report: "var(--chart-neg)",
   file: "var(--ink-3)",
+  statistical_result: "var(--accent)",
 };
 
 function NodeCardImpl({ data, selected }: NodeProps<AxiomNode>) {

@@ -28,6 +28,7 @@ class PortType(StrEnum):
     PROFILE = "profile"
     QUALITY_REPORT = "quality_report"
     FILE = "file"  # exported file artifact (see ADR-005)
+    STATISTICAL_RESULT = "statistical_result"  # StatEnvelope JSON (ADR-007)
 
 
 class NodeSpec(BaseModel):

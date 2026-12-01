@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 from axiom_engine.execution.registry import NodeRegistry
+from axiom_engine.nodes.analysis import stat_node
 from axiom_engine.nodes.columns import CastNode, DropNode, RenameNode, SelectNode, SourceNode
 from axiom_engine.nodes.combine import JoinNode, UnionNode
 from axiom_engine.nodes.rows import DedupeNode, FilterNode, MissingNode, SortNode
@@ -36,4 +37,8 @@ def builtin_registry() -> NodeRegistry:
     registry = NodeRegistry()
     for node_cls in BUILTIN_NODES:
         registry.register(node_cls())
+    from axiom_engine.stats.registry import method_registry  # noqa: PLC0415 - optional extra
+
+    for method in method_registry().values():
+        registry.register(stat_node(method)())
     return registry

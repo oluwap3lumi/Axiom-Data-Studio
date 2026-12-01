@@ -4,7 +4,45 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0, P1 and P2: all items implemented; every P2 gate criterion verified locally on Windows (session 3). Not yet verified in CI** (workflow exists, never run; pushing needs owner approval). Next phase: **P3** (descriptive, diagnostic and inferential analysis).
+**P0–P2 approved by the owner. P3.0 (CI, licensing, hardening, backup) complete and verified on Windows and Linux CI.** P3.1 (method registry, result contract, descriptive statistics) in progress.
+
+## Session 4 — 2026-12-01 (P3.0: CI, licensing, execution hardening, backup)
+
+### P3.0 items
+
+- [x] **Private repository + CI.** Remote `oluwap3lumi/axiom-data-studio` verified PRIVATE; secret/PII scan of tree and history before the first push; milestone commit `4353678`. `.github/workflows/ci.yml`: `permissions: contents: read`, every action pinned by commit SHA, `persist-credentials: false`; jobs: Python (ubuntu + windows: `uv sync --locked`, Ruff lint/format, mypy strict, pytest), Web + E2E (ubuntu + windows: API contract sync, lint, typecheck, Vitest, build, Playwright), supply chain (pip-audit 2.9.0 on the locked export, `pnpm audit --prod`, license policy).
+- [x] **Licensing.** Official unmodified Apache-2.0 `LICENSE`, `NOTICE`, `license` metadata in every package, `THIRD_PARTY_NOTICES.md`, `scripts/check-licenses.mjs` + `scripts/python_licenses.py` (policy check in CI). Noted: MPL-2.0 (certifi, pathspec, axe-core, lightningcss) and CC-BY-4.0 (caniuse-lite) data; LGPL `@img/sharp-*` (Next image optimisation, not redistributed) flagged for review before P7 packaging. Repository stays private.
+- [x] **Execution hardening** (ADR-006): spawned job process per job, hard timeout, cooperative→forced cancellation, memory budget (Windows Job Object / Linux `RLIMIT_AS`, advisory elsewhere), parent-owned staging cleanup, kill-on-runner-death, `runs.resource_usage` (migration 0005), `AXIOM_MAX_CONCURRENT_JOBS`. Explicitly **not** a security sandbox.
+- [x] **Backup/restore**: `axiom-admin backup|verify|restore` (SQLite online backup + checksummed blobs + manifest; restore only into an empty directory; integrity + migration).
+
+### CI evidence (actual runs)
+
+| Run | Commit | Result |
+|---|---|---|
+| 1 | `4353678` | Windows E2E failed: typed input lost to a hydration race → uncontrolled form + hydration waits (`af17713`) |
+| 2 | `af17713` | Windows E2E failed: real race (profile 404 before the chained profile job finished; page never refreshed) → bounded polling + unit test (`f9b74fc`) |
+| 3 | `f9b74fc` | **all 5 jobs passed** |
+| 4 | `4f14c73` | Linux mypy failed (`ctypes.WinDLL` undefined on Linux typeshed) → platform-neutral handles, mypy checked locally with `--platform win32/linux/darwin` (`2bb4238`) |
+| 5 | `2bb4238` (run 46761030212) | **all 5 jobs passed**: Python ubuntu (201 passed, incl. isolation tests with `RLIMIT_AS`) and windows (Job Object); Web+E2E ubuntu and windows (Vitest 19, Playwright 6 passed); pip-audit / pnpm audit / license policy passed |
+
+Cross-platform numeric results are not claimed byte-identical; tests use explicit tolerances.
+
+## Session 4 (cont.) — P3.1: method registry, result contract, descriptive statistics
+
+- [x] **Registry + result contract** (ADR-007): `StatMethod` metadata (roles/scales, assumptions, requirements, missing policy, computation, outputs, interpretation rules, limitations, references, library), `StatisticalResult`/`StatEnvelope`; `GET /api/v1/stat-methods[/{id}]`.
+- [x] **One execution path:** `run_method` used by API (`POST /dataset-versions/{id}/analysis-runs` → isolated runner job `analysis.run` → `analysis_results` table, migration 0006, envelope artifact; `GET /projects/{id}/analysis-results`, `GET /analysis-results/{id}`), CLI (`axiom methods`, `axiom analyze`) and workflow nodes `analysis.desc.*` (port `statistical_result`). Backups count `analysis_results`.
+- [x] **Methods** (docs/methods/descriptive.md): `desc.summary` (grouped, frequency/analytic weights, sample/population conventions, 4 Hyndman–Fan quantile types, t-interval, G1/G2, MAD, CV rules, histograms), `desc.frequency` (Wilson, NULL/NaN kinds, exact native values), `desc.crosstab` (margins, row/col/total %), `desc.missingness` (NULL vs non-finite vs blank, complete cases, patterns), `desc.outliers` (IQR, z, modified z; nothing removed).
+- [x] **Validation:** NIST StRD univariate (9 datasets, LRE mean ≥ 15; SD ≥ 13.1, NumAcc3 9.46, NumAcc4 8.25), hand calculations (1e-12), SciPy/NumPy/statsmodels comparisons (1e-9), Hypothesis property tests, undefined/edge/error cases, API = CLI = workflow-node parity.
+- [ ] Statistical Lab UI, exports, node inspector support for nested variable configs (P3.5).
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .` / `ruff format --check` / `mypy` (strict, 97 files) | pass |
+| `uv run pytest` | **244 passed** (43 new: `tests/stats/*` 40, `tests/integration/test_api_analysis.py` 3) |
+| `pnpm check:types` / `lint` / `typecheck` / `test` | in sync / pass / pass / 19 passed |
+| `pnpm check:licenses` | OK (python 53, npm 357) |
+
+Note: a cold `import scipy.stats, statsmodels` takes ~19 s on this Windows machine (first-load file scanning); per-test compute is < 1.5 s.
 
 ## Session 3 — 2026-12-01 (P2: workflows, transformations, SQL, lineage)
 
