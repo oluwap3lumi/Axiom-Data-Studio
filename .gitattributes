@@ -1,0 +1,8 @@
+# Deterministic line endings on every platform (independent of core.autocrlf).
+* text=auto eol=lf
+# Test fixtures and data files are byte-exact inputs: never convert.
+tests/fixtures/** -text
+*.csv -text
+*.parquet binary
+*.xlsx binary
+*.png binary

@@ -1,0 +1,35 @@
+# Local workspace data, uploads, databases, secrets (never commit)
+.axiom/
+.axiom-*/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.*
+!.env.example
+
+# Generated demo/benchmark data
+examples/data/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / Next.js
+node_modules/
+.next/
+apps/web/next-env.d.ts
+apps/web/playwright-report/
+apps/web/test-results/
+*.tsbuildinfo
+
+# OS / editor
+.DS_Store
+Thumbs.db

@@ -1,0 +1,6 @@
+order_id,region,order_date,amount
+1,North,2024-01-05,10.00
+2,South,2024-02-30,20.00
+3,"East, Upper",2024-01-07,abc
+4,West,2024-01-08,40.00,extra
+5,"Quoted ""name""",2024-01-09,50.00

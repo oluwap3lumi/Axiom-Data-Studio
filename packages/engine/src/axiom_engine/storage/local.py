@@ -1,0 +1,121 @@
+"""Local content-addressed artifact store.
+
+Layout under the workspace root (``AXIOM_HOME``)::
+
+    blobs/sha256/<2 hex>/<62 hex>   immutable content-addressed files (read-only)
+    staging/<uuid>/                 per-operation scratch space (same volume => atomic rename)
+
+Only generated identifiers ever become path components; user-supplied file names are never
+used as paths. Locators stored in metadata are *relative* and validated on resolution.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import shutil
+import stat
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+from axiom_engine.errors import EngineError
+
+_LOCATOR_RE = re.compile(r"^blobs/sha256/([0-9a-f]{2})/([0-9a-f]{62})$")
+_CHUNK = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class StoredBlob:
+    digest: str  # "sha256:<hex>"
+    locator: str  # relative, portable
+    byte_size: int
+
+
+def sha256_file(path: Path) -> tuple[str, int]:
+    h = hashlib.sha256()
+    size = 0
+    with path.open("rb") as fh:
+        while chunk := fh.read(_CHUNK):
+            h.update(chunk)
+            size += len(chunk)
+    return h.hexdigest(), size
+
+
+class LocalArtifactStore:
+    def __init__(self, root: Path) -> None:
+        self.root = root.resolve()
+        (self.root / "blobs" / "sha256").mkdir(parents=True, exist_ok=True)
+        (self.root / "staging").mkdir(parents=True, exist_ok=True)
+
+    # -- staging -----------------------------------------------------------------------
+    def new_staging_dir(self) -> Path:
+        path = self.root / "staging" / uuid.uuid4().hex
+        path.mkdir(parents=True, exist_ok=False)
+        return path
+
+    def remove_staging_dir(self, path: Path) -> None:
+        resolved = path.resolve()
+        staging_root = (self.root / "staging").resolve()
+        if resolved.parent != staging_root:
+            raise EngineError("unsafe_path", "Refusing to remove a path outside staging.")
+        shutil.rmtree(resolved, ignore_errors=True)
+
+    def write_stream_to_staging(
+        self, chunks: Iterable[bytes], max_bytes: int, staging_dir: Path
+    ) -> tuple[Path, str, int]:
+        """Write a byte stream to staging, enforcing ``max_bytes`` while streaming."""
+        target = staging_dir / "upload.bin"
+        h = hashlib.sha256()
+        size = 0
+        with target.open("wb") as fh:
+            for chunk in chunks:
+                size += len(chunk)
+                if size > max_bytes:
+                    fh.close()
+                    target.unlink(missing_ok=True)
+                    raise EngineError(
+                        "upload_too_large",
+                        f"The file exceeds the configured limit of {max_bytes} bytes.",
+                        {"max_bytes": max_bytes},
+                    )
+                h.update(chunk)
+                fh.write(chunk)
+        return target, h.hexdigest(), size
+
+    # -- blobs -------------------------------------------------------------------------
+    def commit_file(self, src: Path) -> StoredBlob:
+        """Move a staged file into the blob store atomically. Idempotent per content."""
+        hex_digest, size = sha256_file(src)
+        locator = f"blobs/sha256/{hex_digest[:2]}/{hex_digest[2:]}"
+        dest = self.root / locator
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            existing_hex, existing_size = sha256_file(dest)
+            if existing_hex != hex_digest or existing_size != size:
+                raise EngineError("artifact_corrupt", "Existing blob failed checksum validation.")
+            src.unlink()
+        else:
+            os.replace(src, dest)
+            dest.chmod(stat.S_IREAD | stat.S_IRGRP | stat.S_IROTH)
+        return StoredBlob(digest=f"sha256:{hex_digest}", locator=locator, byte_size=size)
+
+    def resolve(self, locator: str) -> Path:
+        """Resolve a stored relative locator to a path, rejecting anything unexpected."""
+        if not _LOCATOR_RE.match(locator):
+            raise EngineError("invalid_locator", "Artifact locator is not valid.")
+        path = self.root / locator
+        if path.is_symlink():
+            raise EngineError("unsafe_path", "Artifact path is a symbolic link.")
+        resolved = path.resolve()
+        if not resolved.is_relative_to(self.root):
+            raise EngineError("unsafe_path", "Artifact path escapes the workspace.")
+        if not resolved.is_file():
+            raise EngineError("artifact_missing", "Artifact content is missing from the store.")
+        return resolved
+
+    def verify(self, locator: str, digest: str) -> bool:
+        hex_digest, _ = sha256_file(self.resolve(locator))
+        return f"sha256:{hex_digest}" == digest

@@ -1,0 +1,111 @@
+# Axiom Data Studio
+
+Local-first data engineering and analytical workbench. **Status: early development** — Phases P0 (foundation), P1 (ingestion, catalog, quality, automated EDA) and P2 (visual workflows, transformations, SQL workspace, lineage, CLI) are implemented and pass their local gates; CI has not run yet. See [docs/PROGRESS.md](docs/PROGRESS.md) for exactly what works and what does not; [Build.md](Build.md) is the full specification and roadmap (not a list of implemented features).
+
+## What works today
+
+- Projects: create / list / open (persisted in local SQLite; survives restarts).
+- Import **CSV, XLSX and Parquet**: streamed upload with size limit and SHA-256, format detected from content → inspection (CSV: encoding UTF-8/UTF-16/Latin-1, delimiter, header, leading lines; XLSX: worksheet and header row, cached values only — formulas never evaluated, macros rejected, external links not resolved; Parquet: typed schema) → you confirm names, logical types, decimal precision/scale, units and which columns to keep → every record validated → **immutable Parquet snapshot**. Records that fail are excluded **with located evidence** (CSV line / worksheet row / Parquet row), or the import fails if you choose so. Original bytes are kept unchanged.
+- Data-quality rules (`quality.basic` v1): not-null, uniqueness (single/composite keys), numeric/temporal ranges, allowed values, plus import type conformance — exact counts, denominators, thresholds and row-level evidence. Definitions: [docs/methods/quality-basic.md](docs/methods/quality-basic.md).
+- Dataset catalog, immutable version history, paginated preview (source row order).
+- Profile (method `profile.basic` v1), exact or seeded-sample mode with explicit metadata: rows, duplicates, nulls, distinct, numeric summary (finite-only, sample s.d., type-7 quantiles, NaN/±∞ counted separately), histograms, box summaries, top values, Pearson correlations with paired *n*, scatter plots (seeded sample beyond 2,000 points, labelled). Every result carries method version, input digest, limitations and environment provenance. Definitions: [docs/methods/profile-basic.md](docs/methods/profile-basic.md).
+- Downloads: normalized Parquet, original source file, profile JSON/CSV/HTML, quality JSON/CSV, rejected-record evidence JSON. CSV exports are protected against spreadsheet formula injection; HTML is static.
+- **Visual workflows**: drag nodes onto a canvas, connect typed ports, configure nodes in a schema-driven inspector with columns inferred from upstream nodes. 16 built-in nodes (source, select/drop/rename/cast, filter, missing values, deduplicate, sort, derive with a safe expression language, group/aggregate, join with cardinality validation, union, quality gate, profile, export). Drafts autosave; runs execute immutable, validated revisions with pinned dataset versions; deterministic outputs; per-node cache; fail-fast with skipped descendants; cancellation; live node status, diagnostics, output previews and downloads. Definitions: [docs/methods/workflow-nodes.md](docs/methods/workflow-nodes.md).
+- **Lineage**: every workflow output is linked to its inputs; a dataset's Lineage tab lists everything derived from it.
+- **SQL workspace**: read-only SELECT over selected dataset versions, AST-allowlisted and executed in an isolated, locked-down process with row and time limits.
+- **CLI and portable manifests**: `uv run axiom run manifest.json --input <version_id>=<file.parquet>` replays a revision without the UI (byte-identical results); `axiom export-sql` emits DuckDB SQL for the relational subset.
+- Durable local job queue with a runner (claim / heartbeat / cooperative cancel / interrupted-on-crash / retry) and a run panel in the UI.
+
+Not yet implemented (later phases in Build.md): statistics/hypothesis tests (P3), ML and forecasting (P4), causal, mechanistic and qualitative analysis (P5), optimisation (P6), Python/notebook compilation, scheduling, reporting and AI (P7).
+
+## Requirements
+
+| Tool | Version used | Install |
+|---|---|---|
+| uv | 0.13+ | https://docs.astral.sh/uv/ (downloads Python 3.11 for the project automatically) |
+| Node.js | 22+ (24 LTS tested) | https://nodejs.org |
+| pnpm | 12.25.1 (pinned via `packageManager`) | bundled with Node through **corepack** — no global install needed |
+
+No Docker, cloud account or API key is required.
+
+## Setup and run (Windows PowerShell; same commands on Linux/macOS)
+
+```powershell
+uv python install 3.11
+uv sync --locked
+corepack pnpm install --frozen-lockfile    # or `pnpm install --frozen-lockfile` if pnpm is on PATH
+corepack pnpm dev                          # migrates, then starts API :8000, runner, UI :3000
+```
+
+Open http://127.0.0.1:3000. Press **Ctrl+C** to stop all services. Data lives in `.axiom/` (git-ignored); set `AXIOM_HOME` to use another folder, `AXIOM_API_PORT` / `AXIOM_WEB_PORT` to change ports (see `.env.example`).
+
+Tip: `corepack enable` (may need an elevated shell on Windows) puts `pnpm` on PATH so you can drop the `corepack` prefix.
+
+### Running services separately
+
+```powershell
+$env:AXIOM_HOME = "$PWD\.axiom"
+uv run axiom-migrate            # migrations + local service token
+uv run axiom-api                # http://127.0.0.1:8000  (loopback only)
+uv run axiom-runner             # job runner
+# in apps/web:
+$env:AXIOM_API_URL = "http://127.0.0.1:8000"; corepack pnpm dev
+```
+
+### CLI (no UI needed)
+
+```powershell
+# manifest from GET /api/v1/workflow-revisions/<id>/manifest; inputs = downloaded snapshots
+uv run axiom validate manifest.json --input <version_id>=orders.parquet
+uv run axiom run manifest.json --input <version_id>=orders.parquet --out out
+uv run axiom export-sql manifest.json --target <node_id> --input <version_id>=orders.parquet
+```
+
+### Demo data (synthetic)
+
+```powershell
+corepack pnpm demo:seed         # examples/data/orders_1000.csv (seed 42)
+```
+
+Small golden fixtures with hand-derived expected values: `tests/fixtures/` (e.g. `orders_golden.csv`).
+
+## Verification commands
+
+| Command | Checks |
+|---|---|
+| `corepack pnpm check:py` | Ruff lint, Ruff format check, mypy (strict: `axiom_engine`, `axiom_api`, `axiom_runner`), pytest |
+| `corepack pnpm check:types` | OpenAPI → TypeScript drift check (regenerate with `pnpm gen:types`) |
+| `corepack pnpm lint` / `typecheck` / `test` / `build` | ESLint (incl. jsx-a11y), `tsc --noEmit`, Vitest, Next.js production build |
+| `corepack pnpm test:e2e` | Playwright journey against the real launcher in a throwaway workspace (ports 8012/3012) |
+| `uv run python scripts/benchmark.py --rows 100000 --rows 1000000` | engine import + profile timing and peak memory |
+| `uv run python scripts/benchmark_api.py --rows 100000 --rows 1000000` | end-to-end upload → import job → profile job timing |
+
+Individual Python tools: `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`, `uv run pytest`.
+
+## Architecture
+
+```text
+Browser ──same-origin──> Next.js UI + BFF (/api/axiom/*, holds service token)
+                              │  Bearer token, loopback only
+                              ▼
+                        FastAPI /api/v1 ──> SQLite metadata (WAL) + durable job queue
+                              │                        ▲
+                              ▼                        │ claim / heartbeat / finish
+                  content-addressed blobs  <──── runner ──> axiom_engine (DuckDB per run)
+```
+
+- `packages/engine` — `axiom_engine`: contracts, storage, CSV ingestion, profiling. No web framework.
+- `apps/api` — `axiom_api`: routes, auth, persistence, Alembic migrations, job lifecycle.
+- `apps/runner` — `axiom_runner`: executes jobs with the shared engine.
+- `packages/cli` — `axiom_cli`: `axiom validate|run|export-sql` using the engine only.
+- `apps/web` — Next.js UI and BFF; types generated from the API's OpenAPI schema.
+
+Decisions: [ADR-001 architecture](docs/adr/ADR-001-architecture.md), [ADR-002 upload & CSV import](docs/adr/ADR-002-upload-and-csv-import.md), [ADR-003 toolchain](docs/adr/ADR-003-toolchain.md), [ADR-004 formats, quality, exports](docs/adr/ADR-004-formats-quality-exports.md), [ADR-005 workflows, SQL, CLI](docs/adr/ADR-005-workflows-sql-cli.md). Security: [local threat model](docs/security/local-threat-model.md).
+
+## Security notes
+
+Services bind to `127.0.0.1` only. The API requires a locally generated token (stored in `AXIOM_HOME/secrets/`), held only by the server-side BFF; browser mutations require same-origin + CSRF header. This is a single-user local mode, not a multi-user security boundary. Imported data never leaves your machine.
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE) (see also [NOTICE](NOTICE)). Third-party dependencies keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The repository is private; open-source licensing and public publication are separate decisions.

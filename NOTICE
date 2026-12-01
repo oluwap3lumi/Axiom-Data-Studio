@@ -1,0 +1,6 @@
+Axiom Data Studio
+Copyright 2026 The Axiom Data Studio contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Third-party dependencies are not vendored in this repository; they are installed
+from their upstream registries under their own licenses (see THIRD_PARTY_NOTICES.md).

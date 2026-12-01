@@ -1,0 +1,70 @@
+"""Application state shared by routes (constructed once per process)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+from fastapi import Request
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from axiom_api.persistence.db import begin_session, make_engine, make_session_factory
+from axiom_api.persistence.migrate import upgrade
+from axiom_api.security import ensure_service_token
+from axiom_api.settings import Settings
+from axiom_engine.execution.context import ResourceLimits
+from axiom_engine.storage.local import LocalArtifactStore
+
+
+@dataclass
+class AppState:
+    settings: Settings
+    engine: Engine
+    sessions: sessionmaker[Session]
+    store: LocalArtifactStore
+    token: str
+
+    @property
+    def limits(self) -> ResourceLimits:
+        return ResourceLimits(
+            threads=self.settings.duckdb_threads, memory_limit=self.settings.duckdb_memory_limit
+        )
+
+    @classmethod
+    def build(cls, settings: Settings, *, migrate: bool = True) -> AppState:
+        settings.home.mkdir(parents=True, exist_ok=True)
+        engine = make_engine(settings.database_path)
+        if migrate:
+            upgrade(engine)
+        return cls(
+            settings=settings,
+            engine=engine,
+            sessions=make_session_factory(engine),
+            store=LocalArtifactStore(settings.home),
+            token=ensure_service_token(settings),
+        )
+
+
+def get_state(request: Request) -> AppState:
+    state = request.app.state.axiom
+    if not (isinstance(state, AppState)):
+        raise RuntimeError("invariant violated: isinstance(state, AppState)")
+    return state
+
+
+READ_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def get_session(request: Request) -> Iterator[Session]:
+    """Per-request session: deferred for reads, BEGIN IMMEDIATE for mutations."""
+    factory = get_state(request).sessions
+    session = begin_session(factory, write=request.method not in READ_ONLY_METHODS)
+    try:
+        yield session
+        session.commit()
+    except BaseException:
+        session.rollback()
+        raise
+    finally:
+        session.close()

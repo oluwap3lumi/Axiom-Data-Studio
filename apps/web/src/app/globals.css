@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Design tokens. Contrast targets: body text >= 7:1, secondary >= 4.5:1 (WCAG AA). */
+:root {
+  color-scheme: light;
+  --canvas: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef1f4;
+  --border: #d5dbe2;
+  --border-strong: #b7c0cb;
+  --ink: #0f172a;
+  --ink-2: #3f4a5a;
+  --ink-3: #5b6676;
+  --accent: #0f6e68;
+  --accent-hover: #0b5853;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3f2f0;
+  --info: #1d4ed8;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --warn: #9a4a06;
+  --warn-soft: #fdf3e2;
+  --ok: #067647;
+  --ok-soft: #e6f4ec;
+  --focus: #2563eb;
+  /* Chart colours validated (dataviz validate_palette.js, light vs #ffffff): all checks pass */
+  --chart-1: #008c7a;
+  --chart-neg: #b4532a;
+  --chart-pos: #2f6db5;
+  --chart-mid: #e4e7eb;
+  --chart-grid: #e2e7ed;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0a0e13;
+  --surface: #10161d;
+  --surface-2: #17202a;
+  --border: #253140;
+  --border-strong: #354457;
+  --ink: #e6eaf0;
+  --ink-2: #b2bccb;
+  --ink-3: #8e9aab;
+  --accent: #3cc8b4;
+  --accent-hover: #5ad6c4;
+  --accent-ink: #032420;
+  --accent-soft: #0f2a28;
+  --info: #7aa7ff;
+  --danger: #ff8a7a;
+  --danger-soft: #3a1714;
+  --warn: #f5b25c;
+  --warn-soft: #33240f;
+  --ok: #5fd39a;
+  --ok-soft: #10291c;
+  --focus: #7aa7ff;
+  /* validated vs dark surface #10161d: all checks pass */
+  --chart-1: #1fae9a;
+  --chart-neg: #cf7448;
+  --chart-pos: #5e8fe6;
+  --chart-mid: #2a3340;
+  --chart-grid: #222c38;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-info: var(--info);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+html,
+body {
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.data-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 12px;
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.data-table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.data-table tbody tr:hover td {
+  background: var(--surface-2);
+}
+.data-table td.r,
+.data-table th.r {
+  text-align: right;
+}
+.null-cell {
+  color: var(--ink-3);
+  font-style: italic;
+}

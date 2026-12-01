@@ -1,0 +1,34 @@
+# Third-party notices
+
+Axiom Data Studio is licensed under the Apache License 2.0 (`LICENSE`). **No third-party source code is vendored in this repository.** Dependencies are resolved from PyPI and npm at install time (pinned by `uv.lock` and `pnpm-lock.yaml`) and remain under their own licenses; Axiom does not relicense them.
+
+## Policy (enforced in CI by `pnpm check:licenses`)
+
+- **Allowed:** MIT, BSD-2/3-Clause, Apache-2.0, ISC, 0BSD, PSF/Python-2.0, CC0-1.0, Unlicense, BlueOak-1.0.0.
+- **Allowed with note (used unmodified, not redistributed in our source):** MPL-2.0 (file-level weak copyleft), CC-BY-4.0 (attribution for data).
+- **Denied unless an explicit exception below:** GPL, AGPL, LGPL, SSPL, BUSL, Commons Clause, unknown licenses.
+
+## Notable dependencies
+
+| Dependency | License | Use | Note |
+|---|---|---|---|
+| DuckDB | MIT | analytical engine | |
+| FastAPI, Starlette, Pydantic, SQLAlchemy, Alembic, uvicorn | MIT / BSD-3-Clause | API, metadata | |
+| openpyxl, defusedxml | MIT, PSF | XLSX ingestion | |
+| SQLGlot | MIT | SQL workspace policy | |
+| Next.js, React | MIT | UI | |
+| @xyflow/react (React Flow) | MIT | workflow canvas | |
+| Apache ECharts, zrender | Apache-2.0, BSD-3-Clause | charts | |
+| TanStack Query / Table | MIT | UI state, tables | |
+| certifi, pathspec | MPL-2.0 | dev/test transitive deps (httpx, mypy) | unmodified |
+| axe-core | MPL-2.0 | lint-time accessibility rules | unmodified, dev only |
+| lightningcss | MPL-2.0 | build-time CSS processing | unmodified, build only |
+| caniuse-lite | CC-BY-4.0 | build-time browser data (browserslist) | attribution: caniuse.com |
+
+## Exceptions
+
+| Package | License | Rationale |
+|---|---|---|
+| `@img/sharp-*` (incl. bundled libvips) | Apache-2.0 AND LGPL-3.0-or-later | Optional native dependency of Next.js for image optimisation; Axiom does not use `next/image` optimisation. Installed at build time, never committed. **If a packaged desktop distribution (P7) ships it, LGPL obligations (source availability / relinking) must be met or the package excluded.** |
+
+A full inventory is printed by `corepack pnpm check:licenses`. Vulnerability scanning: `pip-audit` (Python) and `pnpm audit --prod` (JavaScript) run in CI.

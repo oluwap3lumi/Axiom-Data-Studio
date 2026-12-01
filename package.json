@@ -1,0 +1,23 @@
+{
+  "name": "axiom-data-studio",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "lint": "node scripts/web.mjs lint",
+    "typecheck": "node scripts/web.mjs typecheck",
+    "test": "node scripts/web.mjs test",
+    "build": "node scripts/web.mjs build",
+    "test:e2e": "node scripts/web.mjs test:e2e",
+    "gen:types": "node scripts/api-types.mjs write",
+    "check:types": "node scripts/api-types.mjs check",
+    "check:py": "node scripts/check-py.mjs",
+    "demo:seed": "uv run python examples/synthetic/commercial.py --out examples/data --rows 1000 --seed 42",
+    "check:licenses": "node scripts/check-licenses.mjs"
+  },
+  "license": "Apache-2.0"
+}

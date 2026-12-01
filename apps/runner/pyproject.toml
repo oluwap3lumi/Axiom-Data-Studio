@@ -1,0 +1,18 @@
+[project]
+name = "axiom-runner"
+version = "0.1.0"
+license = "Apache-2.0"
+description = "Axiom local job runner: claim, heartbeat, execution, cancellation, recovery."
+requires-python = ">=3.11"
+dependencies = ["axiom-engine", "axiom-api"]
+
+[project.scripts]
+axiom-runner = "axiom_runner.main:main"
+
+[tool.uv.sources]
+axiom-engine = { workspace = true }
+axiom-api = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"

@@ -1,0 +1,430 @@
+"""Job handlers. Each executes shared engine code and commits results atomically.
+
+Commit protocol: engine writes outputs into a private staging dir -> files are moved into
+the content-addressed blob store (atomic rename) -> one metadata transaction records
+artifacts/versions. Incomplete outputs are never visible as successful results; orphaned
+blobs after a crash are harmless (content-addressed) and reconcilable later.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from axiom_api import jobs as jobq
+from axiom_api.persistence.db import new_id, session_scope, utcnow
+from axiom_api.persistence.models import (
+    Artifact,
+    Dataset,
+    DatasetVersion,
+    Job,
+    LineageEdge,
+    NodeRun,
+    ProfileReport,
+    QualityReportRecord,
+    Upload,
+)
+from axiom_api.services.catalog import add_artifact, name_key
+from axiom_api.services.workflows import DbNodeCache, DbResolver, artifact_for_ref, schema_lookup
+from axiom_engine.contracts.ingestion import ImportOptions
+from axiom_engine.contracts.profile import ProfileConfig
+from axiom_engine.contracts.quality import QualityConfig
+from axiom_engine.contracts.schema import DatasetSchema
+from axiom_engine.contracts.workflow import NodeRunRecord, NodeRunStatus, WorkflowGraph
+from axiom_engine.errors import EngineError, OperationCancelledError
+from axiom_engine.execution.context import ExecutionContext
+from axiom_engine.execution.executor import ExecutionHooks, execute_graph
+from axiom_engine.execution.planner import plan_graph
+from axiom_engine.ingestion.service import import_source
+from axiom_engine.nodes import builtin_registry
+from axiom_engine.profiling.basic import profile_parquet
+from axiom_engine.quality.basic import check_quality
+from axiom_engine.reporting.exports import profile_csv, profile_html, quality_csv
+from axiom_engine.storage.local import LocalArtifactStore
+
+PARQUET = "application/vnd.apache.parquet"
+MEDIA = {"json": "application/json", "csv": "text/csv", "html": "text/html"}
+
+
+@dataclass
+class JobContext:
+    job_id: str
+    run_id: str
+    project_id: str
+    payload: dict[str, Any]
+    sessions: sessionmaker[Session]
+    store: LocalArtifactStore
+    exec_ctx: ExecutionContext
+
+
+Handler = Callable[[JobContext], dict[str, Any]]
+
+
+def _artifact(session: Session, artifact_id: str, project_id: str) -> Artifact:
+    artifact = session.get(Artifact, artifact_id)
+    if artifact is None or artifact.project_id != project_id:
+        raise EngineError("artifact_missing", "An input artifact is missing.")
+    return artifact
+
+
+def handle_import(ctx: JobContext) -> dict[str, Any]:
+    options = ImportOptions.model_validate(ctx.payload["options"])
+    with session_scope(ctx.sessions) as s:
+        upload = s.get(Upload, ctx.payload["upload_id"])
+        if upload is None or upload.project_id != ctx.project_id:
+            raise EngineError("upload_missing", "The uploaded file no longer exists.")
+        raw = _artifact(s, upload.artifact_id, ctx.project_id)
+        raw_id, raw_locator = raw.id, raw.locator
+    raw_path = ctx.store.resolve(raw_locator)
+    out_dir = ctx.exec_ctx.temp_dir / "out"
+    outcome, parquet_path, rejects_path = import_source(raw_path, options, out_dir, ctx.exec_ctx)
+    ctx.exec_ctx.check_cancelled()
+
+    with session_scope(ctx.sessions) as s:
+        norm = add_artifact(
+            s,
+            ctx.store,
+            project_id=ctx.project_id,
+            path=parquet_path,
+            kind="normalized_snapshot",
+            media_type=PARQUET,
+            run_id=ctx.run_id,
+        )
+        rej = (
+            add_artifact(
+                s,
+                ctx.store,
+                project_id=ctx.project_id,
+                path=rejects_path,
+                kind="import_rejects",
+                media_type="application/json",
+                run_id=ctx.run_id,
+            )
+            if rejects_path
+            else None
+        )
+        if ctx.payload.get("dataset_id"):
+            dataset = s.get(Dataset, ctx.payload["dataset_id"])
+            if dataset is None or dataset.project_id != ctx.project_id:
+                raise EngineError("dataset_missing", "The target dataset no longer exists.")
+        else:
+            name = str(ctx.payload["dataset_name"])
+            dataset = Dataset(
+                id=new_id(), project_id=ctx.project_id, name=name, name_key=name_key(name)
+            )
+            s.add(dataset)
+            try:
+                s.flush()
+            except IntegrityError as exc:
+                raise EngineError(
+                    "dataset_name_conflict", "A dataset with this name already exists."
+                ) from exc
+        max_version = s.scalar(
+            select(func.max(DatasetVersion.version_number)).where(
+                DatasetVersion.dataset_id == dataset.id
+            )
+        )
+        version = DatasetVersion(
+            id=new_id(),
+            dataset_id=dataset.id,
+            version_number=int(max_version or 0) + 1,
+            parent_version_id=dataset.latest_version_id,
+            upload_id=ctx.payload["upload_id"],
+            raw_artifact_id=raw_id,
+            normalized_artifact_id=norm.id,
+            rejects_artifact_id=rej.id if rej else None,
+            digest=norm.digest,
+            schema_json=outcome.dataset_schema.model_dump(mode="json"),
+            row_count=outcome.row_count,
+            rejected_line_count=outcome.rejected_line_count,
+            source_format=options.format.value,
+            import_options=options.model_dump(mode="json"),
+            warnings=[w.model_dump(mode="json") for w in outcome.warnings],
+            import_run_id=ctx.run_id,
+        )
+        s.add(version)
+        s.flush()
+        dataset.latest_version_id = version.id
+        profile_job = jobq.enqueue(
+            s,
+            project_id=ctx.project_id,
+            kind="dataset.profile",
+            payload={"dataset_version_id": version.id, "config": ProfileConfig().model_dump()},
+            parameters=ProfileConfig().model_dump(),
+            input_manifest={
+                "dataset_version_id": version.id,
+                "normalized_artifact_id": norm.id,
+                "digest": norm.digest,
+            },
+        )
+        return {
+            "dataset_id": dataset.id,
+            "dataset_version_id": version.id,
+            "row_count": outcome.row_count,
+            "rejected_line_count": outcome.rejected_line_count,
+            "profile_job_id": profile_job.id,
+        }
+
+
+def _load_version(ctx: JobContext) -> tuple[str, str, str, DatasetSchema, str, int, int]:
+    """(version_id, locator, digest, schema, dataset_name, version_number, rejected_lines)."""
+    with session_scope(ctx.sessions) as s:
+        version = s.get(DatasetVersion, ctx.payload["dataset_version_id"])
+        if version is None:
+            raise EngineError("dataset_version_missing", "The dataset version does not exist.")
+        dataset = s.get(Dataset, version.dataset_id)
+        if dataset is None or dataset.project_id != ctx.project_id:
+            raise EngineError("dataset_missing", "The dataset does not exist.")
+        norm = _artifact(s, version.normalized_artifact_id, ctx.project_id)
+        return (
+            version.id,
+            norm.locator,
+            norm.digest,
+            DatasetSchema.model_validate(version.schema_json),
+            dataset.name,
+            version.version_number,
+            version.rejected_line_count,
+        )
+
+
+def _write(ctx: JobContext, name: str, text: str) -> Path:
+    out = ctx.exec_ctx.temp_dir / name
+    out.write_text(text, encoding="utf-8")
+    return out
+
+
+def handle_profile(ctx: JobContext) -> dict[str, Any]:
+    config = ProfileConfig.model_validate(ctx.payload.get("config") or {})
+    version_id, locator, digest, schema, ds_name, version_no, _ = _load_version(ctx)
+    path = ctx.store.resolve(locator)
+    if not ctx.store.verify(locator, digest):
+        raise EngineError("artifact_corrupt", "The snapshot failed checksum verification.")
+    envelope = profile_parquet(
+        path,
+        schema,
+        config,
+        ctx.exec_ctx,
+        dataset_version_id=version_id,
+        artifact_digest=digest,
+        run_id=ctx.run_id,
+    )
+    ctx.exec_ctx.check_cancelled()
+    files = {
+        "json": _write(
+            ctx, "profile.json", json.dumps(envelope.model_dump(mode="json"), ensure_ascii=False)
+        ),
+        "csv": _write(ctx, "profile.csv", profile_csv(envelope)),
+        "html": _write(
+            ctx,
+            "profile.html",
+            profile_html(envelope, dataset_name=ds_name, version_number=version_no),
+        ),
+    }
+    with session_scope(ctx.sessions) as s:
+        art = {
+            k: add_artifact(
+                s,
+                ctx.store,
+                project_id=ctx.project_id,
+                path=f,
+                kind=f"profile_report_{k}" if k != "json" else "profile_report",
+                media_type=MEDIA[k],
+                run_id=ctx.run_id,
+            )
+            for k, f in files.items()
+        }
+        report = ProfileReport(
+            id=new_id(),
+            dataset_version_id=version_id,
+            run_id=ctx.run_id,
+            method_id=envelope.method.id,
+            method_version=envelope.method.version,
+            config=config.model_dump(),
+            exact=envelope.population.exact,
+            artifact_id=art["json"].id,
+            csv_artifact_id=art["csv"].id,
+            html_artifact_id=art["html"].id,
+            warnings=[w.model_dump(mode="json") for w in envelope.warnings],
+        )
+        s.add(report)
+        return {"profile_report_id": report.id, "artifact_id": art["json"].id}
+
+
+def handle_quality(ctx: JobContext) -> dict[str, Any]:
+    config = QualityConfig.model_validate(ctx.payload.get("config") or {})
+    version_id, locator, digest, schema, _, _, rejected = _load_version(ctx)
+    path = ctx.store.resolve(locator)
+    if not ctx.store.verify(locator, digest):
+        raise EngineError("artifact_corrupt", "The snapshot failed checksum verification.")
+    envelope = check_quality(
+        path,
+        schema,
+        config,
+        ctx.exec_ctx,
+        rejected_line_count=rejected,
+        dataset_version_id=version_id,
+        artifact_digest=digest,
+        run_id=ctx.run_id,
+    )
+    ctx.exec_ctx.check_cancelled()
+    json_file = _write(
+        ctx, "quality.json", json.dumps(envelope.model_dump(mode="json"), ensure_ascii=False)
+    )
+    csv_file = _write(ctx, "quality.csv", quality_csv(envelope))
+    with session_scope(ctx.sessions) as s:
+        art = add_artifact(
+            s,
+            ctx.store,
+            project_id=ctx.project_id,
+            path=json_file,
+            kind="quality_report",
+            media_type=MEDIA["json"],
+            run_id=ctx.run_id,
+        )
+        art_csv = add_artifact(
+            s,
+            ctx.store,
+            project_id=ctx.project_id,
+            path=csv_file,
+            kind="quality_report_csv",
+            media_type=MEDIA["csv"],
+            run_id=ctx.run_id,
+        )
+        r = envelope.result
+        record = QualityReportRecord(
+            id=new_id(),
+            dataset_version_id=version_id,
+            run_id=ctx.run_id,
+            method_id=envelope.method.id,
+            method_version=envelope.method.version,
+            config=config.model_dump(mode="json"),
+            artifact_id=art.id,
+            csv_artifact_id=art_csv.id,
+            passed=r.passed,
+            failed=r.failed,
+            not_evaluated=r.not_evaluated,
+        )
+        s.add(record)
+        return {"quality_report_id": record.id, "passed": r.passed, "failed": r.failed}
+
+
+HANDLERS: dict[str, Handler] = {
+    "dataset.import": handle_import,
+    "dataset.profile": handle_profile,
+    "dataset.quality": handle_quality,
+}
+
+__all__ = ["HANDLERS", "Handler", "Job", "JobContext"]
+
+
+def handle_workflow(ctx: JobContext) -> dict[str, Any]:
+    """Execute a resolved workflow revision; persist node runs, artifacts and lineage live."""
+    graph = WorkflowGraph.model_validate(ctx.payload["resolved_graph"])
+    use_cache = bool(ctx.payload.get("use_cache", True))
+    registry = builtin_registry()
+    with session_scope(ctx.sessions) as s:
+        plan, report = plan_graph(graph, registry, schema_lookup(s, ctx.project_id))
+        if plan is None:
+            raise EngineError(
+                "invalid_workflow",
+                "The workflow is not valid.",
+                {"errors": [e.model_dump() for e in report.errors]},
+            )
+        node_run_ids: dict[str, str] = {}
+        for pos, node_id in enumerate(plan.order):
+            spec = plan.nodes[node_id]
+            row = NodeRun(
+                id=new_id(),
+                run_id=ctx.run_id,
+                node_id=node_id,
+                node_type=spec.type,
+                node_version=spec.version,
+                status="pending",
+                position=pos,
+                resolved_config=plan.configs[node_id].model_dump(mode="json"),
+            )
+            s.add(row)
+            node_run_ids[node_id] = row.id
+    produced: dict[tuple[str, str], str] = {}  # (node, port) -> artifact id
+
+    def on_start(node_id: str) -> None:
+        with session_scope(ctx.sessions) as s:
+            nr = s.get(NodeRun, node_run_ids[node_id])
+            if nr is not None:
+                nr.status = "running"
+
+    def on_finish(rec: NodeRunRecord) -> None:
+        with session_scope(ctx.sessions) as s:
+            nr = s.get(NodeRun, node_run_ids[rec.node_id])
+            if nr is None:
+                return
+            outs = []
+            for ref in rec.outputs:
+                art = artifact_for_ref(s, ctx.project_id, ref, ctx.run_id)
+                produced[(rec.node_id, ref.port)] = art.id
+                outs.append({**ref.model_dump(mode="json"), "artifact_id": art.id})
+                for port, edge in plan.incoming[rec.node_id].items():
+                    src_art = produced.get((edge.from_node, edge.from_port))
+                    if src_art and src_art != art.id:
+                        s.add(
+                            LineageEdge(
+                                id=new_id(),
+                                run_id=ctx.run_id,
+                                node_run_id=nr.id,
+                                input_artifact_id=src_art,
+                                output_artifact_id=art.id,
+                                relation=f"{rec.node_type}:{port}->{ref.port}",
+                            )
+                        )
+            nr.status = rec.status.value
+            nr.cache_key = rec.cache_key
+            nr.cache_hit = rec.cache_hit
+            nr.inputs = rec.inputs
+            nr.outputs = outs
+            nr.rows_in = rec.rows_in
+            nr.rows_out = rec.rows_out
+            nr.diagnostics = rec.diagnostics
+            nr.warnings = [w.model_dump(mode="json") for w in rec.warnings]
+            nr.duration_ms = rec.duration_ms
+            nr.error_code = rec.error_code
+            nr.error_message = rec.error_message
+            nr.error_details = rec.error_details
+            nr.finished_at = utcnow()
+
+    summary = execute_graph(
+        graph,
+        registry,
+        DbResolver(ctx.sessions, ctx.project_id),
+        ctx.store,
+        ctx.exec_ctx,
+        cache=DbNodeCache(ctx.sessions, ctx.project_id, ctx.run_id) if use_cache else None,
+        hooks=ExecutionHooks(on_node_start=on_start, on_node_finish=on_finish),
+        run_id=ctx.run_id,
+    )
+    counts: dict[str, int] = {}
+    for n in summary.nodes:
+        counts[n.status.value] = counts.get(n.status.value, 0) + 1
+    if summary.status is NodeRunStatus.CANCELLED:
+        raise OperationCancelledError
+    if summary.status is NodeRunStatus.FAILED:
+        failed = [n.node_id for n in summary.nodes if n.status is NodeRunStatus.FAILED]
+        raise EngineError(
+            "workflow_failed",
+            f"{len(failed)} node(s) failed: {', '.join(failed)}.",
+            {"failed_nodes": failed, "node_status_counts": counts},
+        )
+    return {
+        "graph_digest": summary.graph_digest,
+        "node_status_counts": counts,
+        "cache_hits": sum(n.cache_hit for n in summary.nodes),
+    }
+
+
+HANDLERS["workflow.run"] = handle_workflow

@@ -1,0 +1,207 @@
+# Axiom Data Studio — Progress Log
+
+Only items verified by executed checks are ticked. `[~]` = partially done (gap stated). `[ ]` = not done.
+
+## Current phase
+
+**P0, P1 and P2: all items implemented; every P2 gate criterion verified locally on Windows (session 3). Not yet verified in CI** (workflow exists, never run; pushing needs owner approval). Next phase: **P3** (descriptive, diagnostic and inferential analysis).
+
+## Session 3 — 2026-12-01 (P2: workflows, transformations, SQL, lineage)
+
+### P2 items
+
+- [x] **P2.1** Versioned IR + canonical digest (layout excluded), typed node registry, planner (structure, ports, cycles, schema inference), deterministic executor (fail-fast, skipped descendants, cancellation, failure-with-evidence), cache (type/version/config/input digests/env; verified hits), provenance (node runs, artifacts, lineage edges), immutable revisions, pinned sources; CLI `axiom validate|run|export-sql` with explicit inputs.
+- [x] **P2.2** 16 nodes (source, select, drop, rename, cast, filter, missing, deduplicate, sort, derive, aggregate, join, union, quality gate, profile, export). Schema/row-count changes recorded; join cardinality measured with unmatched/null-key counts and many-to-many detection (fail by default); currency kept exact as decimal with units; derived-unit rules; quality gate stops downstream.
+- [x] **P2.3** React Flow editor: palette (click/drag), typed handles with connection validation, schema-driven inspector with inferred column pickers, autosave + live validation, save revision/run, live node status, problems/run/output panels with previews, downloads and diagnostics, per-node SQL export; dataset Lineage tab.
+- [x] **P2.4** SQL workspace: SQLGlot positive allowlist; approved snapshots loaded by trusted code into an isolated subprocess; external access disabled and configuration locked before user SQL; row cap; hard timeout; runs recorded with pinned digests; UI page.
+- [x] **P2.5** Portable manifest (no data/paths), CLI replay with digest verification, DuckDB SQL emitter for the relational subset with explicit blockers/limitations.
+
+### P2 gate evidence
+
+| Gate criterion | Evidence |
+|---|---|
+| orders ⋈ customers → validated aggregate → export gives independently expected totals | `test_revenue_by_segment_matches_hand_computed_totals` (Retail 396.50 / 4, Wholesale 160.00 / 2, unmatched 95.00 / 1; exact decimal, unit USD); same through API+runner (`test_workflow_gate_end_to_end`) and the browser (`p2-workflow.spec.ts`) |
+| Cache replay works | engine and API tests: second run hits cache for deterministic nodes with identical digests; export never cached; config change invalidates downstream; `use_cache=false` reproduces identical digests |
+| Invalid graph / cycles / type mismatch rejected | `test_structural_errors`, `test_port_type_mismatch_and_duplicate_inputs`, `test_semantic_errors` (9 cases), join key type mismatch, API 422 on cyclic revision |
+| Many-to-many detected | `test_unintended_many_to_many_is_detected` (fails; runs when declared, 9 pairs) and `test_duplicate_lookup_key_violates_expected_cardinality` |
+| Dataset versions pinned | `latest` resolved once at submission and recorded in `runs.input_manifest.sources`; manifest pins digests; CLI refuses mismatched inputs |
+| Failed node prevents descendants | `test_fail_fast_skips_independent_branches`, quality gate stop test, API failed-run test |
+| Cancellation / restart | engine cancellation before/during run; queued workflow cancel via API; `test_restart_interrupts_unfinished_workflow_nodes` (crash → interrupted job + node runs → retry succeeds) |
+| SQL malicious file read / multi-statement / extension / metadata blocked; legitimate bounded SELECT succeeds | `tests/security/test_sql_workspace.py`: 25 attack queries rejected by policy; runtime lockdown independently blocks file reads (no data leaked); timeout kill; oversized table refused; legitimate queries succeed with row cap; API + browser checks |
+| UI and CLI results agree | `test_cli_and_runner_agree_and_sql_matches`: byte-identical output digests for every node between API/runner and CLI on the same manifest + downloaded inputs; emitted SQL returns identical rows |
+| Lineage connects source to outputs | API lineage from the orders snapshot reaches the exported file through paid → joined → by_segment → export |
+
+### Commands executed (final run) and results
+
+| Command | Result |
+|---|---|
+| `uv sync --locked`, `corepack pnpm install --frozen-lockfile` | OK |
+| `corepack pnpm check:py` | Ruff lint/format OK; mypy strict: no issues in 82 files; **pytest 190 passed** (1 Starlette `httpx2` deprecation warning) |
+| `corepack pnpm check:types` | in sync |
+| `corepack pnpm lint` / `typecheck` / `test` / `build` | pass; Vitest 17 passed; production build OK |
+| `corepack pnpm test:e2e` | **6 passed** (P0/P1 journeys + visual workflow build/validate/run/inspect + SQL workspace) |
+
+### Defects found and fixed this session
+
+- **SQLite `database is locked` under concurrency** (found by the editor E2E: browser + runner writing concurrently). Deferred read-then-write transactions fail instantly in WAL mode; write transactions now use `BEGIN IMMEDIATE` (every transaction of a write session, including after commits). Regression test: 240 concurrent read-then-write transactions, previously 79/120 failed.
+- Join error classification was contradictory (labelled many-to-many with 0 keys duplicated on both sides) → distinguished per-key fan-out from one-sided duplicates.
+- Planner hid all inferred schemas when any node was incomplete → the editor had no column choices mid-edit; inference now continues for valid nodes.
+- Stale node runs after a crash stayed `pending/running` → recovery marks them `interrupted`.
+- Several accessibility issues surfaced by tests (label/name collisions) → explicit accessible names.
+
+### Remaining limitations / debt
+
+- CI never executed; Linux not verified locally. No per-node subprocess isolation for workflow execution (SQL workspace queries are isolated). Lineage is artifact-level, not column-level. Emitted SQL is DuckDB-only; Python/notebook export is P7. Workflow outputs are artifacts; publishing a workflow output as a new dataset version is not yet a node. React Flow canvas keyboard editing relies on React Flow defaults plus inspector controls; a full keyboard-only graph-building flow is not yet provided.
+
+### Next task — P3
+
+KPI definitions (numerator/denominator/unit/grain), pivot/cross-tab, trend and additive/ratio decomposition with exact reconciliation; guided test selector with Welch/paired t, Mann-Whitney, chi-square/Fisher, ANOVA, Pearson/Spearman, OLS/logistic (SciPy/Statsmodels) as registered nodes with assumptions, effect sizes, intervals and multiplicity correction; verified against published/independent reference values.
+
+## Session 2 — 2026-12-01 (P1 gate)
+
+### P1 items
+
+- [x] **P1.1** CSV, **XLSX** (worksheet + header-row selection; cached values only with formula/missing-cache warnings; macro-enabled, encrypted, legacy and unsafe containers rejected; 500 MiB expansion cap; external links not resolved; defusedxml) and **Parquet** (typed schema, nested types as text, encrypted rejected). Format detected from content and must match the extension. Explicit schema override for all formats. Raw bytes preserved; located rejection evidence for every format.
+- [x] **P1.2** Immutable snapshots, typed schema with units, version history, digests, import options (incl. `skip_rows`, sheet/header row, format) recorded; import/profile/quality jobs share the engine.
+- [x] **P1.3** Catalog + paginated preview; exact profile; **seeded sampled mode** with explicit metadata; histograms, box summaries, frequency charts, Pearson correlation (paired *n*, constant handling), **scatter** (exact n, labelled seeded sample beyond 2,000 points); **quality rules** (not-null, unique, numeric/temporal range, allowed values, import type conformance) with issue counts, denominators, thresholds and capped evidence.
+- [x] **P1.4** Profile JSON/CSV/HTML and quality JSON/CSV exports (formula-injection-safe CSV, static sandboxed HTML), normalized Parquet download; reports linked to version and run; data reopens after restart; bounded previews/charts/scatter.
+
+### P1 gate evidence
+
+| Gate criterion | Evidence |
+|---|---|
+| Import each supported format using equivalent fixtures | `tests/golden/test_format_equivalence.py` (engine) and `test_xlsx_and_parquet_imports_match_csv` (API→runner): CSV, XLSX and Parquet produce identical snapshot content, schema and profile |
+| Unicode, quoted CSV, nulls, duplicate keys, malformed rows, invalid dates | golden fixture (`Nörd`, `"South, Coastal"`, nulls, duplicate order 1004) + `orders_malformed.csv` (invalid date, non-numeric, extra column, escaped quotes), UTF-16/Latin-1 fixtures, preamble lines |
+| Large/unsafe input | upload limit (413), XLSX container rejections (macros, traversal, expansion cap, not-Excel), legacy/encrypted Office, encrypted/truncated Parquet, NUL bytes, format mismatch |
+| Row count, exact null/distinct/duplicate counts, known statistics | `test_profile_golden.py` (hand-derived + Python `statistics`), `test_quality_golden.py` (hand-derived counts and row numbers) |
+| No source mutation | SHA-256 of sources asserted unchanged in ingestion and equivalence tests; raw download equals original bytes |
+| Compare by schema and content, not bytes | equivalence tests compare `ORDER BY ALL` row content and schema |
+| UI create → import → profile → download works and persists | Playwright: 5 journeys incl. reload; restart persistence test; live launcher restart smoke (session 1) |
+| Benchmark 100k and 1M rows | below |
+
+### Benchmarks (i7-10510U 4C/8T, 15.8 GB, Windows 11, Python 3.11.17, DuckDB 2.0.1; 10 columns, seed 42, exact mode)
+
+| Path | Rows | Elapsed | Peak working set |
+|---|---|---|---|
+| Engine: import + profile (`scripts/benchmark.py`) | 100,000 | **1.09 s** (import 0.30, profile 0.79) | 81.1 MiB |
+| Engine: import + profile | 1,000,000 | **3.38 s** (import 0.71, profile 2.67) | 202.7 MiB |
+| End to end: upload+inspect → import job → profile job (`scripts/benchmark_api.py`, in-process ASGI client) | 100,000 | **1.51 s** | 143.3 MiB |
+| End to end | 1,000,000 (67 MB CSV) | **4.38 s** (upload 1.41, import 0.91, profile 2.06) | 265.0 MiB |
+
+Provisional target (100k × 10 import + exact profile < 15 s; 1M rows without OOM) is met on this machine. End-to-end peak memory includes the benchmark client holding the whole file in memory to send it. Timings vary between runs (session 1 measured 2.54 s / 3.37 s for the engine path). Not measured: wide tables (hundreds of columns), very high-cardinality text, Linux.
+
+### Commands executed (final run) and actual results
+
+| Command | Result |
+|---|---|
+| `uv sync --locked`, `corepack pnpm install --frozen-lockfile` | OK |
+| `corepack pnpm check:py` | Ruff lint + format OK; mypy strict: no issues in 58 files; **pytest 101 passed** (1 Starlette `httpx2` deprecation warning). Then +2 script smoke tests added → 103 (`uv run pytest`) |
+| `corepack pnpm check:types` | in sync |
+| `corepack pnpm lint` / `typecheck` | pass |
+| `corepack pnpm test` | Vitest 17 passed |
+| `corepack pnpm build` | production build OK |
+| `corepack pnpm test:e2e` | **5 passed** (CSV journey, malformed rejects, CSRF, XLSX worksheet/header-row journey, quality + exports + scatter + sampled re-run) |
+
+### Defects found and fixed this session
+
+- DuckDB's sniffer silently skipped leading lines (`SkipRows`) that the code ignored → inspection and import read files differently (CSV preambles; XLSX title rows). Now an explicit, recorded, user-editable `skip_rows`; worksheet-derived CSV never auto-skips. Regression tests added.
+- openpyxl rejected staged uploads (no `.xlsx` suffix) — only visible through the API path; workbooks are now opened from a file handle.
+- Profile-level warnings (e.g. `sample_not_needed`) were not shown in the UI; now displayed.
+- Benchmark script still used a renamed contract (scripts were outside type checking) → smoke tests now execute both benchmark scripts.
+- Raw rejected-line text carried a stray newline from DuckDB → stripped.
+
+### Remaining limitations / debt
+
+- CI never executed; Linux not verified locally.
+- Single runner; no subprocess isolation or hard per-job memory/time limits.
+- XLSX: empty strings and empty cells are both missing; merged cells yield values only in the top-left cell; rejected-record raw text is Axiom's rendering of cached values.
+- Orphaned blobs are reported, not deleted (needs an approved GC procedure); no backup/restore; no third-party notices file; license undecided.
+- `scripts/` are smoke-tested but not under mypy.
+
+### Next task — P2 (visual workflows, transformations, SQL, lineage)
+
+Start with **P2.1**: versioned workflow IR (Pydantic), graph validation (cycles, unknown nodes, port types, pinned dataset versions), typed node registry with `describe/validate/execute`, deterministic executor with fail-fast + skipped descendants, persisted immutable revisions, run/node-run records, cache keys, and a CLI `validate`/`run` against explicit inputs — before any React Flow UI.
+
+## Session 1 — 2026-12-01
+
+### Environment (inspected)
+
+- Windows 11 Pro (10.0.26300), PowerShell + Git Bash, VS Code. Intel i7-10510U (4 cores / 8 threads), 15.8 GB RAM, SSD.
+- uv 0.13.0; project Python = uv-managed CPython 3.11.17 (system default is 3.14.5, not used). Node 24.20.0; pnpm 12.25.1 through corepack (no global install); git 2.54.
+- **Note:** the user's home directory is itself a git repository with this project untracked inside it. A separate repository was initialised in the project folder (`git init -b main`). Nothing has been committed.
+
+### P0 — Foundation
+
+- [x] **P0.1** Monorepo per Build.md §3.1, `uv.lock`, `pnpm-lock.yaml`, root scripts, `.gitignore`, `.env.example`, README, ADR-001/002/003, this log, `CLAUDE.md` (imports `AGENTS.md`).
+- [x] **P0.2** FastAPI `/api/v1/health`; typed project create/list/get; SQLAlchemy + Alembic (`0001_core`, `0002_datasets`) on SQLite WAL/FK/busy-timeout; persistent local token auth; trusted hosts; error envelope with request IDs; job/run schema with state machine, atomic claim, lease/heartbeat, cooperative cancel, stale-lease → `interrupted`, retry linkage; runner; launcher (`scripts/dev.mjs`) with port checks, migration, health wait and process-tree shutdown.
+- [x] **P0.3** Next.js project list/create/open using the real API via BFF; navigation shows only working routes; loading/error/empty states; generated TS types + drift check.
+- [~] **P0.4** Test/lint/typecheck/build commands, Vitest, Playwright E2E with a real project journey, deterministic generator (seed 42), CI workflow (Linux + Windows smoke). **Gap: CI has not run** (nothing pushed; no approval to push).
+
+**P0 gate evidence:** launcher started UI/API/runner on loopback; project persisted across a launcher restart (manual smoke, and `test_projects_persist_across_restart`); health works unauthenticated; unauthenticated/wrong-token → 401; invalid IDs → 422; unknown → 404; untrusted Host → 400; BFF rejected missing CSRF, foreign Origin and rebinding Host (403) and traversal (400); token string found in 0 files under `apps/web/.next/static`; all commands pass (below). After stopping the launcher no Axiom processes or listeners remained.
+
+### P1 — Ingestion, catalog, profiling (first slice)
+
+- [~] **P1.1** CSV: streaming size limit + checksum + staging; encodings UTF-8/UTF-16(BOM)/Latin-1; delimiter/quote/header detection with explicit override; schema confirmation (rename, retype, decimal p/s, unit, exclude); ZIP/Parquet/NUL/empty rejection; raw bytes preserved; line-numbered reject evidence. **Gaps:** XLSX and Parquet import not implemented.
+- [x] **P1.2** Immutable Parquet snapshots (content-addressed, read-only), typed schema incl. units, version history with parent links, digests, import options recorded, job status/retry; import and profile run through the shared engine in the runner.
+- [~] **P1.3** Catalog + paginated preview; exact profile with all listed statistics, histograms, box summaries, frequency charts, Pearson correlation with paired *n* and constant handling. **Gaps:** scatter plots, sampled mode, data-quality rules (not-null/unique/range) with issue counts.
+- [~] **P1.4** Downloads of normalized Parquet, raw source, profile JSON, reject evidence; reports persisted and linked to version and run; data reopens after restart; bounded previews/chart payloads. **Gaps:** profile/quality CSV and HTML exports.
+
+### Commands executed and actual results (final run of this session)
+
+| Command | Result |
+|---|---|
+| `uv sync --locked` | OK (38 packages) |
+| `corepack pnpm install --frozen-lockfile` | OK |
+| `corepack pnpm check:py` → `ruff check .`, `ruff format --check .`, `mypy`, `pytest` | all pass — mypy strict: no issues in 46 files; **pytest: 60 passed**, 1 warning (Starlette recommends `httpx2`) |
+| `corepack pnpm check:types` | in sync |
+| `corepack pnpm lint` / `typecheck` | pass (0 warnings) |
+| `corepack pnpm test` (Vitest) | **17 passed** |
+| `corepack pnpm build` | Next.js 16.4.6 production build succeeded |
+| `corepack pnpm test:e2e` (Playwright, Chromium) | **3 passed**: full create→import→schema→snapshot→profile→preview→download→reload journey; malformed rows rejected with evidence; cross-origin mutation blocked |
+
+### Benchmark (engine only: inspect + import + exact profile; excludes upload/HTTP/queue overhead)
+
+`uv run python scripts/benchmark.py --rows 100000 --rows 1000000` — synthetic orders, 10 columns, seed 42, DuckDB threads=4, each size in a fresh process; i7-10510U, 15.8 GB, Windows 11, Python 3.11.17, DuckDB 2.0.1:
+
+| Rows × cols | CSV size | Import | Profile | Import + profile | Peak working set |
+|---|---|---|---|---|---|
+| 100,000 × 10 | 6.7 MB | 0.76 s | 1.78 s | **2.54 s** | 80.7 MiB |
+| 1,000,000 × 10 | 67.1 MB | 0.74 s | 2.62 s | **3.37 s** | 202.7 MiB |
+
+The provisional target (100k × 10 import + profile < 15 s) is met for the engine path on this machine. An earlier run measured 1.00 s / 3.74 s, so timings vary between runs. End-to-end timing through the API/runner was not benchmarked.
+
+### Defects found and fixed this session (via tests, review or screenshots)
+
+- SQL alias collision with a user column named `b` (histogram/top-values queries) → positional GROUP BY; adversarial-name test added.
+- DuckDB strict sniffer collapsed a file with one malformed row into a single column → tolerant fallback with an explicit `inconsistent_rows` warning.
+- Latin-1 upload rejected by default UTF-8 inspection → upload kept with `inspection_error`, re-inspect supported, plus an `invalid_utf8` hint.
+- FIFO claim ordering tied on Windows clock resolution → ordered by SQLite `rowid`.
+- Variance displayed in "USD" → now squared units (USD²).
+- Reject messages exposed internal names (`"c3"`) → mapped to the user's column names.
+- Benchmark peak memory reported 0.0 MiB (64-bit handle truncation in ctypes) → fixed before recording numbers.
+- Panels lacked accessible names → labelled regions.
+- `next dev` wrote `apps/web/AGENTS.md` → disabled (`agentRules: false`) and removed; root `AGENTS.md` verified unchanged.
+
+### Known limitations / technical debt
+
+- Single runner, no subprocess isolation or hard memory/time limits per job yet (DuckDB `memory_limit` is a target). No hard timeout kill.
+- Orphaned blobs possible if a crash happens between blob commit and the metadata transaction; reconciliation/GC not implemented.
+- Upload API uses a raw streamed body instead of multipart (ADR-002).
+- No backup/restore, no third-party notices file, no license (owner decision).
+- Profile is exact only; very wide tables (correlation capped at 20 numeric columns) and very high-cardinality columns are not yet benchmarked.
+- Rejected-row evidence stores raw source lines locally (by design, shown only to the user).
+- `starlette.testclient` deprecation (switch to `httpx2` later). CI workflow written but never executed.
+- `@tanstack/react-table` bundled "skills" docs left unapproved in pnpm (no effect).
+
+### Blockers
+
+None for continuing locally. Running CI requires the owner to approve pushing to a remote.
+
+### Next task
+
+Finish the P1 gate:
+1. Data-quality checks (not-null, uniqueness, type/range) with issue counts and capped evidence, as a registered engine method with tests.
+2. Profile/quality export as CSV (spreadsheet formula-injection safe) and a simple HTML summary.
+3. XLSX (openpyxl, cached values only, expanded-size cap, no external links) and Parquet import with equivalent fixtures; schema+content equivalence checks across formats.
+4. Sampled profile mode with explicit metadata; scatter plot.
+5. End-to-end benchmark through API/runner; orphan-blob reconciliation; run CI after push approval.

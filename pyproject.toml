@@ -1,0 +1,59 @@
+[project]
+name = "axiom-workspace"
+version = "0.1.0"
+license = "Apache-2.0"
+description = "Axiom Data Studio — uv workspace root (not a distributable package)"
+requires-python = ">=3.11"
+dependencies = ["axiom-engine", "axiom-api", "axiom-runner", "axiom-cli"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/engine", "packages/cli", "apps/api", "apps/runner"]
+
+[tool.uv.sources]
+axiom-engine = { workspace = true }
+axiom-api = { workspace = true }
+axiom-runner = { workspace = true }
+axiom-cli = { workspace = true }
+
+[dependency-groups]
+dev = ["pytest", "pytest-timeout", "httpx", "ruff", "mypy", "types-openpyxl"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["apps/web", "node_modules", ".axiom"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "SIM", "RUF", "PL", "N"]
+ignore = ["PLR0913", "PLR2004", "PLR0911", "PLR0912", "PLR0915", "S608", "RUF012"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["axiom_engine", "axiom_cli", "axiom_api", "axiom_runner", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "PLC0415", "S603", "S607", "S108"]
+"examples/**" = ["S311"]
+# Lazy imports are deliberate: platform-specific modules; engine loaded only in the measured child.
+"scripts/benchmark*.py" = ["PLC0415", "T201"]
+"**/migrations/**" = ["N999"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+timeout = 120
+markers = ["slow: long-running benchmark-style tests (excluded unless -m slow)"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+mypy_path = ["packages/engine/src", "packages/cli/src", "apps/api/src", "apps/runner/src"]
+packages = ["axiom_engine", "axiom_cli", "axiom_api", "axiom_runner"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["duckdb.*"]
+ignore_missing_imports = false
