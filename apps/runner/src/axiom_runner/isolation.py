@@ -29,6 +29,9 @@ from dataclasses import dataclass
 from typing import Any
 
 WINDOWS = sys.platform == "win32"
+# Windows-only ctypes APIs (WinDLL, get_last_error) are declared per-platform by typeshed;
+# going through an untyped handle keeps this module type-checking identically everywhere.
+_ct: Any = ctypes
 LINUX = sys.platform.startswith("linux")
 
 
@@ -91,7 +94,7 @@ if WINDOWS:
     _LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
     _PROCESS_ACCESS = 0x0001 | 0x0100 | 0x0400  # TERMINATE | SET_QUOTA | QUERY_INFORMATION
 
-    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _k32 = _ct.WinDLL("kernel32", use_last_error=True)
     _k32.CreateJobObjectW.restype = wintypes.HANDLE
     _k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
     _k32.SetInformationJobObject.restype = wintypes.BOOL
@@ -127,7 +130,7 @@ class JobObject:
             raise RuntimeError("Job Objects are Windows-only")
         handle = _k32.CreateJobObjectW(None, None)
         if not handle:
-            raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
+            raise OSError(_ct.get_last_error(), "CreateJobObjectW failed")
         self.handle = handle
         info = _ExtendedLimit()
         info.BasicLimitInformation.LimitFlags = (
@@ -137,17 +140,17 @@ class JobObject:
         if not _k32.SetInformationJobObject(
             handle, _JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info)
         ):
-            err = ctypes.get_last_error()
+            err = _ct.get_last_error()
             _k32.CloseHandle(handle)
             raise OSError(err, "SetInformationJobObject failed")
 
     def assign(self, pid: int) -> None:
         proc = _k32.OpenProcess(_PROCESS_ACCESS, False, pid)
         if not proc:
-            raise OSError(ctypes.get_last_error(), "OpenProcess failed")
+            raise OSError(_ct.get_last_error(), "OpenProcess failed")
         try:
             if not _k32.AssignProcessToJobObject(self.handle, proc):
-                raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")
+                raise OSError(_ct.get_last_error(), "AssignProcessToJobObject failed")
         finally:
             _k32.CloseHandle(proc)
 
