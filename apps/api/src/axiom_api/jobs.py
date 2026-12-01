@@ -160,6 +160,7 @@ def finish(
     error_details: dict[str, Any] | None = None,
     environment: dict[str, str] | None = None,
     environment_hash: str | None = None,
+    resource_usage: dict[str, Any] | None = None,
 ) -> bool:
     """Move an owned running job to a terminal state. Returns False if not owned/running."""
     check_transition(JobState.RUNNING, state)
@@ -189,6 +190,8 @@ def finish(
     if environment is not None:
         values["environment"] = environment
         values["environment_hash"] = environment_hash
+    if resource_usage is not None:
+        values["resource_usage"] = resource_usage
     session.execute(update(Run).where(Run.id == job_id_done).values(**values))
     return True
 

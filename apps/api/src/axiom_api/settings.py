@@ -29,6 +29,13 @@ class Settings:
     job_lease_seconds: int = 30
     job_heartbeat_seconds: int = 5
     runner_poll_seconds: float = 1.0
+    # Job execution hardening (see axiom_runner.isolation for hard vs advisory limits).
+    job_isolation: str = "process"  # "process" (isolated, enforced) | "inline" (tests only)
+    job_timeout_s: int = 3600
+    job_memory_mb: int = 4096
+    max_concurrent_jobs: int = 1
+    cancel_grace_s: float = 10.0
+    runner_handlers: str = "axiom_runner.handlers"
     service_token: str | None = field(default=None, repr=False)
 
     @property
@@ -50,4 +57,8 @@ class Settings:
             duckdb_threads=_int("AXIOM_DUCKDB_THREADS", 4),
             duckdb_memory_limit=os.environ.get("AXIOM_DUCKDB_MEMORY_LIMIT", "2GiB"),
             service_token=os.environ.get("AXIOM_SERVICE_TOKEN") or None,
+            job_isolation=os.environ.get("AXIOM_JOB_ISOLATION", "process"),
+            job_timeout_s=_int("AXIOM_JOB_TIMEOUT_S", 3600),
+            job_memory_mb=_int("AXIOM_JOB_MEMORY_MB", 4096),
+            max_concurrent_jobs=_int("AXIOM_MAX_CONCURRENT_JOBS", 1),
         )

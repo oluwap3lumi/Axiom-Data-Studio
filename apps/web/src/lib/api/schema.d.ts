@@ -1974,6 +1974,10 @@ export interface components {
             };
             /** Environment Hash */
             environment_hash: string | null;
+            /** Resource Usage */
+            resource_usage?: {
+                [key: string]: unknown;
+            } | null;
             /** Seed */
             seed: number | null;
             /** Retry Of */

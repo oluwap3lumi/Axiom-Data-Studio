@@ -102,6 +102,7 @@ class RunOut(BaseModel):
     input_manifest: dict[str, Any]
     environment: dict[str, Any]
     environment_hash: str | None
+    resource_usage: dict[str, Any] | None = None
     seed: int | None
     retry_of: str | None
     error_code: str | None

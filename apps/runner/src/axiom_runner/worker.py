@@ -1,18 +1,34 @@
-"""Single local runner: recover stale jobs, claim, heartbeat, execute, finalize.
+"""Local runner: recover stale jobs, claim, execute (isolated or inline), finalize.
 
-One heavy job at a time (Build.md §3.2). Cancellation is cooperative: the heartbeat thread
-observes ``cancel_requested`` and interrupts the engine; the job is only recorded as
-``cancelled`` once the handler has actually stopped.
+Execution modes (``AXIOM_JOB_ISOLATION``):
+
+* ``process`` (default) — each job runs in a spawned child process. The parent owns the
+  lease/heartbeat, enforces the wall-clock timeout and forced cancellation by terminating
+  the process (tree), applies the OS memory budget (see :mod:`axiom_runner.isolation`),
+  records resource usage and always removes the job's staging directory.
+* ``inline`` — the handler runs in the runner process (used by fast unit tests). Timeout
+  and cancellation are cooperative only; memory is not enforced. Recorded as such.
+
+Concurrency: up to ``max_concurrent_jobs`` jobs run at once (default 1, Build.md §3.2).
+A job is recorded ``cancelled`` only once its work has actually stopped (cooperatively or
+because the process was terminated).
 """
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import logging
+import multiprocessing as mp
 import os
 import socket
 import threading
+import time
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
 from axiom_api import jobs as jobq
 from axiom_api.persistence.db import session_scope
@@ -21,111 +37,61 @@ from axiom_api.state import AppState
 from axiom_engine.environment import environment_fingerprint, environment_hash
 from axiom_engine.errors import EngineError, OperationCancelledError
 from axiom_engine.execution.context import ExecutionContext
+from axiom_runner.child import ChildSpec, child_main
 from axiom_runner.handlers import HANDLERS, Handler, JobContext
+from axiom_runner.isolation import WINDOWS, JobObject, enforcement, self_peak_memory
 
 log = logging.getLogger("axiom.runner")
+MiB = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Claim:
+    job_id: str
+    run_id: str
+    project_id: str
+    kind: str
+    payload: dict[str, Any]
+    staging: Path
+
+
+@dataclass
+class Outcome:
+    state: jobq.JobState
+    result: dict[str, Any] | None = None
+    code: str | None = None
+    message: str | None = None
+    details: dict[str, Any] | None = None
+    lease_lost: bool = False
+    usage: dict[str, Any] = field(default_factory=dict)
+
+
+def duckdb_budget(job_memory_mb: int, configured: str) -> str:
+    """DuckDB's memory target inside a job: at most 60% of the job's hard budget."""
+    return f"{max(256, int(job_memory_mb * 0.6))}MiB" if job_memory_mb else configured
 
 
 class Runner:
     def __init__(self, state: AppState, handlers: Mapping[str, Handler] | None = None) -> None:
         self.state = state
-        self.handlers = dict(handlers or HANDLERS)
+        self.inline_handlers = dict(handlers or HANDLERS)
         self.owner = f"{socket.gethostname()[:24]}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         self.stop_event = threading.Event()
+        settings = state.settings
+        self.isolated = settings.job_isolation == "process"
+        if self.isolated:
+            module = importlib.import_module(settings.runner_handlers)
+            self.kinds = sorted(module.HANDLERS)
+        else:
+            self.kinds = sorted(self.inline_handlers)
 
+    # -- lifecycle ---------------------------------------------------------------------
     def recover(self) -> list[str]:
         with session_scope(self.state.sessions) as s:
             ids = jobq.recover_stale(s)
         if ids:
             log.warning("marked %d stale job(s) as interrupted", len(ids))
         return ids
-
-    def run_once(self) -> str | None:
-        """Claim and execute at most one job. Returns the job id, if any."""
-        settings = self.state.settings
-        with session_scope(self.state.sessions) as s:
-            job = jobq.claim_next(
-                s,
-                owner=self.owner,
-                lease_seconds=settings.job_lease_seconds,
-                kinds=list(self.handlers),
-            )
-            if job is None:
-                return None
-            job_id, run_id, project_id = job.id, job.run_id, job.project_id
-            kind, payload = job.kind, dict(job.payload)
-        log.info("claimed job=%s kind=%s", job_id, kind)
-        staging = self.state.store.new_staging_dir()
-        exec_ctx = ExecutionContext(staging, self.state.limits)
-        done = threading.Event()
-        lease_lost = threading.Event()
-
-        def beat() -> None:
-            while not done.wait(settings.job_heartbeat_seconds):
-                with session_scope(self.state.sessions) as hs:
-                    cancel = jobq.heartbeat(
-                        hs,
-                        job_id=job_id,
-                        owner=self.owner,
-                        lease_seconds=settings.job_lease_seconds,
-                    )
-                if cancel is None:
-                    lease_lost.set()
-                    exec_ctx.cancel()
-                    return
-                if cancel:
-                    exec_ctx.cancel()
-
-        heart = threading.Thread(target=beat, name=f"heartbeat-{job_id[:8]}", daemon=True)
-        heart.start()
-        env = environment_fingerprint()
-        state = jobq.JobState.FAILED
-        result = None
-        code: str | None = None
-        message: str | None = None
-        details: dict[str, object] | None = None
-        try:
-            ctx = JobContext(
-                job_id=job_id,
-                run_id=run_id,
-                project_id=project_id,
-                payload=payload,
-                sessions=self.state.sessions,
-                store=self.state.store,
-                exec_ctx=exec_ctx,
-            )
-            result = self.handlers[kind](ctx)
-            state = jobq.JobState.SUCCEEDED
-        except OperationCancelledError:
-            state = jobq.JobState.CANCELLED
-            code, message = "cancelled", "The job was cancelled."
-        except EngineError as exc:
-            code, message, details = exc.code, exc.message, exc.details
-        except Exception:  # job boundary: record a safe error, never a traceback
-            log.exception("job=%s failed unexpectedly", job_id)
-            code, message = "internal_error", "The job failed due to an unexpected error."
-        finally:
-            done.set()
-            heart.join(timeout=5)
-            self.state.store.remove_staging_dir(staging)
-        if lease_lost.is_set():
-            log.error("job=%s lost its lease; result discarded", job_id)
-            return job_id
-        with session_scope(self.state.sessions) as s:
-            jobq.finish(
-                s,
-                job_id=job_id,
-                owner=self.owner,
-                state=state,
-                result=result,
-                error_code=code,
-                error_message=message,
-                error_details=details,
-                environment=env,
-                environment_hash=environment_hash(env),
-            )
-        log.info("finished job=%s state=%s", job_id, state)
-        return job_id
 
     def maintenance(self) -> None:
         """Startup housekeeping: remove stale scratch dirs; report (never delete) orphans."""
@@ -141,17 +107,320 @@ class Runner:
                 report.orphan_bytes,
             )
 
-    def serve(self) -> None:
-        self.recover()
-        self.maintenance()
-        log.info("runner %s started", self.owner)
+    def _heartbeat(self, job_id: str) -> bool | None:
+        with session_scope(self.state.sessions) as s:
+            return jobq.heartbeat(
+                s,
+                job_id=job_id,
+                owner=self.owner,
+                lease_seconds=self.state.settings.job_lease_seconds,
+            )
+
+    # -- execution ---------------------------------------------------------------------
+    def run_once(self) -> str | None:
+        """Claim and execute at most one job. Returns the job id, if any."""
+        settings = self.state.settings
+        with session_scope(self.state.sessions) as s:
+            job = jobq.claim_next(
+                s, owner=self.owner, lease_seconds=settings.job_lease_seconds, kinds=self.kinds
+            )
+            if job is None:
+                return None
+            job_id, run_id, project_id = job.id, job.run_id, job.project_id
+            kind, payload = job.kind, dict(job.payload)
+        log.info("claimed job=%s kind=%s", job_id, kind)
+        staging = self.state.store.new_staging_dir()
+        claim = Claim(job_id, run_id, project_id, kind, payload, staging)
+        env = environment_fingerprint()
+        try:
+            outcome = self._run_process(claim) if self.isolated else self._run_inline(claim)
+        finally:
+            self.state.store.remove_staging_dir(staging)  # temporary artifacts never linger
+        if outcome.lease_lost:
+            log.error("job=%s lost its lease; result discarded", job_id)
+            return job_id
+        with session_scope(self.state.sessions) as s:
+            jobq.finish(
+                s,
+                job_id=job_id,
+                owner=self.owner,
+                state=outcome.state,
+                result=outcome.result,
+                error_code=outcome.code,
+                error_message=outcome.message,
+                error_details=outcome.details,
+                environment=env,
+                environment_hash=environment_hash(env),
+                resource_usage=outcome.usage,
+            )
+        log.info("finished job=%s state=%s usage=%s", job_id, outcome.state, outcome.usage)
+        return job_id
+
+    def _run_inline(self, claim: Claim) -> Outcome:
+        settings = self.state.settings
+        job_id, run_id, project_id = claim.job_id, claim.run_id, claim.project_id
+        kind, payload, staging = claim.kind, claim.payload, claim.staging
+        exec_ctx = ExecutionContext(staging, self.state.limits)
+        done = threading.Event()
+        lease_lost = threading.Event()
+        timed_out = threading.Event()
+        started = time.monotonic()
+
+        def beat() -> None:
+            while not done.wait(settings.job_heartbeat_seconds):
+                cancel = self._heartbeat(job_id)
+                if cancel is None:
+                    lease_lost.set()
+                    exec_ctx.cancel()
+                    return
+                if cancel:
+                    exec_ctx.cancel()
+                if settings.job_timeout_s and time.monotonic() - started > settings.job_timeout_s:
+                    timed_out.set()
+                    exec_ctx.cancel()  # cooperative only in inline mode
+
+        heart = threading.Thread(target=beat, name=f"heartbeat-{job_id[:8]}", daemon=True)
+        heart.start()
+        outcome = Outcome(state=jobq.JobState.FAILED)
+        try:
+            ctx = JobContext(
+                job_id=job_id,
+                run_id=run_id,
+                project_id=project_id,
+                payload=payload,
+                sessions=self.state.sessions,
+                store=self.state.store,
+                exec_ctx=exec_ctx,
+            )
+            outcome = Outcome(state=jobq.JobState.SUCCEEDED, result=self.inline_handlers[kind](ctx))
+        except OperationCancelledError:
+            if timed_out.is_set():
+                outcome = Outcome(
+                    jobq.JobState.FAILED,
+                    code="job_timeout",
+                    message=f"The job exceeded its {settings.job_timeout_s}s time limit.",
+                )
+            else:
+                outcome = Outcome(
+                    jobq.JobState.CANCELLED, code="cancelled", message="The job was cancelled."
+                )
+        except EngineError as exc:
+            outcome = Outcome(
+                jobq.JobState.FAILED, code=exc.code, message=exc.message, details=exc.details
+            )
+        except Exception:  # job boundary: record a safe error, never a traceback
+            log.exception("job=%s failed unexpectedly", job_id)
+            outcome = Outcome(
+                jobq.JobState.FAILED,
+                code="internal_error",
+                message="The job failed due to an unexpected error.",
+            )
+        finally:
+            done.set()
+            heart.join(timeout=5)
+        outcome.lease_lost = lease_lost.is_set()
+        outcome.usage = {
+            "isolation": "inline",
+            "wall_s": round(time.monotonic() - started, 3),
+            "memory_enforcement": "none (inline mode)",
+            "timeout_enforcement": "cooperative (inline mode)",
+            "peak_memory_bytes": self_peak_memory(),
+            "peak_memory_source": "runner process ru_maxrss (includes the runner itself)"
+            if not WINDOWS
+            else None,
+        }
+        return outcome
+
+    def _run_process(self, claim: Claim) -> Outcome:
+        settings = self.state.settings
+        job_id, run_id, project_id = claim.job_id, claim.run_id, claim.project_id
+        kind, payload, staging = claim.kind, claim.payload, claim.staging
+        limit_bytes = settings.job_memory_mb * MiB
+        spec = ChildSpec(
+            job_id=job_id,
+            run_id=run_id,
+            project_id=project_id,
+            kind=kind,
+            payload=payload,
+            staging=str(staging),
+            settings=settings,
+            memory_limit_bytes=limit_bytes,
+            duckdb_memory_limit=duckdb_budget(settings.job_memory_mb, settings.duckdb_memory_limit),
+            handlers_module=settings.runner_handlers,
+        )
+        ctx = mp.get_context("spawn")
+        control_r, control_w = ctx.Pipe(duplex=False)
+        results_r, results_w = ctx.Pipe(duplex=False)
+        proc = ctx.Process(
+            target=child_main, args=(control_r, results_w, spec), name=f"axiom-job-{job_id[:8]}"
+        )
+        started = time.monotonic()
+        proc.start()
+        control_r.close()
+        results_w.close()
+        job_object: JobObject | None = None
+        if WINDOWS:
+            job_object = JobObject(limit_bytes)
+            job_object.assign(proc.pid or 0)
+        message: dict[str, Any] | None = None
+        cancel_sent_at: float | None = None
+        killed_reason: str | None = None
+        lease_lost = False
+        last_beat = time.monotonic()
+
+        def kill() -> None:
+            if job_object is not None:
+                job_object.terminate()
+            elif proc.is_alive():
+                proc.kill()
+
+        try:
+            while True:
+                if results_r.poll(0.25):
+                    try:
+                        message = results_r.recv()
+                    except EOFError:
+                        message = None
+                    break
+                if not proc.is_alive():
+                    if results_r.poll(0.5):  # final message may still be in flight
+                        try:
+                            message = results_r.recv()
+                        except EOFError:
+                            message = None
+                    break
+                now = time.monotonic()
+                if now - last_beat >= settings.job_heartbeat_seconds:
+                    last_beat = now
+                    cancel = self._heartbeat(job_id)
+                    if cancel is None:
+                        lease_lost, killed_reason = True, "lease_lost"
+                        kill()
+                        break
+                    if cancel and cancel_sent_at is None:
+                        cancel_sent_at = now
+                        with contextlib.suppress(BrokenPipeError, OSError):
+                            control_w.send("cancel")
+                if cancel_sent_at is not None and now - cancel_sent_at > settings.cancel_grace_s:
+                    killed_reason = "cancel_forced"
+                    kill()
+                    break
+                if settings.job_timeout_s and now - started > settings.job_timeout_s:
+                    killed_reason = "job_timeout"
+                    kill()
+                    break
+            proc.join(15)
+            if proc.is_alive():  # should not happen after terminate; last resort
+                proc.kill()
+                proc.join(5)
+            peak = job_object.peak_memory() if job_object is not None else None
+        finally:
+            control_w.close()
+            results_r.close()
+            if job_object is not None:
+                job_object.close()
+        wall = round(time.monotonic() - started, 3)
+        enf = enforcement()
+        usage: dict[str, Any] = {
+            "isolation": "process",
+            "wall_s": wall,
+            "memory_limit_bytes": limit_bytes,
+            "memory_enforcement": enf.memory,
+            "timeout_s": settings.job_timeout_s,
+            "timeout_enforcement": "hard: parent terminates the job process",
+            "exit_code": proc.exitcode,
+            "terminated": killed_reason,
+        }
+        if peak is not None:
+            usage |= {
+                "peak_memory_bytes": peak,
+                "peak_memory_source": "windows job object accounting",
+            }
+        elif message and message.get("child_peak_memory_bytes") is not None:
+            usage |= {
+                "peak_memory_bytes": message["child_peak_memory_bytes"],
+                "peak_memory_source": "child ru_maxrss",
+            }
+        else:
+            usage |= {
+                "peak_memory_bytes": None,
+                "peak_memory_source": "unavailable (process terminated)",
+            }
+        if lease_lost:
+            return Outcome(jobq.JobState.FAILED, lease_lost=True, usage=usage)
+        if killed_reason == "job_timeout":
+            return Outcome(
+                jobq.JobState.FAILED,
+                code="job_timeout",
+                message=(
+                    f"The job exceeded its {settings.job_timeout_s}s time limit and was stopped."
+                ),
+                usage=usage,
+            )
+        if killed_reason == "cancel_forced":
+            return Outcome(
+                jobq.JobState.CANCELLED,
+                code="cancelled",
+                message="The job was cancelled (terminated after the grace period).",
+                usage=usage,
+            )
+        if message is None:
+            near_limit = peak is not None and peak >= 0.95 * limit_bytes
+            code = "memory_limit_exceeded" if near_limit else "job_process_crashed"
+            text = (
+                "The job exceeded its memory budget."
+                if near_limit
+                else f"The job process ended unexpectedly (exit code {proc.exitcode})."
+            )
+            return Outcome(jobq.JobState.FAILED, code=code, message=text, usage=usage)
+        status = message["status"]
+        if status == "succeeded":
+            return Outcome(jobq.JobState.SUCCEEDED, result=message.get("result"), usage=usage)
+        if status == "cancelled":
+            return Outcome(
+                jobq.JobState.CANCELLED,
+                code="cancelled",
+                message="The job was cancelled.",
+                usage=usage,
+            )
+        code, text, details = message["error"]
+        return Outcome(
+            jobq.JobState.FAILED, code=code, message=text, details=details or None, usage=usage
+        )
+
+    # -- serving -------------------------------------------------------------------------
+    def _slot(self, slot: int) -> None:
         while not self.stop_event.is_set():
             try:
                 worked = self.run_once()
             except Exception:
-                log.exception("runner loop error")
+                log.exception("runner slot %d error", slot)
                 worked = None
             if worked is None:
-                self.recover()
                 self.stop_event.wait(self.state.settings.runner_poll_seconds)
+
+    def serve(self) -> None:
+        self.recover()
+        self.maintenance()
+        settings = self.state.settings
+        log.info(
+            "runner %s started (isolation=%s, slots=%d, timeout=%ss, memory=%dMiB, enforcement=%s)",
+            self.owner,
+            settings.job_isolation,
+            settings.max_concurrent_jobs,
+            settings.job_timeout_s,
+            settings.job_memory_mb,
+            enforcement().memory,
+        )
+        slots = [
+            threading.Thread(target=self._slot, args=(i,), name=f"slot-{i}", daemon=True)
+            for i in range(max(1, settings.max_concurrent_jobs))
+        ]
+        for t in slots:
+            t.start()
+        while not self.stop_event.is_set():
+            self.recover()
+            self.stop_event.wait(max(5.0, settings.job_lease_seconds / 2))
+        for t in slots:
+            t.join(timeout=settings.cancel_grace_s + 30)
         log.info("runner %s stopped", self.owner)

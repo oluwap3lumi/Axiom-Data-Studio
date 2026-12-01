@@ -6294,6 +6294,18 @@
             ],
             "title": "Environment Hash"
           },
+          "resource_usage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Usage"
+          },
           "seed": {
             "anyOf": [
               {

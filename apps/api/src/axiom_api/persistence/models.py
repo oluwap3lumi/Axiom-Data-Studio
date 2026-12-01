@@ -74,6 +74,7 @@ class Run(Base):
     seed: Mapped[int | None] = mapped_column(Integer)
     retry_of: Mapped[str | None] = mapped_column(ForeignKey("runs.id"))
     revision_id: Mapped[str | None] = mapped_column(ForeignKey("workflow_revisions.id"))
+    resource_usage: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     error_code: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)

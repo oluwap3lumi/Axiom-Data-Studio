@@ -17,6 +17,7 @@ dependencies = [
 [project.scripts]
 axiom-api = "axiom_api.main:run"
 axiom-migrate = "axiom_api.persistence.migrate:main"
+axiom-admin = "axiom_api.admin:main"
 
 [tool.uv.sources]
 axiom-engine = { workspace = true }

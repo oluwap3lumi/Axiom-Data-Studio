@@ -26,6 +26,7 @@ def settings(tmp_path: Path) -> Settings:
         job_heartbeat_seconds=1,
         job_lease_seconds=5,
         max_upload_bytes=1024 * 1024,
+        job_isolation="inline",  # fast path; process isolation has dedicated tests
     )
 
 

@@ -61,6 +61,16 @@ uv run axiom run manifest.json --input <version_id>=orders.parquet --out out
 uv run axiom export-sql manifest.json --target <node_id> --input <version_id>=orders.parquet
 ```
 
+### Backup and restore
+
+```powershell
+uv run axiom-admin backup backups/axiom.zip        # consistent snapshot, safe while running
+uv run axiom-admin verify backups/axiom.zip
+uv run axiom-admin restore backups/axiom.zip --home D:/axiom-restored   # empty directory only
+```
+
+Jobs run in isolated processes with a hard timeout and memory budget (Windows Job Objects, Linux `RLIMIT_AS`); see [ADR-006](docs/adr/ADR-006-execution-hardening-backup.md) for what is enforced versus advisory.
+
 ### Demo data (synthetic)
 
 ```powershell
