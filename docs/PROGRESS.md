@@ -44,6 +44,15 @@ Cross-platform numeric results are not claimed byte-identical; tests use explici
 
 Note: a cold `import scipy.stats, statsmodels` takes ~19 s on this Windows machine (first-load file scanning); per-test compute is < 1.5 s.
 
+CI run 46767723086 (commit `604c5e6`, P3.1): **all 5 jobs passed** on ubuntu and windows.
+
+## Session 4 (cont.) — P3.2: KPI contract and diagnostic analytics
+
+- [x] **Metric contract** (`stats/metrics.py`, docs/methods/diagnostic.md): sum / count / count_distinct / mean / ratio with typed filters (Filter-node predicates), declared unit, proportion flag (percentage points), direction. Exact Decimal aggregation for INTEGER/DECIMAL/counts; zero denominator ⇒ undefined.
+- [x] `diag.kpi_trend` (periods, explicit empty periods, abs/%/pp change, incomplete-period flag), `diag.breakdown` (shares, Pareto, top-N + other, drill-down via filters, reconciliation), `diag.variance` (additive contributions; symmetric rate/mix decomposition for ratios; reconciliation exact or 1e-9; distinct counts refused), `diag.anomaly` (trailing robust z, past data only).
+- [x] Tests: 16 (hand-calculated trend/breakdown/decomposition/anomaly, exact residual 0, Hypothesis rate+mix identity vs NumPy, invalid configs, zero denominators). Full suite **260 passed**; Ruff, mypy (99 files) pass; API types regenerated.
+- [ ] Saved (reusable) metric definitions per project and UI — planned with the Statistical Lab (P3.5).
+
 ## Session 3 — 2026-12-01 (P2: workflows, transformations, SQL, lineage)
 
 ### P2 items

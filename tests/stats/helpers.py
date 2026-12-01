@@ -22,6 +22,7 @@ SQL_TYPES = {
     LogicalType.FLOAT: "DOUBLE",
     LogicalType.BOOLEAN: "BOOLEAN",
     LogicalType.DATE: "DATE",
+    LogicalType.DECIMAL: "DECIMAL(12,2)",
 }
 
 
@@ -41,7 +42,13 @@ def write_table(
     con.close()
     schema = DatasetSchema(
         columns=[
-            ColumnSchema(name=k, logical_type=t, unit=(units or {}).get(k))
+            ColumnSchema(
+                name=k,
+                logical_type=t,
+                unit=(units or {}).get(k),
+                precision=12 if t is LogicalType.DECIMAL else None,
+                scale=2 if t is LogicalType.DECIMAL else None,
+            )
             for k, (t, _) in columns.items()
         ]
     )

@@ -9,6 +9,12 @@ from axiom_engine.errors import EngineError
 from axiom_engine.stats.categorical import CrosstabMethod, FrequencyMethod, MissingnessMethod
 from axiom_engine.stats.core import StatMethod
 from axiom_engine.stats.descriptive import OutlierMethod, SummaryMethod
+from axiom_engine.stats.diagnostic import (
+    AnomalyMethod,
+    BreakdownMethod,
+    TrendMethod,
+    VarianceMethod,
+)
 
 BUILTIN_METHODS: tuple[type[StatMethod], ...] = (
     SummaryMethod,
@@ -16,6 +22,10 @@ BUILTIN_METHODS: tuple[type[StatMethod], ...] = (
     CrosstabMethod,
     MissingnessMethod,
     OutlierMethod,
+    TrendMethod,
+    BreakdownMethod,
+    VarianceMethod,
+    AnomalyMethod,
 )
 
 
