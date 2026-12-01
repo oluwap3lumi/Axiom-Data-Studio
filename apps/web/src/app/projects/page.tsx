@@ -1,29 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, useState } from "react";
+import type { FormEvent } from "react";
 
 import { PageHeader } from "@/components/shell";
 import { Button, EmptyState, ErrorNotice, Loading, Panel } from "@/components/ui";
 import { useCreateProject, useProjects } from "@/lib/api/hooks";
 import { formatDateTime } from "@/lib/format";
 
+// Uncontrolled inputs: text typed before hydration is kept (controlled inputs would be
+// reset to their initial state when React takes over the server-rendered markup).
 function CreateProjectForm() {
   const create = useCreateProject();
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
 
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    create.mutate(
-      { name, description: description.trim() || null },
-      {
-        onSuccess: () => {
-          setName("");
-          setDescription("");
-        },
-      },
-    );
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    const name = String(data.get("name") ?? "").trim();
+    if (!name) return;
+    const description = String(data.get("description") ?? "").trim();
+    create.mutate({ name, description: description || null }, { onSuccess: () => form.reset() });
   };
 
   return (
@@ -36,9 +33,8 @@ function CreateProjectForm() {
           <input
             id="project-name"
             required
+            name="name"
             maxLength={120}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
             className="h-8 w-full rounded-md border border-line-strong bg-surface px-2 text-ink"
             placeholder="e.g. Revenue review 2024"
           />
@@ -50,14 +46,13 @@ function CreateProjectForm() {
           <textarea
             id="project-description"
             maxLength={2000}
+            name="description"
             rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
             className="w-full rounded-md border border-line-strong bg-surface px-2 py-1.5 text-ink"
           />
         </div>
         {create.error && <ErrorNotice error={create.error} />}
-        <Button type="submit" variant="primary" disabled={create.isPending || !name.trim()}>
+        <Button type="submit" variant="primary" disabled={create.isPending}>
           {create.isPending ? "Creating…" : "Create project"}
         </Button>
       </form>

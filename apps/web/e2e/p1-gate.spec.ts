@@ -21,6 +21,8 @@ function buildXlsx(): string {
 async function newProject(page: Page, label: string) {
   const name = `${label} ${Date.now()}`;
   await page.goto("/projects");
+  // client-fetched content proves hydration has finished before we type
+  await expect(page.getByText("No projects yet").or(page.getByRole("table", { name: "Projects" }))).toBeVisible({ timeout: 60_000 });
   await page.getByLabel("Name").fill(name);
   await page.getByRole("button", { name: "Create project" }).click();
   await page.getByRole("link", { name }).click();

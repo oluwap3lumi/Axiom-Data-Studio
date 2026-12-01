@@ -7,6 +7,8 @@ const MALFORMED = resolve(import.meta.dirname, "../../../tests/fixtures/orders_m
 test("create project → import CSV → confirm schema → snapshot → profile → preview → reload", async ({ page }) => {
   const name = `E2E commercial ${Date.now()}`;
   await page.goto("/projects");
+  // client-fetched content proves hydration has finished before we type
+  await expect(page.getByText("No projects yet").or(page.getByRole("table", { name: "Projects" }))).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
 
   await page.getByLabel("Name").fill(name);
@@ -61,6 +63,8 @@ test("create project → import CSV → confirm schema → snapshot → profile 
 test("malformed rows are rejected with line evidence, never silently dropped", async ({ page }) => {
   const name = `E2E malformed ${Date.now()}`;
   await page.goto("/projects");
+  // client-fetched content proves hydration has finished before we type
+  await expect(page.getByText("No projects yet").or(page.getByRole("table", { name: "Projects" }))).toBeVisible({ timeout: 60_000 });
   await page.getByLabel("Name").fill(name);
   await page.getByRole("button", { name: "Create project" }).click();
   await page.getByRole("link", { name }).click();
