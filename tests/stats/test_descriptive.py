@@ -35,9 +35,11 @@ F, INT, S = LogicalType.FLOAT, LogicalType.INTEGER, LogicalType.STRING
 REL = 1e-12
 XLIB = 1e-9
 
-# Minimum LRE (significant digits) per NIST dataset. NumAcc3/4 (9-digit values differing in
-# the last place) are limited by float64 representation of the inputs; observed 9.46 / 8.25.
-MIN_LRE = {"univ_NumAcc3": (14, 9.0), "univ_NumAcc4": (14, 8.0)}
+# Minimum LRE (significant digits) per NIST dataset, at least one digit below the lowest
+# value observed (CPU-specific SIMD/BLAS paths change the last digits between machines).
+# NumAcc3/4 (9-digit values differing in the last place) are limited by the float64
+# representation of the inputs; observed SD LRE 9.46 / 8.25. Other SDs observed ≥ 13.1.
+MIN_LRE = {"univ_NumAcc3": (14, 8.4), "univ_NumAcc4": (14, 7.2)}
 
 
 def summary(tmp_path: Path, values: list[float | None], **cfg: object) -> dict[str, object]:
@@ -53,7 +55,7 @@ def test_nist_univariate_certified_values(tmp_path: Path, name: str) -> None:
     mean = certified_number(cert, r"ybar")
     sd = certified_number(cert, r"\(denom\. = n-1\)\s+s")
     row = summary(tmp_path, ys)
-    min_mean, min_sd = MIN_LRE.get(Path(name).stem, (14, 12.5))
+    min_mean, min_sd = MIN_LRE.get(Path(name).stem, (14, 12.0))
     assert row["n"] == len(ys)
     assert num.lre(float(row["mean"]), mean) >= min_mean  # type: ignore[arg-type]
     assert num.lre(float(row["sd"]), sd) >= min_sd  # type: ignore[arg-type]

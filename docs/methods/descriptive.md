@@ -106,7 +106,7 @@ Implementation: `stats/descriptive.py`.
 
 | Check | Evidence |
 |---|---|
-| NIST StRD univariate certified mean and SD (9 datasets) | `test_nist_univariate_certified_values`. Measured LRE (correct significant digits): mean ≥ 15 on all datasets. SD ≥ 13.1 on lower/average difficulty; NumAcc3 9.46 and NumAcc4 8.25 (limited by the float64 representation of 9-digit inputs). Thresholds: mean ≥ 14; SD ≥ 12.5, or ≥ 9 / ≥ 8 for NumAcc3 / NumAcc4. |
+| NIST StRD univariate certified mean and SD (9 datasets) | `test_nist_univariate_certified_values`. Measured LRE (correct significant digits): mean ≥ 15 on all datasets. SD ≥ 13.1 on lower/average difficulty; NumAcc3 9.46 and NumAcc4 8.25 (limited by the float64 representation of 9-digit inputs). Thresholds (at least one digit below the lowest observation, since CPU-specific SIMD paths change the last digits): mean ≥ 14; SD ≥ 12.0, or ≥ 8.4 / ≥ 7.2 for NumAcc3 / NumAcc4. |
 | Hand calculations (tolerance 1e-12 relative) | `test_hand_calculated_summary`, `test_iqr_fences_hand_calculated`, frequency/crosstab/missingness counts, API grouped means of `orders.csv` |
 | Cross-library (tolerance 1e-9 relative) | skewness/kurtosis vs `scipy.stats` (both conventions); quantiles vs `numpy.quantile` (4 methods); Wilson vs `statsmodels.proportion_confint`; analytic-weight mean vs `statsmodels DescrStatsW` |
 | Property tests (Hypothesis) | frequency-weighted quantiles and moments equal the expanded data; variance is non-negative and shift-invariant |

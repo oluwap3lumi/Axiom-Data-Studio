@@ -1,9 +1,10 @@
 """P3.4 correlation and regression — independent validation.
 
 References:
-* NIST StRD linear least squares (certified coefficients, SEs, residual SD, R²); minimum
-  LRE thresholds sit ~0.5 under the lowest value observed across Windows and Linux CI
-  (float64; BLAS/LAPACK builds differ in the last digits, e.g. Pontius SEs 14.6 vs 13.1).
+* NIST StRD linear least squares (certified coefficients, SEs, residual SD, R²). OpenBLAS
+  selects CPU-specific kernels at run time, so the last ~1–1.5 significant digits differ
+  between machines (e.g. Pontius residual SD: LRE 14.6 locally, 13.3 Windows CI, 13.1 Linux
+  CI). Thresholds are set at least one digit below the lowest value observed.
 * R 4.x on `mtcars`:
   - lm(mpg ~ wt): (Intercept) 37.2851 (SE 1.8776), wt −5.3445 (SE 0.5591); R² 0.7528,
     adjusted 0.7446, residual SE 3.046 on 30 df, F = 91.38 on 1 and 30 df.
@@ -158,22 +159,14 @@ def fit(env: Any) -> dict[str, Any]:
 # --- NIST linear least squares ----------------------------------------------------------
 # name: (predictors, degree, intercept, min LRE coefficients, SEs, residual SD, R²)
 NIST_LLS = {
-    "Norris": (1, 1, True, 11.5, 13.0, 13.0, 14.5),
-    "Pontius": (
-        1,
-        2,
-        True,
-        12.5,
-        12.5,
-        14.0,
-        15.0,
-    ),  # SE LRE 14.6 on Windows, 13.1 on Linux CI (BLAS)
-    "NoInt1": (1, 1, False, 14.0, 15.0, 14.5, 15.0),
-    "NoInt2": (1, 1, False, 14.5, 14.0, 14.5, 15.0),
-    "Filip": (1, 10, True, 12.5, 9.5, 14.0, 15.0),
-    "Longley": (6, 1, True, 11.5, 12.0, 13.5, 14.5),
-    "Wampler1": (1, 5, True, 8.5, 9.0, 9.0, 14.5),  # exact fit: certified SEs and RSD are 0
-    "Wampler4": (1, 5, True, 8.5, 13.5, 14.0, 15.0),
+    "Norris": (1, 1, True, 11.0, 12.0, 12.0, 14.0),
+    "Pontius": (1, 2, True, 12.0, 12.0, 12.0, 14.0),
+    "NoInt1": (1, 1, False, 13.0, 13.5, 13.5, 14.0),
+    "NoInt2": (1, 1, False, 13.5, 13.0, 13.5, 14.0),
+    "Filip": (1, 10, True, 11.5, 9.0, 13.0, 14.0),
+    "Longley": (6, 1, True, 11.0, 11.5, 12.5, 14.0),
+    "Wampler1": (1, 5, True, 8.0, 8.5, 8.5, 14.0),  # exact fit: certified SEs and RSD are 0
+    "Wampler4": (1, 5, True, 8.0, 12.5, 13.0, 14.0),
 }
 
 

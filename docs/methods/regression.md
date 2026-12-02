@@ -53,17 +53,17 @@ The conditioned basis with exact back-transformation gives coefficient LRE 13.3 
 
 ## Verification (`tests/stats/test_regression.py`, 20 tests)
 
-NIST StRD linear least squares, as observed LRE vs the minimum asserted in the tests:
+NIST StRD linear least squares, as observed LRE (local Windows machine) vs the minimum asserted in the tests. OpenBLAS selects CPU-specific kernels at run time, so the last ~1–1.5 significant digits vary between machines (Pontius residual SD: 14.6 locally, 13.3 on the Windows CI runner, 13.1 on the Linux runner). Thresholds are therefore set at least one digit below the lowest value observed:
 
 | Dataset | Coefficients | SEs | Residual SD | R² |
 |---|---|---|---|---|
-| Norris | 12.1 / 11.5 | 13.7 / 13.0 | 13.7 / 13.0 | 15.5 / 14.5 |
-| Pontius (quadratic) | 13.3 / 12.5 | 14.6 (Windows), 13.1 (Linux CI) / 12.5 | 14.6 / 14.0 | 16.0 / 15.0 |
-| NoInt1 / NoInt2 (no intercept, uncentred R²) | 14.7 / 15.1 vs 14.0 / 14.5 | 15.7 / 14.9 vs 15.0 / 14.0 | 15.1 / 15.2 vs 14.5 / 14.5 | 15.7 / 16.0 vs 15.0 / 15.0 |
-| Filip (degree 10) | 13.3 / 12.5 | 10.4 / 9.5 | 14.9 / 14.0 | 16.0 / 15.0 |
-| Longley (6 collinear predictors) | 12.3 / 11.5 | 12.9 / 12.0 | 14.1 / 13.5 | 15.4 / 14.5 |
-| Wampler1 (exact fit; certified SDs are 0) | 9.1 / 8.5 | 9.6 / 9.0 | 9.6 / 9.0 | 15.0 / 14.5 |
-| Wampler4 | 9.1 / 8.5 | 14.1 / 13.5 | 14.8 / 14.0 | 15.9 / 15.0 |
+| Norris | 12.1 / 11.0 | 13.7 / 12.0 | 13.7 / 12.0 | 15.5 / 14.0 |
+| Pontius (quadratic) | 13.3 / 12.0 | 14.6 (13.1 on Linux CI) / 12.0 | 14.6 (13.1 on Linux CI) / 12.0 | 16.0 / 14.0 |
+| NoInt1 / NoInt2 (no intercept, uncentred R²) | 14.7 / 15.1 vs 13.0 / 13.5 | 15.7 / 14.9 vs 13.5 / 13.0 | 15.1 / 15.2 vs 13.5 / 13.5 | 15.7 / 16.0 vs 14.0 |
+| Filip (degree 10) | 13.3 / 11.5 | 10.4 / 9.0 | 14.9 / 13.0 | 16.0 / 14.0 |
+| Longley (6 collinear predictors) | 12.3 / 11.0 | 12.9 / 11.5 | 14.1 / 12.5 | 15.4 / 14.0 |
+| Wampler1 (exact fit; certified SDs are 0) | 9.1 / 8.0 | 9.6 / 8.5 | 9.6 / 8.5 | 15.0 / 14.0 |
+| Wampler4 | 9.1 / 8.0 | 14.1 / 12.5 | 14.8 / 13.0 | 15.9 / 14.0 |
 
 Further checks:
 - **R `lm(mpg ~ wt)`:** coefficients, SEs, R², adjusted R², residual SE and F at R's printed precision.

@@ -70,7 +70,7 @@ Solves for one of n, power or effect size given the other two. Tests: one-sample
 | Definitions (Fisher interval) | E[X; OR̂] = observed count; tail probabilities at the bounds = 0.025 (SciPy `nchypergeom_fisher`) |
 | R `p.adjust` | Holm, BH and Bonferroni on (.01, …, .05) |
 | statsmodels (independent implementation) | Welch and pooled t, df and Welch CI to 1e-10; Welch ANOVA |
-| NIST StRD ANOVA | Minimum LRE for F and both sums of squares: 14.5 (SmLs01/03), 12.5 (SiRstv), 9.5 (SmLs04, AtmWtAg), 3.8 (SmLs07: 13-significant-digit inputs, where float64 spacing at 10¹² is 1.2·10⁻⁴). Observed LREs: 15.2–15.9, 13.1–14.0, 10.1–10.9, 4.0–4.4. |
+| NIST StRD ANOVA | Minimum LRE for F and both sums of squares, set at least one digit below the lowest observation: 14.0 (SmLs01/03), 12.0 (SiRstv), 9.0 (SmLs04, AtmWtAg), 3.0 (SmLs07: 13-significant-digit inputs, where float64 spacing at 10¹² is 1.2·10⁻⁴). Observed LREs: 15.2–15.9, 13.1–14.0, 10.1–10.9, 4.0–4.4. |
 | G*Power 3.1 | n = 64 per group (two-sample d = 0.5), 34 (one-sample), balanced total 180 (ANOVA f = 0.25, k = 4) |
 | Hand calculation | one-sample t, one-sided interval, p from the t distribution |
 | Exact permutation | 1–3 vs 4–6: p = 2/20 |

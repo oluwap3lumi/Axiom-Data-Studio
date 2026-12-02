@@ -295,14 +295,15 @@ def test_kruskal_matches_r_plantgrowth(tmp_path: Path) -> None:
 
 
 NIST_ANOVA_MIN_LRE = {
-    "anova_SmLs01": 14.5,
-    "anova_SmLs03": 14.5,
-    "anova_SiRstv": 12.5,
-    "anova_SmLs04": 9.5,
-    "anova_AtmWtAg": 9.5,
+    # At least one digit below the lowest value observed (last digits vary by CPU/BLAS).
+    "anova_SmLs01": 14.0,
+    "anova_SmLs03": 14.0,
+    "anova_SiRstv": 12.0,
+    "anova_SmLs04": 9.0,
+    "anova_AtmWtAg": 9.0,
     # 13-significant-digit inputs (1000000000000.4): float64 spacing at 1e12 is 1.2e-4, so
     # the inputs themselves carry only ~4 correct digits of the within-group variation.
-    "anova_SmLs07": 3.8,
+    "anova_SmLs07": 3.0,
 }
 
 
