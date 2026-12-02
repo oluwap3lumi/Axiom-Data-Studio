@@ -41,6 +41,15 @@ export type QueryRunOut = Schemas["QueryRunOut"];
 export type DatasetSchemaT = Schemas["DatasetSchema"];
 export type LogicalType = Schemas["LogicalType"];
 export type Notice = Schemas["Notice"];
+export type ModelVersionSummary = Schemas["ModelVersionSummaryOut"];
+export type ModelVersionOut = Schemas["ModelVersionOut"];
+export type ModelEnvelope = Schemas["ModelEnvelope"];
+export type ModelResult = Schemas["ModelResult"];
+export type CandidateResult = Schemas["CandidateResult"];
+export type MetricValue = Schemas["MetricValue"];
+export type ModelPredictionOut = Schemas["ModelPredictionOut"];
+/** GET /ml/model-types (catalog metadata). */
+export type ModelTypeInfo = { id: string; task: string; title: string; description: string; baseline: boolean; tuning_grid: Record<string, unknown[]>; default: boolean };
 export type MethodInfo = Schemas["MethodInfo"];
 export type StatEnvelope = Schemas["StatEnvelope"];
 export type StatisticalResult = Schemas["StatisticalResult"];

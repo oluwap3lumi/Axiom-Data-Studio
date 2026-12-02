@@ -7,6 +7,10 @@ import {
   type AnalysisResultOut,
   type AnalysisResultSummary,
   type MethodInfo,
+  type ModelPredictionOut,
+  type ModelTypeInfo,
+  type ModelVersionOut,
+  type ModelVersionSummary,
   type Dataset,
   type DatasetVersion,
   type Job,
@@ -251,3 +255,35 @@ export function useAnalysisResult(resultId: string | null) {
   });
 }
 
+
+export function useModelTypes() {
+  return useQuery({
+    queryKey: ["model-types"],
+    queryFn: ({ signal }) => apiGet<ModelTypeInfo[]>("/ml/model-types", { signal }),
+    staleTime: Infinity,
+  });
+}
+
+export function useModels(projectId: string) {
+  return useQuery({
+    queryKey: ["models", projectId],
+    queryFn: ({ signal }) => apiGet<Page<ModelVersionSummary>>(`/projects/${projectId}/models?limit=50`, { signal }),
+  });
+}
+
+export function useModel(modelId: string | null) {
+  return useQuery({
+    queryKey: ["model", modelId ?? "none"],
+    enabled: Boolean(modelId),
+    queryFn: ({ signal }) => apiGet<ModelVersionOut>(`/models/${modelId}`, { signal }),
+    staleTime: Infinity, // model versions are immutable
+  });
+}
+
+export function useModelPredictions(modelId: string | null) {
+  return useQuery({
+    queryKey: ["model-predictions", modelId ?? "none"],
+    enabled: Boolean(modelId),
+    queryFn: ({ signal }) => apiGet<Page<ModelPredictionOut>>(`/models/${modelId}/predictions?limit=20`, { signal }),
+  });
+}

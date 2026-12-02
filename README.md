@@ -17,6 +17,7 @@ Local-first data engineering and analytical workbench. **Status: early developme
 - Durable local job queue with a runner (claim / heartbeat / cooperative cancel / interrupted-on-crash / retry) and a run panel in the UI.
 
 - **Statistics (P3)**: 24 registered methods: descriptive (summary, frequency, crosstab, missingness, outliers), diagnostic KPI analytics with an explicit metric contract (trend, breakdown/Pareto, variance/contribution with exact reconciliation, anomaly screening), hypothesis tests (t-tests, Mann–Whitney, Wilcoxon, ANOVA + post-hoc, Kruskal–Wallis, χ², Fisher, bootstrap, permutation, multiplicity correction), correlation and linear/logistic regression with diagnostics, and power/sample size. A deterministic method advisor (no LLM) recommends methods; the **Statistical Lab** shows configuration and assumptions before anything runs, then results with effect sizes, intervals, assumption checks, charts, exports and conversion to workflow nodes. Same engine via API, `axiom analyze` and workflow nodes. Validated against NIST StRD, published R outputs and independent implementations: [docs/methods/](docs/methods/).
+- **Predictive models (P4)**: regression, classification, clustering and forecasting on the **Models** page. scikit-learn pipelines fit preprocessing on training rows only. Supported splits are random, stratified, group and time, with verified train/test separation. Models are selected by training-only cross-validation and compared with a baseline. Held-out metrics come with bootstrap intervals, plus permutation importance, coefficients and a model card. Forecasting supports naive, seasonal naive, ETS and ARIMA, with rolling-origin backtests and prediction intervals. Stored models are signed with a per-workspace key and verified before loading; there is no model import. Scoring checks the feature schema and writes a new dataset version. The same engine runs behind the API and `axiom train`. See [ADR-008](docs/adr/ADR-008-predictive-analytics.md) and [docs/methods/predictive.md](docs/methods/predictive.md).
 
 Not yet implemented (later phases in Build.md): ML and forecasting (P4), causal, mechanistic and qualitative analysis (P5), optimisation (P6), Python/notebook compilation, scheduling, reporting and AI (P7).
 
@@ -61,6 +62,8 @@ $env:AXIOM_API_URL = "http://127.0.0.1:8000"; corepack pnpm dev
 uv run axiom validate manifest.json --input <version_id>=orders.parquet
 uv run axiom run manifest.json --input <version_id>=orders.parquet --out out
 uv run axiom export-sql manifest.json --target <node_id> --input <version_id>=orders.parquet
+uv run axiom analyze data.parquet --method test.t_independent --config @t.json --out result.json
+uv run axiom train data.parquet --config @train.json --out model.json --predictions held_out.parquet
 ```
 
 ### Backup and restore
@@ -92,6 +95,7 @@ Small golden fixtures with hand-derived expected values: `tests/fixtures/` (e.g.
 | `uv run python scripts/benchmark.py --rows 100000 --rows 1000000` | engine import + profile timing and peak memory |
 | `uv run python scripts/benchmark_api.py --rows 100000 --rows 1000000` | end-to-end upload → import job → profile job timing |
 | `uv run python scripts/benchmark_stats.py [--scenario NAME]` | statistical methods (P3) timing and peak memory on synthetic data |
+| `uv run python scripts/benchmark_ml.py [--scenario NAME]` | model training (P4) timing and peak memory on synthetic data |
 
 Individual Python tools: `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`, `uv run pytest`.
 

@@ -6,7 +6,10 @@ Backup:
 * every blob referenced by an artifact *in that snapshot* is added (blobs are immutable,
   content-addressed and verified against their sha256 name while archiving);
 * a manifest records the schema revision, entity counts and a sha256 for every file;
-* secrets (the local service token), staging and logs are **not** included.
+* secrets (the local service token and the model signing key), staging and logs are **not**
+  included. Restored model versions keep their metadata, metrics and predictions, but their
+  bundles only load where the original signing key is present (copy
+  ``secrets/model_signing_key`` deliberately, as a secret); otherwise retrain them.
 
 Restore (into an empty directory only): validates member paths and the manifest, verifies
 every checksum, checks SQLite integrity, upgrades the schema if the backup is older, checks
@@ -49,6 +52,8 @@ COUNT_TABLES = (
     "profile_reports",
     "quality_reports",
     "analysis_results",
+    "model_versions",
+    "model_predictions",
 )
 _CHUNK = 1024 * 1024
 
@@ -132,7 +137,12 @@ def create_backup(home: Path, out: Path) -> BackupReport:
                 "schema_revision": revision[0] if revision else None,
                 "counts": _counts(snapshot),
                 "files": files,
-                "excluded": ["secrets/service_token", "staging/", "logs/"],
+                "excluded": [
+                    "secrets/service_token",
+                    "secrets/model_signing_key",
+                    "staging/",
+                    "logs/",
+                ],
             }
             zf.writestr("manifest.json", json.dumps(manifest, indent=2))
         partial.replace(out)  # atomic publish of the finished archive

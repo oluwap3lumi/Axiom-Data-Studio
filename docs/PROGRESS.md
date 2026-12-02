@@ -4,7 +4,101 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P2 approved by the owner. P3.0–P3.5 implemented** (CI, licensing, hardening, backup; registry and result contract; descriptive, diagnostic, inferential, correlation/regression methods; advisor, Statistical Lab, exports, workflow conversion). **P3.6 gate evidence recorded below; final commit verified by CI run 15 on Windows and Linux.** P3 awaits owner review; P4 not started.
+**P0–P3 approved by the owner. P4 implemented** (predictive analytics: supervised learning, clustering, forecasting, trusted model bundles, scoring, Models page). P4 gate evidence recorded below; CI verification is recorded in the CI section. P4 awaits owner review; P5 not started.
+
+## Session 5 — 2026-12-02 (P4: predictive analytics and model lifecycle)
+
+The owner approved P3 and asked to proceed to P4. Architecture and trust model: [ADR-008](adr/ADR-008-predictive-analytics.md). Methods and validation: [docs/methods/predictive.md](methods/predictive.md).
+
+### P4 items
+
+- [x] **P4.0 Dependency and infrastructure.**
+  - scikit-learn 1.9.1 (BSD-3-Clause; with joblib, threadpoolctl and cloudpickle, all BSD-3-Clause) in a new engine extra `ml`; lockfile updated; license policy check passes.
+  - Migration `0007_models` adds `model_versions` and `model_predictions`; backups count both.
+  - Trusted model bundles: HMAC-SHA256 under a per-workspace key; digest and HMAC verified before unpickling; exact environment match required.
+  - No model import endpoint; raw model download returns 403. Threat model updated.
+- [x] **P4.1 Guided training** (shared `run_training`: runner job `model.train` and CLI `axiom train`).
+  - Regression: baseline, OLS, ridge, gradient boosting (default tree model), random forest. Classification: baseline, logistic, gradient boosting, random forest. Clustering: k-means.
+  - Typed features: auto, numeric or categorical. Dates are refused as features.
+  - Target-free screening for identifiers and constant columns (excluded, with an override).
+  - Target-leakage screen on training rows only (flagged, sets `assumption_warning`).
+  - Splits: random, stratified, group, time; each verified, with the verification reported as checks.
+  - Preprocessing lives inside the Pipeline, so it is fitted on training folds only.
+  - Optional small-grid tuning on training CV; selection by training CV, never by test.
+  - The manifest records seed, folds (sizes and validation-row digests), train/test row digests and class counts.
+- [x] **P4.2 Metrics and lifecycle.**
+  - Metrics: MAE, RMSE, R²; accuracy, balanced accuracy, precision, recall, F1, ROC-AUC, log loss. Undefined values are null with a reason.
+  - Seeded bootstrap intervals over test rows.
+  - Classification outputs: confusion matrix, class balance, ROC curve, threshold table.
+  - Clustering: silhouette, with caveats.
+  - Explainability: permutation importance on held-out rows; validated coefficients (non-identifiable designs reported as such).
+  - Model card, Markdown and HTML exports, environment record.
+  - Inference validates the feature schema (missing features and type changes refused; unknown categories and missing values counted). The output is a new immutable dataset version with typed pass-through columns.
+- [x] **P4.3 Forecasting.**
+  - Frequency inferred or declared; gap and duplicate refusals; explicit zero-fill only for sums.
+  - Models: naive and seasonal naive (baselines), ETS, ARIMA.
+  - Rolling-origin backtest with MAE/RMSE per step and empirical interval coverage.
+  - Interval methodology documented per model.
+  - Outputs labelled history, fitted (in-sample), backtest (held-out) and forecast.
+- [x] **UI: Models page** (navigation: "Models").
+  - Explicit configuration form, then an exact JSON review before training.
+  - Registry and result view: candidates with CV and held-out metrics, baseline comparison, charts, checks, manifest, limitations, exports.
+  - Scoring panel and forecast chart.
+  - Reviewed in screenshots of the regression and forecast views.
+
+### P4 gate evidence (Build.md P4)
+
+| Gate criterion | Evidence |
+|---|---|
+| Synthetic regression/classification and seasonal series give reproducible held-out metrics, baseline comparisons and prediction artifacts | **Same seed:** identical split and metrics; a different seed changes the recorded split (`test_regression_held_out_metrics_are_reproducible_and_independently_correct`). **Independent recomputation** from the stored predictions (1e-12): MAE, RMSE, R²; accuracy, precision, recall, F1, ROC-AUC. **Baselines:** always evaluated; the selected model beats them on the synthetic data. **Forecast:** seasonal naive and ETS beat naive; ETS/ARIMA backtests equal direct statsmodels fits (1e-10). **Prediction artifacts:** test predictions Parquet per model version; scoring creates new dataset versions (API test, E2E). |
+| Automated leakage check: preprocessing fitted only on training | `test_preprocessing_is_fitted_on_training_rows_only`: with a time split and a level shift in the test period, the fitted imputer median and scaler mean equal training-row statistics (1e-12) and differ from all-row statistics. The target-leakage screen flags a near-copy of the target (`test_target_leakage_is_flagged_on_training_rows`). |
+| Grouped/time split correctness | **Group:** no group on both sides, checked independently, and 0 shared inside CV folds. **Time:** max(train date) < min(test date) and whole days only, with 5 rows per date (`test_time_split_never_straddles_equal_timestamps`). **CV folds** are recorded and disjoint (`test_split_manifest_records_disjoint_cv_folds`). **Forecast backtest uses only the past:** changing values after the last origin leaves that origin's forecasts bitwise identical for all four models. |
+| Model reload in the same locked environment reproduces predictions | Bitwise-equal predictions after sign → load: linear, random forest, gradient boosting, logistic probabilities, ETS, ARIMA, seasonal naive (`test_bundle_predict.py`). Tampered file, foreign key and environment mismatch are refused. A tampered tag through the API fails with `model_signature_invalid`. |
+| Invalid target / no classes, unknown categories, missing features handled | Each refusal has a code and a test: `invalid_target` (string regression target, float classification target), `insufficient_classes`, `class_too_small`, `positive_class_required`, `missing_features` (engine and API 422), `feature_type_mismatch`. Unknown categories are counted per feature (engine, API, E2E: "region: 1"). |
+| Interface parity | API runner envelope = CLI `axiom train` envelope for the same snapshot and configuration (`test_api_and_cli_training_results_are_identical`). |
+| Execution contract | A long grid search in a spawned job process is force-cancelled; nothing is registered and staging is cleaned (`test_ml_resources.py`). |
+
+### Benchmarks (`uv run python scripts/benchmark_ml.py`; i7-10510U 4C/8T, Windows 11, Python 3.11.17; synthetic seeded data; fresh process per scenario, 4 threads; times include cold imports, screening, CV, held-out evaluation and importance)
+
+| Scenario | Rows | Seconds | Peak RSS | Selected (held-out primary) |
+|---|---|---|---|---|
+| regression, 10 numeric + 1 categorical: baseline, linear, gradient boosting (defaults) | 100,000 | 20.6 | 256 MiB | linear (RMSE 0.288) |
+| regression: baseline, linear | 1,000,000 | 25.9 | 710 MiB | linear (RMSE 0.288) |
+| regression: baseline, gradient boosting | 1,000,000 | 74.5 | 710 MiB | gradient boosting (RMSE 0.614) |
+| regression: baseline, linear, random forest (opt-in) | 100,000 | 131.6 | 456 MiB | linear |
+| classification: baseline, logistic, gradient boosting, stratified | 200,000 | 56.1 | 315 MiB | logistic (AUC 0.997) |
+| classification: baseline, logistic, random forest (opt-in) | 200,000 | 161.7 | 458 MiB | logistic |
+| classification: logistic with grid tuning | 50,000 | 16.7 | 213 MiB | logistic (AUC 0.997) |
+| clustering k = 2..8, 5 features | 100,000 | 11.0 | 452 MiB | k = 3 (silhouette 0.80) |
+| forecast, daily 3 years, naive/seasonal naive/ETS/ARIMA, 5 origins × 28 | 1,095 | 5.2 | 184 MiB | ETS (MAE 0.22) |
+
+### Defects found and fixed during P4
+
+- **Random-forest predictions differed in the last bits between calls.** Parallel prediction sums tree outputs in thread-completion order. Found by the reload test; prediction is now single-threaded (training stays parallel and seeded).
+- **The first benchmark found the random forest impractical:** 407 s and 2.6 GB for a 100k-row regression (200 fully grown trees × 6 fits, plus 101 single-threaded importance predictions over 20k rows). Fixes:
+  - histogram gradient boosting is now the default tree model (20.6 s for the same scenario);
+  - the forest uses 100 trees with at least 5 rows per leaf (131.6 s, 456 MiB);
+  - permutation importance uses at most 5,000 seeded test rows.
+- **statsmodels ETS failed on plain NumPy input** with pandas 3. Inputs are now indexed Series.
+- **ARIMA fitted values were a read-only array.** They are now copied before editing.
+- **DuckDB 2.0 needs results consumed before the next statement.** Fixed in prediction writing.
+- **Classification bootstrap took ~10 s per model** (scikit-learn metric calls ×1,000). Replaced by a vectorised path, tested equal to scikit-learn.
+- **Clustering silhouette peaked at 1.7 GB** on 100k rows (10k-row sample, 1 GB distance chunks). The sample is now 5,000 rows with 128 MiB chunks: 452 MiB and 11 s.
+- **UI issues found by screenshots and E2E, now fixed:**
+  - an error banner showed when there was no error;
+  - the status badge was duplicated;
+  - chart axis titles were misplaced;
+  - the forecast view footnote described test-row bootstrap intervals, which don't apply to forecasts;
+  - export links used the wrong path (`/api/v1` instead of the `/api/axiom` proxy).
+
+### Known limitations (P4)
+
+- The random forest is slow beyond ~100k rows (opt-in; documented).
+- Workflow nodes for training and scoring are planned with the P7 compiler.
+- Not built: calibration curves, SHAP, multi-series forecasting, exogenous regressors, holiday effects, portable model export or sharing between workspaces, nested CV, end-to-end UI timing benchmarks.
+- Restored backups do not include the signing key, so restored models need the original key or retraining (ADR-008).
+- Cross-machine bitwise reproducibility is not claimed (same environment only).
+
 
 ## Session 4 — 2026-12-01 (P3.0: CI, licensing, execution hardening, backup)
 

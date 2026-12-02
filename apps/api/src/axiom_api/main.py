@@ -13,7 +13,17 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from axiom_api import __version__
 from axiom_api.errors import install_handlers
-from axiom_api.routes import analysis, artifacts, datasets, health, jobs, projects, sql, workflows
+from axiom_api.routes import (
+    analysis,
+    artifacts,
+    datasets,
+    health,
+    jobs,
+    models,
+    projects,
+    sql,
+    workflows,
+)
 from axiom_api.routes.deps import require_token
 from axiom_api.settings import LOOPBACK_HOSTS, Settings
 from axiom_api.state import AppState
@@ -49,7 +59,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
 
     app.include_router(health.router, prefix=API_PREFIX)
     auth = [Depends(require_token)]
-    for module in (projects, jobs, datasets, artifacts, workflows, sql, analysis):
+    for module in (projects, jobs, datasets, artifacts, workflows, sql, analysis, models):
         app.include_router(module.router, prefix=API_PREFIX, dependencies=auth)
     return app
 

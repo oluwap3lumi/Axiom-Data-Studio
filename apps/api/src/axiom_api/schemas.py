@@ -16,6 +16,7 @@ from axiom_engine.contracts.ingestion import (
     SourceInspection,
     XlsxOptions,
 )
+from axiom_engine.contracts.ml import ModelEnvelope
 from axiom_engine.contracts.profile import ProfileEnvelope
 from axiom_engine.contracts.quality import QualityEnvelope
 from axiom_engine.contracts.schema import DatasetSchema
@@ -424,3 +425,57 @@ class AnalysisToWorkflow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(None, min_length=1, max_length=120)
+
+
+# --- P4: predictive models ------------------------------------------------------------
+class ModelTrainRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    config: dict[str, Any] = Field(description="A TrainingConfig (task-discriminated)")
+
+
+class ModelVersionSummaryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    project_id: str
+    dataset_version_id: str
+    run_id: str
+    name: str
+    task: str
+    algorithm: str
+    status: str
+    target: str | None
+    primary_metric: str | None
+    metrics: dict[str, Any]
+    created_at: dt.datetime
+
+
+class ModelVersionOut(ModelVersionSummaryOut):
+    feature_schema: list[dict[str, Any]]
+    config: dict[str, Any]
+    engine_version: int
+    environment_hash: str
+    envelope: ModelEnvelope
+    predictions_artifact: ArtifactOut
+    can_score: bool = Field(description="Supervised/clustering models can score new data")
+
+
+class ModelPredictRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_version_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    keep_columns: list[str] = Field(default_factory=list, max_length=20)
+
+
+class ModelPredictionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    model_version_id: str
+    input_dataset_version_id: str
+    output_dataset_version_id: str
+    run_id: str
+    report: dict[str, Any]
+    n_rows: int
+    created_at: dt.datetime

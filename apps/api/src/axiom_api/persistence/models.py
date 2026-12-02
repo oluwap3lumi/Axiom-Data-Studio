@@ -231,6 +231,58 @@ class AnalysisResult(Base):
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
 
+class ModelVersion(Base):
+    """A trained model: envelope (metrics, split manifest, model card), the signed model
+    bundle (HMAC tag kept here, never in the file) and held-out/forecast predictions."""
+
+    __tablename__ = "model_versions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False)
+    dataset_version_id: Mapped[str] = mapped_column(
+        ForeignKey("dataset_versions.id"), nullable=False
+    )
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    task: Mapped[str] = mapped_column(String(32), nullable=False)
+    algorithm: Mapped[str] = mapped_column(String(64), nullable=False)
+    engine_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    target: Mapped[str | None] = mapped_column(String(128))
+    primary_metric: Mapped[str | None] = mapped_column(String(64))
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    feature_schema: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    envelope_artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id"), nullable=False)
+    model_artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id"), nullable=False)
+    model_tag: Mapped[str] = mapped_column(String(64), nullable=False)
+    predictions_artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id"), nullable=False)
+    environment_hash: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class ModelPrediction(Base):
+    """A stored model scoring a dataset version; output is a new dataset version."""
+
+    __tablename__ = "model_predictions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False)
+    model_version_id: Mapped[str] = mapped_column(
+        ForeignKey("model_versions.id"), nullable=False, index=True
+    )
+    input_dataset_version_id: Mapped[str] = mapped_column(
+        ForeignKey("dataset_versions.id"), nullable=False
+    )
+    output_dataset_version_id: Mapped[str] = mapped_column(
+        ForeignKey("dataset_versions.id"), nullable=False
+    )
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), nullable=False)
+    report: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    n_rows: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
 class Workflow(Base):
     __tablename__ = "workflows"
     __table_args__ = (UniqueConstraint("project_id", "name_key"),)

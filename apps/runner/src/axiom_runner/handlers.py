@@ -27,6 +27,8 @@ from axiom_api.persistence.models import (
     DatasetVersion,
     Job,
     LineageEdge,
+    ModelPrediction,
+    ModelVersion,
     NodeRun,
     ProfileReport,
     QualityReportRecord,
@@ -385,11 +387,219 @@ def handle_analysis(ctx: JobContext) -> dict[str, Any]:
         }
 
 
+def _metric_summary(env: Any) -> dict[str, Any]:
+    r = env.result
+    sel = next((c for c in r.candidates if c.selected), None)
+    base = next((c for c in r.candidates if c.is_baseline and c.failed_reason is None), None)
+    evaluation = {
+        "forecast": "rolling-origin backtest",
+        "clustering": "internal (no ground truth)",
+    }.get(r.task, "held-out test rows")
+    return {
+        "selected": {m.name: m.value for m in sel.test} if sel else {},
+        "selected_cv": {m.name: m.value for m in sel.cv} if sel else {},
+        "baseline": {m.name: m.value for m in base.test} if base else None,
+        "baseline_model": base.model_id if base else None,
+        "evaluation": evaluation,
+    }
+
+
+def handle_model_train(ctx: JobContext) -> dict[str, Any]:
+    """Train via the shared engine entry point, then persist the envelope, the signed model
+    bundle and the held-out/forecast predictions in one metadata transaction."""
+    from axiom_engine.ml.bundle import ModelSigner  # noqa: PLC0415 - scientific stack, lazy
+    from axiom_engine.ml.core import ENGINE_VERSION, run_training  # noqa: PLC0415
+    from axiom_engine.ml.predict import write_predictions  # noqa: PLC0415
+
+    version_id, locator, digest, schema, _, _, _ = _load_version(ctx)
+    path = ctx.store.resolve(locator)
+    if not ctx.store.verify(locator, digest):
+        raise EngineError("artifact_corrupt", "The snapshot failed checksum verification.")
+    envelope, out = run_training(
+        path,
+        schema,
+        ctx.payload["config"],
+        ctx.exec_ctx,
+        dataset_version_id=version_id,
+        artifact_digest=digest,
+        run_id=ctx.run_id,
+    )
+    ctx.exec_ctx.check_cancelled()
+    env_file = _write(ctx, "model_result.json", envelope.model_dump_json())
+    bundle_file = ctx.exec_ctx.temp_dir / "model.bin"
+    tag = ModelSigner.for_workspace(ctx.store.root).dump(out.bundle, bundle_file)
+    pred_file = ctx.exec_ctx.temp_dir / "predictions.parquet"
+    write_predictions(out.predictions, pred_file, ctx.exec_ctx)
+    r = envelope.result
+    with session_scope(ctx.sessions) as s:
+        env_art = add_artifact(
+            s,
+            ctx.store,
+            project_id=ctx.project_id,
+            path=env_file,
+            kind="model_result",
+            media_type=MEDIA["json"],
+            run_id=ctx.run_id,
+        )
+        model_art = add_artifact(
+            s,
+            ctx.store,
+            project_id=ctx.project_id,
+            path=bundle_file,
+            kind="model",
+            media_type="application/octet-stream",
+            run_id=ctx.run_id,
+        )
+        pred_art = add_artifact(
+            s,
+            ctx.store,
+            project_id=ctx.project_id,
+            path=pred_file,
+            kind="predictions",
+            media_type=PARQUET,
+            run_id=ctx.run_id,
+        )
+        record = ModelVersion(
+            id=new_id(),
+            project_id=ctx.project_id,
+            dataset_version_id=version_id,
+            run_id=ctx.run_id,
+            name=r.model_card.name[:200],
+            task=r.task,
+            algorithm=r.selected_model or "",
+            engine_version=ENGINE_VERSION,
+            status=envelope.status.value,
+            target=r.target,
+            primary_metric=r.primary_metric,
+            metrics=_metric_summary(envelope),
+            feature_schema=[f.model_dump(mode="json") for f in r.features],
+            config=envelope.parameters,
+            envelope_artifact_id=env_art.id,
+            model_artifact_id=model_art.id,
+            model_tag=tag,
+            predictions_artifact_id=pred_art.id,
+            environment_hash=envelope.provenance.environment_hash,
+        )
+        s.add(record)
+        return {"model_version_id": record.id, "status": record.status}
+
+
+def handle_model_predict(ctx: JobContext) -> dict[str, Any]:
+    """Score a dataset version with a verified model bundle; the output becomes a new
+    version of the model's prediction dataset (immutable, profiled like any import)."""
+    from axiom_engine.ml.bundle import ModelSigner  # noqa: PLC0415
+    from axiom_engine.ml.predict import (  # noqa: PLC0415
+        parquet_schema,
+        predict_dataset,
+        write_predictions,
+    )
+
+    with session_scope(ctx.sessions) as s:
+        mv = s.get(ModelVersion, ctx.payload["model_version_id"])
+        if mv is None or mv.project_id != ctx.project_id:
+            raise EngineError("model_missing", "The model version does not exist.")
+        model_art = _artifact(s, mv.model_artifact_id, ctx.project_id)
+        model_locator, model_digest, tag = model_art.locator, model_art.digest, mv.model_tag
+        mv_id, mv_name = mv.id, mv.name
+    if not ctx.store.verify(model_locator, model_digest):
+        raise EngineError("artifact_corrupt", "The model file failed checksum verification.")
+    bundle = ModelSigner.for_workspace(ctx.store.root).load(ctx.store.resolve(model_locator), tag)
+    version_id, locator, digest, schema, _, _, _ = _load_version(ctx)
+    path = ctx.store.resolve(locator)
+    if not ctx.store.verify(locator, digest):
+        raise EngineError("artifact_corrupt", "The snapshot failed checksum verification.")
+    keep = list(ctx.payload.get("keep_columns") or [])
+    frame, report = predict_dataset(bundle, path, schema, ctx.exec_ctx, keep_columns=keep)
+    report.model_version_id = mv_id
+    ctx.exec_ctx.check_cancelled()
+    out_file = ctx.exec_ctx.temp_dir / "scored.parquet"
+    n = write_predictions(frame, out_file, ctx.exec_ctx, source=path, keep_columns=keep)
+    out_schema = parquet_schema(out_file, ctx.exec_ctx)
+    with session_scope(ctx.sessions) as s:
+        art = add_artifact(
+            s,
+            ctx.store,
+            project_id=ctx.project_id,
+            path=out_file,
+            kind="normalized_snapshot",
+            media_type=PARQUET,
+            run_id=ctx.run_id,
+        )
+        name = f"Predictions - {mv_name}"[:110] + f" - {mv_id[:6]}"
+        dataset = s.scalar(
+            select(Dataset).where(
+                Dataset.project_id == ctx.project_id, Dataset.name_key == name_key(name)
+            )
+        )
+        if dataset is None:
+            dataset = Dataset(
+                id=new_id(), project_id=ctx.project_id, name=name, name_key=name_key(name)
+            )
+            s.add(dataset)
+            s.flush()
+        max_version = s.scalar(
+            select(func.max(DatasetVersion.version_number)).where(
+                DatasetVersion.dataset_id == dataset.id
+            )
+        )
+        version = DatasetVersion(
+            id=new_id(),
+            dataset_id=dataset.id,
+            version_number=int(max_version or 0) + 1,
+            parent_version_id=dataset.latest_version_id,
+            upload_id=None,
+            raw_artifact_id=art.id,
+            normalized_artifact_id=art.id,
+            digest=art.digest,
+            schema_json=out_schema.model_dump(mode="json"),
+            row_count=n,
+            rejected_line_count=0,
+            source_format="predictions",
+            import_options={
+                "model_version_id": mv_id,
+                "input_dataset_version_id": version_id,
+                "keep_columns": keep,
+            },
+            warnings=[{"code": "prediction_warning", "message": w} for w in report.warnings],
+            import_run_id=ctx.run_id,
+        )
+        s.add(version)
+        s.flush()
+        dataset.latest_version_id = version.id
+        rec = ModelPrediction(
+            id=new_id(),
+            project_id=ctx.project_id,
+            model_version_id=mv_id,
+            input_dataset_version_id=version_id,
+            output_dataset_version_id=version.id,
+            run_id=ctx.run_id,
+            report=report.model_dump(mode="json"),
+            n_rows=n,
+        )
+        s.add(rec)
+        jobq.enqueue(
+            s,
+            project_id=ctx.project_id,
+            kind="dataset.profile",
+            payload={"dataset_version_id": version.id, "config": ProfileConfig().model_dump()},
+            parameters=ProfileConfig().model_dump(),
+            input_manifest={"dataset_version_id": version.id, "digest": art.digest},
+        )
+        return {
+            "prediction_id": rec.id,
+            "dataset_id": dataset.id,
+            "dataset_version_id": version.id,
+            "n_rows": n,
+        }
+
+
 HANDLERS: dict[str, Handler] = {
     "dataset.import": handle_import,
     "dataset.profile": handle_profile,
     "dataset.quality": handle_quality,
     "analysis.run": handle_analysis,
+    "model.train": handle_model_train,
+    "model.predict": handle_model_predict,
 }
 
 __all__ = ["HANDLERS", "Handler", "Job", "JobContext"]

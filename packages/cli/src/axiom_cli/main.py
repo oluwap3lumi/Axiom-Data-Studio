@@ -261,6 +261,43 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_train(args: argparse.Namespace) -> int:
+    """Train with the same engine entry point as the API runner. Writes the result envelope
+    and (optionally) the held-out/forecast predictions. Model bundles are not written by the
+    CLI: they are only persisted, signed and reloaded inside a workspace (API/runner)."""
+    from axiom_engine.ml.core import run_training  # noqa: PLC0415 - optional extra
+    from axiom_engine.ml.predict import write_predictions  # noqa: PLC0415
+
+    data = Path(args.data)
+    if not data.is_file():
+        raise CliError(f"input file not found: {args.data}")
+    schema = (
+        DatasetSchema.model_validate(_json_arg(args.schema)) if args.schema else infer_schema(data)
+    )
+    config = _json_arg(args.config)
+    if not isinstance(config, dict):
+        raise CliError("--config must be a JSON object")
+    ctx = ExecutionContext(Path(args.workspace) / "tmp")
+    env, out = run_training(
+        data,
+        schema,
+        config,
+        ctx,
+        dataset_version_id=args.dataset_version_id,
+        artifact_digest=f"sha256:{sha256_file(data)[0]}",
+    )
+    text = json.dumps(env.model_dump(mode="json"), indent=2, ensure_ascii=False)
+    if args.predictions:
+        write_predictions(out.predictions, Path(args.predictions), ctx)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        r = env.result
+        print(f"{env.status.value}: {env.method.id} selected={r.selected_model} -> {args.out}")
+    else:
+        print(text)
+    return 0
+
+
 def cmd_power(args: argparse.Namespace) -> int:
     from axiom_engine.stats.power import PowerRequest, power_analysis  # noqa: PLC0415
 
@@ -304,6 +341,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out", help="write the result envelope here instead of stdout")
     s.add_argument("--workspace", default=".axiom-cli")
     s.set_defaults(func=cmd_analyze)
+    s = sub.add_parser("train", help="train/evaluate a predictive model on a Parquet file")
+    s.add_argument("data", help="Parquet snapshot")
+    s.add_argument("--config", required=True, help="TrainingConfig JSON or @file.json")
+    s.add_argument("--schema", help="DatasetSchema JSON or @file; default: inferred")
+    s.add_argument("--dataset-version-id")
+    s.add_argument("--out", help="write the result envelope here instead of stdout")
+    s.add_argument("--predictions", help="write held-out/forecast predictions (Parquet)")
+    s.add_argument("--workspace", default=".axiom-cli")
+    s.set_defaults(func=cmd_train)
     s = sub.add_parser("power", help="power / sample-size analysis (no data)")
     s.add_argument("--config", required=True, help="PowerRequest JSON or @file.json")
     s.set_defaults(func=cmd_power)

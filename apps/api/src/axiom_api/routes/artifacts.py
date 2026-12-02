@@ -35,6 +35,14 @@ def download_artifact(
     state: Annotated[AppState, Depends(get_state)],
 ) -> FileResponse:
     artifact = get_artifact(session, artifact_id)
+    if artifact.kind == "model":
+        # Serialized models are executable (pickle); they stay inside the workspace that
+        # signed them. Share the model card, metrics and predictions instead.
+        raise ApiError(
+            403,
+            "model_download_disabled",
+            "Model files are not downloadable; export the model card or predictions instead.",
+        )
     path = state.store.resolve(artifact.locator)
     if not state.store.verify(artifact.locator, artifact.digest):
         raise ApiError(500, "artifact_corrupt", "The artifact failed checksum verification.")
