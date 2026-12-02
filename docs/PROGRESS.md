@@ -63,6 +63,14 @@ CI run 46769826921 (commit `d3363dc`, P3.2) **failed on Windows E2E**: the first
 - Defects found while testing and fixed: noncentral-t interval failed when SciPy's `nct.cdf` returned NaN in a far tail (bracketing now expands outward from the observed t); importing the stats registry (and openpyxl, which imports NumPy when installed) at job-process start slowed every job and made a cancellation test time-sensitive → lazy imports, and the test now cancels after an explicit "handler started" marker instead of a fixed sleep.
 - Not in P3.3 (scheduled): factorial/repeated-measures ANOVA, ordinal trend tests, Hodges–Lehmann intervals, Dunn's test, block bootstrap.
 
+CI run 9 (commit `fafd099`, P3.3): **all 5 jobs passed** on ubuntu and windows.
+
+## Session 4 (cont.) — P3.4: correlation and regression (docs/methods/regression.md)
+
+- [x] `corr.matrix` (Pearson/Spearman/Kendall, pairwise/listwise, Fisher-z intervals, required multiplicity policy), `reg.linear` (numeric/polynomial/categorical predictors, rank-deficiency refusal, conditioned estimation basis with exact back-transformation, HC3, full diagnostics: residual normality, Breusch–Pagan, VIF, condition number, Cook's distance/leverage, Durbin–Watson), `reg.logistic` (explicit event, odds ratios, LR test, pseudo-R², EPV check; separation / non-convergence / single class refused).
+- [x] Validation (20 tests): NIST StRD linear least squares (Norris, Pontius, NoInt1/2, Filip, Longley, Wampler1/4 — coefficients, SEs, residual SD, R²), R `lm`/`glm`/`cor.test` on mtcars, logistic score equations, statsmodels HC3, SciPy rank correlations.
+- Defect found by NIST Filip and fixed: statsmodels raw-basis QR gave NaN standard errors (negative covariance diagonal) and pinv no correct digits; estimation now uses a centred, power-of-two-scaled basis with exact rational back-transformation (Filip coefficients LRE 13.3, SEs 10.4; Longley SEs 8.0 → 12.9).
+
 ## Session 3 — 2026-12-01 (P2: workflows, transformations, SQL, lineage)
 
 ### P2 items
