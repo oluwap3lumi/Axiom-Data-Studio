@@ -4,7 +4,7 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P3 approved by the owner. P4 implemented** (predictive analytics: supervised learning, clustering, forecasting, trusted model bundles, scoring, Models page). P4 gate evidence recorded below; CI verification is recorded in the CI section. P4 awaits owner review; P5 not started.
+**P0–P3 approved by the owner. P4 implemented** (predictive analytics: supervised learning, clustering, forecasting, trusted model bundles, scoring, Models page). P4 gate evidence recorded below; commit `f62487d` verified by CI run 46906645751 (all 5 jobs passed on ubuntu and windows). P4 awaits owner review; P5 not started.
 
 ## Session 5 — 2026-12-02 (P4: predictive analytics and model lifecycle)
 
@@ -90,6 +90,17 @@ The owner approved P3 and asked to proceed to P4. Architecture and trust model: 
   - chart axis titles were misplaced;
   - the forecast view footnote described test-row bootstrap intervals, which don't apply to forecasts;
   - export links used the wrong path (`/api/v1` instead of the `/api/axiom` proxy).
+
+### Commands executed (final run) and CI
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .` / `ruff format --check .` / `mypy` (strict, 121 files) | pass / 197 files formatted / no issues |
+| `uv run pytest` | **378 passed** (P4 adds 37 in `tests/ml`, 4 API and 1 process-isolation integration tests) |
+| `pnpm check:types` / `lint` / `typecheck` / `test` / `build` | in sync / pass / pass / 21 passed / pass |
+| `pnpm test:e2e` | **9 passed** (new `p4-models.spec.ts`: configure → review → train → held-out evaluation → model card → score) |
+| `pnpm check:licenses` | OK (python 57, npm 357) |
+| CI run 46906645751 (`f62487d`) | **all 5 jobs passed**: Python ubuntu + windows, Web + E2E ubuntu + windows, dependency vulnerabilities + licenses |
 
 ### Known limitations (P4)
 
