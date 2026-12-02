@@ -53,6 +53,16 @@ CI run 46767723086 (commit `604c5e6`, P3.1): **all 5 jobs passed** on ubuntu and
 - [x] Tests: 16 (hand-calculated trend/breakdown/decomposition/anomaly, exact residual 0, Hypothesis rate+mix identity vs NumPy, invalid configs, zero denominators). Full suite **260 passed**; Ruff, mypy (99 files) pass; API types regenerated.
 - [ ] Saved (reusable) metric definitions per project and UI — planned with the Statistical Lab (P3.5).
 
+CI run 46769826921 (commit `d3363dc`, P3.2) **failed on Windows E2E**: the first visit to the dataset page compiled the route on demand in the Next dev server (14.3 s under a concurrent profile job), so data arrived ~0.5 s after the 45 s expectation. Fix (`304f186`): CI E2E serves the production build (`dev.mjs --prod`, what users run); no timeouts relaxed. CI run 8 (`304f186`): **all 5 jobs passed**.
+
+## Session 4 (cont.) — P3.3: hypothesis tests (docs/methods/inferential.md)
+
+- [x] t-tests (one-sample, paired, independent Welch default / Student) with Cohen's d / d_z, Hedges' g and noncentral-t intervals; Mann–Whitney (PS, rank-biserial); Wilcoxon signed-rank; one-way ANOVA (classic/Welch; η², ω²; Tukey HSD or Holm-adjusted Welch post-hoc); Kruskal–Wallis (ε², Holm-adjusted pairwise Mann–Whitney); χ² independence (Cramér's V ± bias correction, Cochran check, adjusted residuals); Fisher exact 2×2 (conditional OR + exact CI); seeded bootstrap CI (BCa/percentile/basic, one or two groups); permutation test (exact enumeration or seeded Monte Carlo); multiplicity correction (FWER/FDR); power & sample size (API `POST /power-analysis`, CLI `axiom power`).
+- [x] Integrity: explicit design/groups/alternative/α; undefined → null + reason; assumption checks never "confirm" and set `assumption_warning`; non-significance wording; resampling work bounded and seeds recorded.
+- [x] Validation (38 tests): R reference outputs (sleep, PlantGrowth, Agresti, tea tasting, p.adjust), NIST StRD ANOVA (LRE ≥ 14.5/12.5/9.5; SmLs07 ≥ 3.8 limited by float64 input representation), statsmodels cross-implementation (1e-10), G*Power sample sizes, definitional checks (noncentral t, noncentral hypergeometric), exact permutation, seeded reproducibility.
+- Defects found while testing and fixed: noncentral-t interval failed when SciPy's `nct.cdf` returned NaN in a far tail (bracketing now expands outward from the observed t); importing the stats registry (and openpyxl, which imports NumPy when installed) at job-process start slowed every job and made a cancellation test time-sensitive → lazy imports, and the test now cancels after an explicit "handler started" marker instead of a fixed sleep.
+- Not in P3.3 (scheduled): factorial/repeated-measures ANOVA, ordinal trend tests, Hodges–Lehmann intervals, Dunn's test, block bootstrap.
+
 ## Session 3 — 2026-12-01 (P2: workflows, transformations, SQL, lineage)
 
 ### P2 items

@@ -213,3 +213,38 @@ def test_invalid_workflow_stat_node_is_reported(client: TestClient, runner: Runn
     assert not report["valid"]
     assert report["errors"][0]["code"] == "invalid_variable"
     assert report["errors"][0]["node_id"] == "freq"
+
+
+def test_power_endpoint_and_inferential_registry(client: TestClient) -> None:
+    ids = {m["id"] for m in client.get(f"{V1}/stat-methods").json()}
+    assert {"test.t_independent", "test.anova_oneway", "test.chi_square", "test.p_adjust"} <= ids
+    r = client.post(
+        f"{V1}/power-analysis",
+        json={"test": "t_two_sample", "solve_for": "n", "effect_size": 0.5, "power": 0.8},
+    )
+    assert r.status_code == 200 and r.json()["n_required"] == 64
+    bad = client.post(f"{V1}/power-analysis", json={"test": "t_two_sample", "solve_for": "n"})
+    assert bad.status_code == 422
+
+
+def test_t_test_through_api_runner(client: TestClient, runner: Runner) -> None:
+    _, orders = _setup(client, runner)
+    vid = orders["latest_version"]["id"]
+    job = client.post(
+        f"{V1}/dataset-versions/{vid}/analysis-runs",
+        json={
+            "method_id": "test.t_independent",
+            "config": {
+                "outcome": {"column": "quantity"},
+                "group_column": "status",
+                "groups": ["paid", "refunded"],
+            },
+        },
+    ).json()
+    drain(runner)
+    done = client.get(f"{V1}/jobs/{job['id']}").json()
+    assert done["state"] == "succeeded", done
+    env = client.get(f"{V1}/analysis-results/{done['result']['analysis_result_id']}").json()
+    # refunded has a single row: Welch's t is undefined, never fabricated
+    t = env["envelope"]["result"]["tests"][0]
+    assert t["statistic"] is None and "at least 2" in t["undefined_reason"]

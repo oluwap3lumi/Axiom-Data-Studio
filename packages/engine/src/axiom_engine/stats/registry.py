@@ -7,6 +7,7 @@ from functools import lru_cache
 from axiom_engine.contracts.stats import MethodInfo
 from axiom_engine.errors import EngineError
 from axiom_engine.stats.categorical import CrosstabMethod, FrequencyMethod, MissingnessMethod
+from axiom_engine.stats.contingency import ChiSquareMethod, FisherMethod
 from axiom_engine.stats.core import StatMethod
 from axiom_engine.stats.descriptive import OutlierMethod, SummaryMethod
 from axiom_engine.stats.diagnostic import (
@@ -15,6 +16,16 @@ from axiom_engine.stats.diagnostic import (
     TrendMethod,
     VarianceMethod,
 )
+from axiom_engine.stats.inference import (
+    AnovaMethod,
+    IndependentTMethod,
+    KruskalMethod,
+    MannWhitneyMethod,
+    OneSampleTMethod,
+    PairedTMethod,
+    WilcoxonMethod,
+)
+from axiom_engine.stats.resampling import BootstrapMethod, PAdjustMethod, PermutationMethod
 
 BUILTIN_METHODS: tuple[type[StatMethod], ...] = (
     SummaryMethod,
@@ -26,6 +37,18 @@ BUILTIN_METHODS: tuple[type[StatMethod], ...] = (
     BreakdownMethod,
     VarianceMethod,
     AnomalyMethod,
+    OneSampleTMethod,
+    PairedTMethod,
+    IndependentTMethod,
+    MannWhitneyMethod,
+    WilcoxonMethod,
+    AnovaMethod,
+    KruskalMethod,
+    ChiSquareMethod,
+    FisherMethod,
+    BootstrapMethod,
+    PermutationMethod,
+    PAdjustMethod,
 )
 
 

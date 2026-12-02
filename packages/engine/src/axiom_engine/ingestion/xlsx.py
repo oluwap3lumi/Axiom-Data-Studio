@@ -26,9 +26,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from openpyxl import load_workbook
-from openpyxl.utils.exceptions import InvalidFileException
-
 from axiom_engine.contracts.envelope import Notice
 from axiom_engine.contracts.ingestion import (
     CsvDialect,
@@ -117,6 +114,11 @@ def _open(path: Path, *, data_only: bool) -> Iterator[Any]:
     Staged uploads and blobs have no user-derived extension, and openpyxl rejects paths
     whose suffix is not .xlsx; a file object bypasses that check without trusting names.
     """
+    # Imported lazily: openpyxl eagerly imports NumPy when it is installed, which would
+    # slow the start of every job process (most jobs never read a workbook).
+    from openpyxl import load_workbook  # noqa: PLC0415
+    from openpyxl.utils.exceptions import InvalidFileException  # noqa: PLC0415
+
     with path.open("rb") as fh:
         try:
             wb = load_workbook(fh, read_only=True, data_only=data_only, keep_links=False)

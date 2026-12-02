@@ -7,6 +7,7 @@ import os
 import threading
 import time
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -116,11 +117,15 @@ def test_forced_cancellation_after_grace(iso_state: AppState) -> None:
     assert (run.resource_usage or {})["terminated"] == "cancel_forced"
 
 
-def test_cooperative_cancellation(iso_state: AppState) -> None:
-    job_id = _enqueue(iso_state, "test.sleep", {"seconds": 120})
+def test_cooperative_cancellation(iso_state: AppState, tmp_path: Path) -> None:
+    marker = tmp_path / "started"
+    job_id = _enqueue(iso_state, "test.sleep", {"seconds": 120, "started_marker": str(marker)})
     t = threading.Thread(target=Runner(iso_state).run_once)
     t.start()
-    time.sleep(4)
+    deadline = time.monotonic() + 60  # job-process start-up time varies with machine load
+    while not marker.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert marker.exists(), "the handler never started"
     _cancel(iso_state, job_id)
     t.join(60)
     job, run = _job_and_run(iso_state, job_id)

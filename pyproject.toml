@@ -29,7 +29,7 @@ extend-exclude = ["apps/web", "node_modules", ".axiom"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "SIM", "RUF", "PL", "N"]
 # Typographic symbols are deliberate in user-facing statistical text (minus, en dash, ×).
-allowed-confusables = ["−", "–", "×"]
+allowed-confusables = ["−", "–", "×", "α", "σ"]
 ignore = ["PLR0913", "PLR2004", "PLR0911", "PLR0912", "PLR0915", "S608", "RUF012"]
 
 [tool.ruff.lint.isort]
@@ -41,6 +41,9 @@ known-first-party = ["axiom_engine", "axiom_cli", "axiom_api", "axiom_runner", "
 # Lazy imports are deliberate: platform-specific modules; engine loaded only in the measured child.
 "scripts/benchmark*.py" = ["PLC0415", "T201"]
 "**/migrations/**" = ["N999"]
+# Method metadata (citations, assumption statements) are long prose strings that the
+# formatter cannot wrap; code lines are still formatted to 100 columns by ruff format.
+"packages/engine/src/axiom_engine/stats/*.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

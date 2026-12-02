@@ -48,8 +48,6 @@ from axiom_engine.nodes import builtin_registry
 from axiom_engine.profiling.basic import profile_parquet
 from axiom_engine.quality.basic import check_quality
 from axiom_engine.reporting.exports import profile_csv, profile_html, quality_csv
-from axiom_engine.stats.core import run_method
-from axiom_engine.stats.registry import get_method
 from axiom_engine.storage.local import LocalArtifactStore
 
 PARQUET = "application/vnd.apache.parquet"
@@ -326,6 +324,11 @@ def _analysis_title(title: str, variables: dict[str, list[str]]) -> str:
 
 def handle_analysis(ctx: JobContext) -> dict[str, Any]:
     """Run a registered statistical method on a verified snapshot (same code as CLI/nodes)."""
+    # Imported lazily: the scientific stack is only needed by analysis jobs, and job
+    # processes should start (and respond to cancellation) quickly for every other kind.
+    from axiom_engine.stats.core import run_method  # noqa: PLC0415
+    from axiom_engine.stats.registry import get_method  # noqa: PLC0415
+
     method = get_method(ctx.payload["method_id"])
     if method.version != int(ctx.payload.get("method_version", method.version)):
         raise EngineError(

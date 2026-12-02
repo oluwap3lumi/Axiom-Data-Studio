@@ -261,6 +261,17 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_power(args: argparse.Namespace) -> int:
+    from axiom_engine.stats.power import PowerRequest, power_analysis  # noqa: PLC0415
+
+    try:
+        req = PowerRequest.model_validate(_json_arg(args.config))
+    except ValueError as exc:
+        raise CliError(f"invalid power request: {exc}") from exc
+    print(json.dumps(power_analysis(req).model_dump(mode="json"), indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="axiom", description="Axiom Data Studio command line")
     sub = p.add_subparsers(dest="command", required=True)
@@ -293,6 +304,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out", help="write the result envelope here instead of stdout")
     s.add_argument("--workspace", default=".axiom-cli")
     s.set_defaults(func=cmd_analyze)
+    s = sub.add_parser("power", help="power / sample-size analysis (no data)")
+    s.add_argument("--config", required=True, help="PowerRequest JSON or @file.json")
+    s.set_defaults(func=cmd_power)
     return p
 
 

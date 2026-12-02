@@ -738,6 +738,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/power-analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Power
+         * @description Sample size / power / detectable effect (no data; computed synchronously).
+         */
+        post: operations["run_power_api_v1_power_analysis_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dataset-versions/{version_id}/analysis-runs": {
         parameters: {
             query?: never;
@@ -1864,6 +1884,99 @@ export interface components {
              * Format: date-time
              */
             exported_at: string;
+        };
+        /** PowerCurvePoint */
+        PowerCurvePoint: {
+            /** N */
+            n: number;
+            /** Power */
+            power: number;
+        };
+        /** PowerRequest */
+        PowerRequest: {
+            /**
+             * Test
+             * @enum {string}
+             */
+            test: "t_one_sample" | "t_paired" | "t_two_sample" | "two_proportions" | "anova_oneway";
+            /**
+             * Solve For
+             * @enum {string}
+             */
+            solve_for: "n" | "power" | "effect_size";
+            /**
+             * Effect Size
+             * @description Standardised effect (see effect_definition)
+             */
+            effect_size?: number | null;
+            /**
+             * P1
+             * @description two_proportions: anticipated proportion, group 1
+             */
+            p1?: number | null;
+            /**
+             * P2
+             * @description two_proportions: anticipated proportion, group 2
+             */
+            p2?: number | null;
+            /** N */
+            n?: number | null;
+            /** Power */
+            power?: number | null;
+            /**
+             * Alpha
+             * @default 0.05
+             */
+            alpha: number;
+            /**
+             * Alternative
+             * @default two-sided
+             * @enum {string}
+             */
+            alternative: "two-sided" | "larger" | "smaller";
+            /**
+             * Ratio
+             * @description n2 / n1 (two-sample tests)
+             * @default 1
+             */
+            ratio: number;
+            /**
+             * K Groups
+             * @description anova_oneway: number of groups
+             */
+            k_groups?: number | null;
+        };
+        /** PowerResult */
+        PowerResult: {
+            request: components["schemas"]["PowerRequest"];
+            /** Solved For */
+            solved_for: string;
+            /**
+             * Value
+             * @description Solved quantity (unrounded)
+             */
+            value: number;
+            /**
+             * N Required
+             * @description Sample size rounded up (when solving for n)
+             */
+            n_required?: number | null;
+            /** N Total */
+            n_total?: number | null;
+            /** Effect Size */
+            effect_size: number;
+            /** Effect Definition */
+            effect_definition: string;
+            /** N Meaning */
+            n_meaning: string;
+            /** Method */
+            method: string;
+            /** Library Version */
+            library_version: string;
+            /** Curve */
+            curve: components["schemas"]["PowerCurvePoint"][];
+            /** Notes */
+            notes: string[];
         };
         /** PreviewOut */
         PreviewOut: {
@@ -4211,6 +4324,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MethodInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_power_api_v1_power_analysis_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PowerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PowerResult"];
                 };
             };
             /** @description Validation Error */

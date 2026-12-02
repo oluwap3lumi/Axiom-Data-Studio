@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 from typing import Any
 
 from axiom_runner.handlers import JobContext
@@ -16,6 +17,8 @@ def ok(ctx: JobContext) -> dict[str, Any]:
 
 
 def cooperative_sleep(ctx: JobContext) -> dict[str, Any]:
+    if marker := ctx.payload.get("started_marker"):
+        Path(marker).write_text("started", encoding="utf-8")  # lets tests cancel mid-handler
     deadline = time.monotonic() + float(ctx.payload.get("seconds", 30))
     while time.monotonic() < deadline:
         ctx.exec_ctx.check_cancelled()

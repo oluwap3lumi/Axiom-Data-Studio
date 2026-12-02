@@ -2886,6 +2886,66 @@
         }
       }
     },
+    "/api/v1/power-analysis": {
+      "post": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Run Power",
+        "description": "Sample size / power / detectable effect (no data; computed synchronously).",
+        "operationId": "run_power_api_v1_power_analysis_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PowerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PowerResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/dataset-versions/{version_id}/analysis-runs": {
       "post": {
         "tags": [
@@ -6258,6 +6318,248 @@
           "exported_at"
         ],
         "title": "PortableManifest"
+      },
+      "PowerCurvePoint": {
+        "properties": {
+          "n": {
+            "type": "integer",
+            "title": "N"
+          },
+          "power": {
+            "type": "number",
+            "title": "Power"
+          }
+        },
+        "type": "object",
+        "required": [
+          "n",
+          "power"
+        ],
+        "title": "PowerCurvePoint"
+      },
+      "PowerRequest": {
+        "properties": {
+          "test": {
+            "type": "string",
+            "enum": [
+              "t_one_sample",
+              "t_paired",
+              "t_two_sample",
+              "two_proportions",
+              "anova_oneway"
+            ],
+            "title": "Test"
+          },
+          "solve_for": {
+            "type": "string",
+            "enum": [
+              "n",
+              "power",
+              "effect_size"
+            ],
+            "title": "Solve For"
+          },
+          "effect_size": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect Size",
+            "description": "Standardised effect (see effect_definition)"
+          },
+          "p1": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 1.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P1",
+            "description": "two_proportions: anticipated proportion, group 1"
+          },
+          "p2": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 1.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P2",
+            "description": "two_proportions: anticipated proportion, group 2"
+          },
+          "n": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000.0,
+                "exclusiveMinimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N"
+          },
+          "power": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 1.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power"
+          },
+          "alpha": {
+            "type": "number",
+            "exclusiveMaximum": 0.5,
+            "exclusiveMinimum": 0.0,
+            "title": "Alpha",
+            "default": 0.05
+          },
+          "alternative": {
+            "type": "string",
+            "enum": [
+              "two-sided",
+              "larger",
+              "smaller"
+            ],
+            "title": "Alternative",
+            "default": "two-sided"
+          },
+          "ratio": {
+            "type": "number",
+            "maximum": 100.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Ratio",
+            "description": "n2 / n1 (two-sample tests)",
+            "default": 1.0
+          },
+          "k_groups": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 2.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K Groups",
+            "description": "anova_oneway: number of groups"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "test",
+          "solve_for"
+        ],
+        "title": "PowerRequest"
+      },
+      "PowerResult": {
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/PowerRequest"
+          },
+          "solved_for": {
+            "type": "string",
+            "title": "Solved For"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "Solved quantity (unrounded)"
+          },
+          "n_required": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N Required",
+            "description": "Sample size rounded up (when solving for n)"
+          },
+          "n_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N Total"
+          },
+          "effect_size": {
+            "type": "number",
+            "title": "Effect Size"
+          },
+          "effect_definition": {
+            "type": "string",
+            "title": "Effect Definition"
+          },
+          "n_meaning": {
+            "type": "string",
+            "title": "N Meaning"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "library_version": {
+            "type": "string",
+            "title": "Library Version"
+          },
+          "curve": {
+            "items": {
+              "$ref": "#/components/schemas/PowerCurvePoint"
+            },
+            "type": "array",
+            "title": "Curve"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request",
+          "solved_for",
+          "value",
+          "effect_size",
+          "effect_definition",
+          "n_meaning",
+          "method",
+          "library_version",
+          "curve",
+          "notes"
+        ],
+        "title": "PowerResult"
       },
       "PreviewOut": {
         "properties": {

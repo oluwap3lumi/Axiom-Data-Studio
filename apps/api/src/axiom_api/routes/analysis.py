@@ -35,6 +35,7 @@ from axiom_api.state import AppState, get_session, get_state
 from axiom_engine.contracts.schema import DatasetSchema
 from axiom_engine.contracts.stats import MethodInfo, StatEnvelope
 from axiom_engine.errors import EngineError
+from axiom_engine.stats.power import PowerRequest, PowerResult, power_analysis
 from axiom_engine.stats.registry import get_method, list_methods, method_registry
 
 router = APIRouter(tags=["analysis"])
@@ -54,6 +55,12 @@ def read_method(method_id: Annotated[str, Path(max_length=64)]) -> MethodInfo:
     if method is None:
         raise not_found("statistical method")
     return method.info()
+
+
+@router.post("/power-analysis", response_model=PowerResult)
+def run_power(body: PowerRequest) -> PowerResult:
+    """Sample size / power / detectable effect (no data; computed synchronously)."""
+    return power_analysis(body)
 
 
 @router.post("/dataset-versions/{version_id}/analysis-runs", response_model=JobOut, status_code=202)
