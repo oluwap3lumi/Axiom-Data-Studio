@@ -10,33 +10,55 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
+from fastapi.responses import Response
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from axiom_api import jobs as jobq
-from axiom_api.errors import not_found
-from axiom_api.persistence.models import AnalysisResult
+from axiom_api.errors import ApiError, not_found
+from axiom_api.persistence.db import new_id
+from axiom_api.persistence.models import AnalysisResult, Workflow
 from axiom_api.routes.deps import UUID_PATTERN, PageParams
 from axiom_api.schemas import (
     AnalysisResultOut,
     AnalysisResultSummaryOut,
     AnalysisRunRequest,
+    AnalysisToWorkflow,
     JobOut,
     Page,
+    WorkflowOut,
 )
 from axiom_api.services.catalog import (
     artifact_out,
     get_artifact,
     get_project,
     get_version,
+    name_key,
     read_json_artifact,
 )
 from axiom_api.state import AppState, get_session, get_state
 from axiom_engine.contracts.schema import DatasetSchema
 from axiom_engine.contracts.stats import MethodInfo, StatEnvelope
+from axiom_engine.contracts.workflow import (
+    EdgeSpec,
+    LayoutPosition,
+    NodeSpec,
+    WorkflowDocument,
+    WorkflowGraph,
+)
 from axiom_engine.errors import EngineError
+from axiom_engine.execution.context import ExecutionContext
+from axiom_engine.stats.advisor import (
+    AdvisorGoal,
+    AdvisorRequest,
+    AdvisorResponse,
+    advise,
+    advisor_goals,
+)
 from axiom_engine.stats.power import PowerRequest, PowerResult, power_analysis
 from axiom_engine.stats.registry import get_method, list_methods, method_registry
+from axiom_engine.stats.report import result_html, summary_csv, table_csv
 
 router = APIRouter(tags=["analysis"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -140,3 +162,122 @@ def read_result(result_id: Id, session: SessionDep, state: StateDep) -> Analysis
         artifact=artifact_out(artifact),
         envelope=envelope,
     )
+
+
+@router.get("/stat-advisor/goals", response_model=list[AdvisorGoal])
+def read_advisor_goals() -> list[AdvisorGoal]:
+    return advisor_goals()
+
+
+@router.post("/dataset-versions/{version_id}/advisor", response_model=AdvisorResponse)
+def run_advisor(
+    version_id: Id, body: AdvisorRequest, session: SessionDep, state: StateDep
+) -> AdvisorResponse:
+    """Deterministic method recommendations. Reads structural facts only; runs nothing."""
+    version, _ = get_version(session, version_id)
+    schema = DatasetSchema.model_validate(version.schema_json)
+    path = state.store.resolve(get_artifact(session, version.normalized_artifact_id).locator)
+    staging = state.store.new_staging_dir()
+    try:
+        return advise(path, schema, body, ExecutionContext(staging, state.limits))
+    finally:
+        state.store.remove_staging_dir(staging)
+
+
+def _load(session: Session, state: AppState, result_id: str) -> tuple[AnalysisResult, StatEnvelope]:
+    record = session.get(AnalysisResult, result_id)
+    if record is None:
+        raise not_found("analysis result")
+    artifact = get_artifact(session, record.artifact_id)
+    return record, StatEnvelope.model_validate(read_json_artifact(state.store, artifact))
+
+
+@router.get(
+    "/analysis-results/{result_id}/export",
+    response_class=Response,
+    responses={200: {"content": {"text/csv": {}, "text/html": {}, "application/json": {}}}},
+)
+def export_result(
+    result_id: Id,
+    session: SessionDep,
+    state: StateDep,
+    format: Annotated[str, Query(pattern="^(json|summary_csv|table_csv|html)$")] = "html",
+    table: Annotated[str | None, Query(max_length=64, pattern=r"^[A-Za-z0-9_]+$")] = None,
+) -> Response:
+    """Exports derived only from the stored envelope (never recomputed)."""
+    record, env = _load(session, state, result_id)
+    stem = f"axiom-{record.method_id.replace('.', '-')}-{record.id[:8]}"
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    }
+    if format == "json":
+        body, media, name = env.model_dump_json(indent=2), "application/json", f"{stem}.json"
+    elif format == "summary_csv":
+        body, media, name = summary_csv(env), "text/csv", f"{stem}-summary.csv"
+    elif format == "table_csv":
+        if not table:
+            raise ApiError(422, "table_required", "Choose a table to export.")
+        body, media, name = table_csv(env, table), "text/csv", f"{stem}-{table}.csv"
+    else:
+        body, media, name = result_html(env, title=record.title), "text/html", f"{stem}.html"
+    headers["Content-Disposition"] = f'attachment; filename="{name}"'
+    return Response(content=body, media_type=media, headers=headers)
+
+
+@router.post("/analysis-results/{result_id}/workflow", response_model=WorkflowOut, status_code=201)
+def result_to_workflow(
+    result_id: Id, body: AnalysisToWorkflow, session: SessionDep, state: StateDep
+) -> WorkflowOut:
+    """Create a workflow (draft) that reproduces this analysis as a node: the source pinned
+    to the same dataset version, and an ``analysis.<method>`` node with the same config."""
+    from axiom_api.routes.workflows import _workflow_out  # noqa: PLC0415 - shared serializer
+
+    record, env = _load(session, state, result_id)
+    method = method_registry().get(record.method_id)
+    if method is None or method.version != record.method_version:
+        raise ApiError(
+            409, "method_version_unavailable", "This method version is no longer installed."
+        )
+    doc = WorkflowDocument(
+        graph=WorkflowGraph(
+            nodes=[
+                NodeSpec(
+                    id="source",
+                    type="dataset.source",
+                    version=1,
+                    config={"dataset_version_id": record.dataset_version_id},
+                ),
+                NodeSpec(
+                    id="analysis",
+                    type=method.node_type,
+                    version=method.version,
+                    config=env.parameters,
+                ),
+            ],
+            edges=[
+                EdgeSpec(from_node="source", from_port="table", to_node="analysis", to_port="table")
+            ],
+        ),
+        layout={"source": LayoutPosition(x=80, y=120), "analysis": LayoutPosition(x=380, y=120)},
+    )
+    name = body.name or record.title
+    wf = Workflow(
+        id=new_id(),
+        project_id=record.project_id,
+        name=name,
+        name_key=name_key(name),
+        description=(
+            f"Created from analysis result {record.id} "
+            f"({record.method_id} v{record.method_version})."
+        ),
+        draft_json=doc.model_dump(mode="json"),
+    )
+    session.add(wf)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        raise ApiError(
+            409, "workflow_name_conflict", "A workflow with this name already exists."
+        ) from exc
+    return _workflow_out(session, wf)

@@ -68,3 +68,12 @@ Cross-platform byte-identical floating-point results are not claimed.
 - **Computing everything in SQL:** rejected for moment-based statistics. Higher-order moments and quantile variants are less controllable numerically, and the NIST accuracy targets are easier to verify in float64 NumPy.
 - **pandas as the in-memory frame:** rejected. Its NA semantics would conflate NULL and NaN, so pandas is used only for `factorize`.
 - **pingouin and other wrapper libraries:** not adopted. Results come from SciPy/statsmodels primitives, with Axiom-owned validation.
+
+## Addendum (P3.2–P3.5)
+
+- **Metric contract** (`stats/metrics.py`): diagnostic methods take an explicit `MetricSpec` (sum/count/count_distinct/mean/ratio, typed filters, unit, proportion flag). Additive INTEGER/DECIMAL metrics are aggregated exactly (`Decimal`), so decompositions reconcile with residual 0; reconciliation is an assumption check.
+- **Regression numerics**: numeric predictors are estimated in a centred, power-of-two-scaled basis and mapped back with exact rational arithmetic (statsmodels' raw-basis QR returned NaN standard errors on NIST Filip).
+- **Accuracy thresholds**: OpenBLAS/NumPy select CPU-specific kernels at run time, so the last ~1–1.5 significant digits differ between machines (observed on CI runners). NIST thresholds are at least one digit below the lowest observed value.
+- **Advisor**: deterministic rule table (`advisor-rules/1`), structural facts only, no assumption pre-tests, never executes; documented in `docs/methods/advisor.md`.
+- **Power analysis** is data-free and synchronous (`POST /power-analysis`), not a registry method.
+- **Exports** derive from the stored envelope only; **result → workflow** creates a draft with a pinned source and the same node configuration.

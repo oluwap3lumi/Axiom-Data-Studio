@@ -4,7 +4,7 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P2 approved by the owner. P3.0 (CI, licensing, hardening, backup) complete and verified on Windows and Linux CI.** P3.1 (method registry, result contract, descriptive statistics) in progress.
+**P0–P2 approved by the owner. P3.0–P3.5 implemented** (CI, licensing, hardening, backup; registry and result contract; descriptive, diagnostic, inferential, correlation/regression methods; advisor, Statistical Lab, exports, workflow conversion). Next: **P3.6** (consolidated validation, benchmarks, P3 gate evidence).
 
 ## Session 4 — 2026-12-01 (P3.0: CI, licensing, execution hardening, backup)
 
@@ -70,6 +70,16 @@ CI run 9 (commit `fafd099`, P3.3): **all 5 jobs passed** on ubuntu and windows.
 - [x] `corr.matrix` (Pearson/Spearman/Kendall, pairwise/listwise, Fisher-z intervals, required multiplicity policy), `reg.linear` (numeric/polynomial/categorical predictors, rank-deficiency refusal, conditioned estimation basis with exact back-transformation, HC3, full diagnostics: residual normality, Breusch–Pagan, VIF, condition number, Cook's distance/leverage, Durbin–Watson), `reg.logistic` (explicit event, odds ratios, LR test, pseudo-R², EPV check; separation / non-convergence / single class refused).
 - [x] Validation (20 tests): NIST StRD linear least squares (Norris, Pontius, NoInt1/2, Filip, Longley, Wampler1/4 — coefficients, SEs, residual SD, R²), R `lm`/`glm`/`cor.test` on mtcars, logistic score equations, statsmodels HC3, SciPy rank correlations.
 - Defect found by NIST Filip and fixed: statsmodels raw-basis QR gave NaN standard errors (negative covariance diagonal) and pinv no correct digits; estimation now uses a centred, power-of-two-scaled basis with exact rational back-transformation (Filip coefficients LRE 13.3, SEs 10.4; Longley SEs 8.0 → 12.9).
+
+CI after P3.4: run for `afd3a7f` failed on ubuntu (Pontius SE LRE 13.1 vs threshold 14.0); run for `11ab514` failed on both runners (Pontius residual SD 13.3 / 13.1). Cause: CPU-specific BLAS/SIMD kernels change the last ~1–1.5 digits between machines. Fix (`a189fd9`): every NIST threshold ≥ 1 digit below the lowest observation, documented per method. CI run 12 (`a189fd9`): **all 5 jobs passed**.
+
+## Session 4 (cont.) — P3.5: advisor, Statistical Lab, exports, workflow conversion (docs/methods/advisor.md)
+
+- [x] Deterministic advisor (`advisor-rules/1`; `GET /stat-advisor/goals`, `POST /dataset-versions/{id}/advisor`): rule table over declared scales + structural facts; no pre-test-based selection; never executes; every recommendation validated and runnable (test).
+- [x] Statistical Lab UI (`/projects/{id}/lab`, nav "Statistics"): guided goal → roles → recommendations → review (form with visible defaults, assumptions, requirements, limitations) → run (isolated job) → progressive-disclosure result (key results, assumption checks, charts, tables, provenance) → history; all-methods mode; power & sample size panel.
+- [x] Exports (`/analysis-results/{id}/export`: HTML report with sandbox CSP, summary CSV, table CSV with formula neutralisation, JSON) and result → workflow draft (`POST /analysis-results/{id}/workflow`, validated graph).
+- [x] Tests: `tests/stats/test_advisor.py` (8), API test (advisor never queues jobs, exports, conversion, name conflict), Vitest `withDefaults` (2), Playwright `p3-lab.spec.ts` (2: full journey with R-matching Welch result in the browser; power = G*Power 64).
+- Visual review (light/dark screenshots) found two form issues, fixed: defaults were not shown (fields looked unset) and nested fields were labelled by class name ("VariableRef").
 
 ## Session 3 — 2026-12-01 (P2: workflows, transformations, SQL, lineage)
 

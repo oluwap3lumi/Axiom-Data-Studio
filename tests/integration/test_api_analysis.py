@@ -248,3 +248,66 @@ def test_t_test_through_api_runner(client: TestClient, runner: Runner) -> None:
     # refunded has a single row: Welch's t is undefined, never fabricated
     t = env["envelope"]["result"]["tests"][0]
     assert t["statistic"] is None and "at least 2" in t["undefined_reason"]
+
+
+def test_advisor_export_and_workflow_conversion(
+    client: TestClient, runner: Runner, state: Any
+) -> None:
+    pid, orders = _setup(client, runner)
+    vid = orders["latest_version"]["id"]
+    adv = client.post(
+        f"{V1}/dataset-versions/{vid}/advisor",
+        json={"goal": "compare_groups", "outcome": "quantity", "group": "status"},
+    )
+    assert adv.status_code == 200, adv.json()
+    body = adv.json()
+    assert body["recommendations"][0]["method_id"] == "test.t_independent"
+    assert body["facts"]["group_levels"] == 2 and body["rules_version"]
+    # the advisor never runs anything
+    jobs = client.get(f"{V1}/projects/{pid}/jobs").json()["items"]
+    assert not any(j["kind"] == "analysis.run" for j in jobs)
+    bad = client.post(f"{V1}/dataset-versions/{vid}/advisor", json={"goal": "compare_groups"})
+    assert bad.status_code == 422 and bad.json()["code"] == "advisor_missing_role"
+
+    job = client.post(
+        f"{V1}/dataset-versions/{vid}/analysis-runs",
+        json={"method_id": "desc.summary", "config": CONFIG},
+    ).json()
+    drain(runner)
+    rid = client.get(f"{V1}/jobs/{job['id']}").json()["result"]["analysis_result_id"]
+
+    html = client.get(f"{V1}/analysis-results/{rid}/export", params={"format": "html"})
+    assert html.status_code == 200 and html.headers["content-type"].startswith("text/html")
+    assert "sandbox" in html.headers["content-security-policy"]
+    assert 'filename="axiom-desc-summary-' in html.headers["content-disposition"]
+    assert "Summary statistics" in html.text
+    csv_resp = client.get(
+        f"{V1}/analysis-results/{rid}/export", params={"format": "table_csv", "table": "summary"}
+    )
+    assert csv_resp.status_code == 200 and csv_resp.text.startswith("status,variable,n,")
+    js = client.get(f"{V1}/analysis-results/{rid}/export", params={"format": "json"}).json()
+    assert js["method"]["id"] == "desc.summary"
+    assert (
+        client.get(
+            f"{V1}/analysis-results/{rid}/export", params={"format": "table_csv"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.get(
+            f"{V1}/analysis-results/{rid}/export", params={"format": "table_csv", "table": "../x"}
+        ).status_code
+        == 422
+    )
+
+    wf = client.post(f"{V1}/analysis-results/{rid}/workflow", json={"name": "Summary as workflow"})
+    assert wf.status_code == 201, wf.json()
+    draft = wf.json()["draft"]["graph"]
+    assert [n["type"] for n in draft["nodes"]] == ["dataset.source", "analysis.desc.summary"]
+    assert draft["nodes"][0]["config"] == {"dataset_version_id": vid}
+    report = client.post(
+        f"{V1}/projects/{pid}/workflow-validations", json={"document": wf.json()["draft"]}
+    ).json()
+    assert report["valid"], report["errors"]
+    dup = client.post(f"{V1}/analysis-results/{rid}/workflow", json={"name": "Summary as workflow"})
+    assert dup.status_code == 409

@@ -809,10 +809,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stat-advisor/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Advisor Goals */
+        get: operations["read_advisor_goals_api_v1_stat_advisor_goals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dataset-versions/{version_id}/advisor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Advisor
+         * @description Deterministic method recommendations. Reads structural facts only; runs nothing.
+         */
+        post: operations["run_advisor_api_v1_dataset_versions__version_id__advisor_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analysis-results/{result_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Result
+         * @description Exports derived only from the stored envelope (never recomputed).
+         */
+        get: operations["export_result_api_v1_analysis_results__result_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analysis-results/{result_id}/workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Result To Workflow
+         * @description Create a workflow (draft) that reproduces this analysis as a node: the source pinned
+         *     to the same dataset version, and an ``analysis.<method>`` node with the same config.
+         */
+        post: operations["result_to_workflow_api_v1_analysis_results__result_id__workflow_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdvisorGoal */
+        AdvisorGoal: {
+            /**
+             * Goal
+             * @enum {string}
+             */
+            goal: "describe" | "compare_groups" | "compare_paired" | "compare_to_value" | "relationship" | "predict" | "association" | "kpi_trend" | "kpi_breakdown" | "anomalies" | "missing_data" | "outliers";
+            /** Title */
+            title: string;
+            /**
+             * Roles
+             * @description Required roles; a trailing '?' marks an optional role
+             */
+            roles: string[];
+        };
+        /** AdvisorRequest */
+        AdvisorRequest: {
+            /**
+             * Goal
+             * @enum {string}
+             */
+            goal: "describe" | "compare_groups" | "compare_paired" | "compare_to_value" | "relationship" | "predict" | "association" | "kpi_trend" | "kpi_breakdown" | "anomalies" | "missing_data" | "outliers";
+            /**
+             * Outcome
+             * @description Outcome / main variable
+             */
+            outcome?: string | null;
+            /** @description Declared scale (overrides the type default) */
+            outcome_scale?: components["schemas"]["MeasurementScale"] | null;
+            /**
+             * Group
+             * @description Grouping or second categorical variable
+             */
+            group?: string | null;
+            /**
+             * Second
+             * @description Second measurement (paired) or second variable (relationship)
+             */
+            second?: string | null;
+            /** Predictors */
+            predictors?: string[];
+            /**
+             * Value
+             * @description Reference value (compare_to_value)
+             */
+            value?: number | null;
+            /** Time Column */
+            time_column?: string | null;
+        };
+        /** AdvisorResponse */
+        AdvisorResponse: {
+            /**
+             * Goal
+             * @enum {string}
+             */
+            goal: "describe" | "compare_groups" | "compare_paired" | "compare_to_value" | "relationship" | "predict" | "association" | "kpi_trend" | "kpi_breakdown" | "anomalies" | "missing_data" | "outliers";
+            /** Goal Title */
+            goal_title: string;
+            /** Facts */
+            facts: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Recommendations */
+            recommendations: components["schemas"]["Recommendation"][];
+            /** Notes */
+            notes: string[];
+            /**
+             * Rules Version
+             * @default advisor-rules/1
+             */
+            rules_version: string;
+        };
         /** AnalysisResultOut */
         AnalysisResultOut: {
             /** Id */
@@ -883,6 +1033,11 @@ export interface components {
             config?: {
                 [key: string]: unknown;
             };
+        };
+        /** AnalysisToWorkflow */
+        AnalysisToWorkflow: {
+            /** Name */
+            name?: string | null;
         };
         /** ArtifactOut */
         ArtifactOut: {
@@ -2285,6 +2440,30 @@ export interface components {
             alias: string;
             /** Dataset Version Id */
             dataset_version_id: string;
+        };
+        /** Recommendation */
+        Recommendation: {
+            /** Rank */
+            rank: number;
+            /** Method Id */
+            method_id: string;
+            /** Title */
+            title: string;
+            /** Primary */
+            primary: boolean;
+            /** Config */
+            config: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Rationale */
+            rationale: string[];
+            /**
+             * Check
+             * @description Assumptions to review in the result
+             */
+            check?: string[];
+            /** Caveats */
+            caveats?: string[];
         };
         /** Reference */
         Reference: {
@@ -4467,6 +4646,149 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnalysisResultOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_advisor_goals_api_v1_stat_advisor_goals_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisorGoal"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_advisor_api_v1_dataset_versions__version_id__advisor_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvisorRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_result_api_v1_analysis_results__result_id__export_get: {
+        parameters: {
+            query?: {
+                format?: string;
+                table?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                    "text/html": unknown;
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    result_to_workflow_api_v1_analysis_results__result_id__workflow_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisToWorkflow"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowOut"];
                 };
             };
             /** @description Validation Error */

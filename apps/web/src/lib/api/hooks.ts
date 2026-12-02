@@ -3,6 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  type AdvisorGoal,
+  type AnalysisResultOut,
+  type AnalysisResultSummary,
+  type MethodInfo,
   type Dataset,
   type DatasetVersion,
   type Job,
@@ -213,3 +217,37 @@ export function useJobAction(projectId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.jobs(projectId) }),
   });
 }
+
+export function useStatMethods() {
+  return useQuery({
+    queryKey: ["stat-methods"],
+    queryFn: ({ signal }) => apiGet<MethodInfo[]>("/stat-methods", { signal }),
+    staleTime: Infinity,
+  });
+}
+
+export function useAdvisorGoals() {
+  return useQuery({
+    queryKey: ["advisor-goals"],
+    queryFn: ({ signal }) => apiGet<AdvisorGoal[]>("/stat-advisor/goals", { signal }),
+    staleTime: Infinity,
+  });
+}
+
+export function useAnalysisResults(projectId: string) {
+  return useQuery({
+    queryKey: ["analysis-results", projectId],
+    queryFn: ({ signal }) =>
+      apiGet<Page<AnalysisResultSummary>>(`/projects/${projectId}/analysis-results?limit=50`, { signal }),
+  });
+}
+
+export function useAnalysisResult(resultId: string | null) {
+  return useQuery({
+    queryKey: ["analysis-result", resultId ?? "none"],
+    enabled: Boolean(resultId),
+    queryFn: ({ signal }) => apiGet<AnalysisResultOut>(`/analysis-results/${resultId}`, { signal }),
+    staleTime: Infinity, // results are immutable
+  });
+}
+

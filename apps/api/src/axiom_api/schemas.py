@@ -414,3 +414,9 @@ class AnalysisResultOut(AnalysisResultSummaryOut):
     config: dict[str, Any]
     artifact: ArtifactOut
     envelope: StatEnvelope
+
+
+class AnalysisToWorkflow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(None, min_length=1, max_length=120)

@@ -245,7 +245,8 @@ function ObjectFields({
         return (
           <div key={key}>
             <label id={`${id}-label`} htmlFor={id} className="mb-0.5 block text-[11px] font-semibold text-ink-2">
-              {label(key, r)}
+              {/* A $ref'd object's title is its class name (e.g. "VariableRef"): label by field name instead. */}
+              {label(key, prop.$ref ? { ...r, title: prop.title } : r)}
               {required.has(key) && <span className="text-danger"> *</span>}
             </label>
             <Field
@@ -330,3 +331,13 @@ export function SchemaForm({
     </div>
   );
 }
+
+/** Top-level schema defaults merged under ``value`` (so the form shows what will run). */
+export function withDefaults(schema: JsonSchema, value: Record<string, Json>): Record<string, Json> {
+  const out: Record<string, Json> = {};
+  for (const [key, prop] of Object.entries(schema.properties ?? {})) {
+    if (prop.default !== undefined && prop.default !== null) out[key] = prop.default;
+  }
+  return { ...out, ...value };
+}
+

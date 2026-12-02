@@ -3190,10 +3190,500 @@
           }
         }
       }
+    },
+    "/api/v1/stat-advisor/goals": {
+      "get": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Read Advisor Goals",
+        "operationId": "read_advisor_goals_api_v1_stat_advisor_goals_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdvisorGoal"
+                  },
+                  "title": "Response Read Advisor Goals Api V1 Stat Advisor Goals Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dataset-versions/{version_id}/advisor": {
+      "post": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Run Advisor",
+        "description": "Deterministic method recommendations. Reads structural facts only; runs nothing.",
+        "operationId": "run_advisor_api_v1_dataset_versions__version_id__advisor_post",
+        "parameters": [
+          {
+            "name": "version_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Version Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvisorRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvisorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analysis-results/{result_id}/export": {
+      "get": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Export Result",
+        "description": "Exports derived only from the stored envelope (never recomputed).",
+        "operationId": "export_result_api_v1_analysis_results__result_id__export_get",
+        "parameters": [
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Result Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(json|summary_csv|table_csv|html)$",
+              "default": "html",
+              "title": "Format"
+            }
+          },
+          {
+            "name": "table",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Table"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {},
+              "text/html": {},
+              "application/json": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analysis-results/{result_id}/workflow": {
+      "post": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Result To Workflow",
+        "description": "Create a workflow (draft) that reproduces this analysis as a node: the source pinned\nto the same dataset version, and an ``analysis.<method>`` node with the same config.",
+        "operationId": "result_to_workflow_api_v1_analysis_results__result_id__workflow_post",
+        "parameters": [
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Result Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisToWorkflow"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AdvisorGoal": {
+        "properties": {
+          "goal": {
+            "type": "string",
+            "enum": [
+              "describe",
+              "compare_groups",
+              "compare_paired",
+              "compare_to_value",
+              "relationship",
+              "predict",
+              "association",
+              "kpi_trend",
+              "kpi_breakdown",
+              "anomalies",
+              "missing_data",
+              "outliers"
+            ],
+            "title": "Goal"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roles",
+            "description": "Required roles; a trailing '?' marks an optional role"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "goal",
+          "title",
+          "roles"
+        ],
+        "title": "AdvisorGoal"
+      },
+      "AdvisorRequest": {
+        "properties": {
+          "goal": {
+            "type": "string",
+            "enum": [
+              "describe",
+              "compare_groups",
+              "compare_paired",
+              "compare_to_value",
+              "relationship",
+              "predict",
+              "association",
+              "kpi_trend",
+              "kpi_breakdown",
+              "anomalies",
+              "missing_data",
+              "outliers"
+            ],
+            "title": "Goal"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome",
+            "description": "Outcome / main variable"
+          },
+          "outcome_scale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeasurementScale"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Declared scale (overrides the type default)"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group",
+            "description": "Grouping or second categorical variable"
+          },
+          "second": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second",
+            "description": "Second measurement (paired) or second variable (relationship)"
+          },
+          "predictors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Predictors"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "Reference value (compare_to_value)"
+          },
+          "time_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Column"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "goal"
+        ],
+        "title": "AdvisorRequest"
+      },
+      "AdvisorResponse": {
+        "properties": {
+          "goal": {
+            "type": "string",
+            "enum": [
+              "describe",
+              "compare_groups",
+              "compare_paired",
+              "compare_to_value",
+              "relationship",
+              "predict",
+              "association",
+              "kpi_trend",
+              "kpi_breakdown",
+              "anomalies",
+              "missing_data",
+              "outliers"
+            ],
+            "title": "Goal"
+          },
+          "goal_title": {
+            "type": "string",
+            "title": "Goal Title"
+          },
+          "facts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Facts"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/Recommendation"
+            },
+            "type": "array",
+            "title": "Recommendations"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "rules_version": {
+            "type": "string",
+            "title": "Rules Version",
+            "default": "advisor-rules/1"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "goal",
+          "goal_title",
+          "facts",
+          "recommendations",
+          "notes"
+        ],
+        "title": "AdvisorResponse"
+      },
       "AnalysisResultOut": {
         "properties": {
           "id": {
@@ -3356,6 +3846,26 @@
           "method_id"
         ],
         "title": "AnalysisRunRequest"
+      },
+      "AnalysisToWorkflow": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AnalysisToWorkflow"
       },
       "ArtifactOut": {
         "properties": {
@@ -7363,6 +7873,66 @@
           "dataset_version_id"
         ],
         "title": "QueryTable"
+      },
+      "Recommendation": {
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "method_id": {
+            "type": "string",
+            "title": "Method Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "primary": {
+            "type": "boolean",
+            "title": "Primary"
+          },
+          "config": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Config"
+          },
+          "rationale": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rationale"
+          },
+          "check": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Check",
+            "description": "Assumptions to review in the result"
+          },
+          "caveats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Caveats"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rank",
+          "method_id",
+          "title",
+          "primary",
+          "config",
+          "rationale"
+        ],
+        "title": "Recommendation"
       },
       "Reference": {
         "properties": {

@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart, BoxplotChart, HeatmapChart, ScatterChart } from "echarts/charts";
+import { BarChart, BoxplotChart, HeatmapChart, LineChart, ScatterChart } from "echarts/charts";
 import { GridComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
@@ -9,9 +9,9 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { ColumnProfile, ScatterResult, Schemas } from "@/lib/api/client";
 import { cellText, formatNumber } from "@/lib/format";
 
-echarts.use([BarChart, BoxplotChart, HeatmapChart, ScatterChart, GridComponent, TooltipComponent, VisualMapComponent, CanvasRenderer]);
+echarts.use([BarChart, BoxplotChart, HeatmapChart, LineChart, ScatterChart, GridComponent, TooltipComponent, VisualMapComponent, CanvasRenderer]);
 
-type Tokens = Record<"ink" | "ink2" | "ink3" | "grid" | "surface" | "series" | "neg" | "pos" | "mid", string>;
+export type Tokens = Record<"ink" | "ink2" | "ink3" | "grid" | "surface" | "series" | "neg" | "pos" | "mid", string>;
 
 function readTokens(): Tokens {
   const cs = getComputedStyle(document.documentElement);
@@ -40,7 +40,7 @@ function useThemeKey(): string {
 }
 
 /** Thin ECharts wrapper: owns init/resize/dispose; re-renders on option or theme change. */
-function EChart({ build, height, label }: { build: (t: Tokens) => echarts.EChartsCoreOption; height: number; label: string }) {
+export function EChart({ build, height, label }: { build: (t: Tokens) => echarts.EChartsCoreOption; height: number; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const theme = useThemeKey();
   useEffect(() => {
@@ -58,7 +58,7 @@ function EChart({ build, height, label }: { build: (t: Tokens) => echarts.EChart
   return <div ref={ref} role="img" aria-label={label} style={{ height }} className="w-full" />;
 }
 
-const axisCommon = (t: Tokens) => ({
+export const axisCommon = (t: Tokens) => ({
   axisLine: { lineStyle: { color: t.grid } },
   axisTick: { show: false },
   axisLabel: { color: t.ink3, fontSize: 11 },
@@ -66,7 +66,7 @@ const axisCommon = (t: Tokens) => ({
   nameTextStyle: { color: t.ink3, fontSize: 11 },
 });
 
-const tooltip = (t: Tokens) => ({
+export const tooltip = (t: Tokens) => ({
   backgroundColor: t.surface,
   borderColor: t.grid,
   textStyle: { color: t.ink, fontSize: 12 },
