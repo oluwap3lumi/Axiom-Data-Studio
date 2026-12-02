@@ -120,6 +120,8 @@ Also verified: hard cancellation of a long CPU-bound bootstrap in a job process 
 
 Defects found by benchmarking and fixed: OLS 1M took 124 s (statsmodels VIF refits one regression per term; full n×p SVDs for rank and condition number) → closed-form VIF from the correlation matrix (verified against statsmodels to 1e-9) and rank/condition from the p×p QR factor (identical singular values): **17.5 s**; logistic 18.2 → 5.0 s (lighter statsmodels imports); BCa's O(n²) jackknife made a 100k-row bootstrap take 200 s → BCa is bounded (n ≤ ~44,700) with an explicit error recommending percentile/basic.
 
+CI run 14 (`9f16927`): Linux Python failed in the new memory-budget test — under `RLIMIT_AS` the budget ran out while SciPy loaded a shared library (`ImportError: failed to map segment from shared object`), which the job process reported as `internal_error`. Fix: allocation failures surfacing as loader/OS errors (ENOMEM, "failed to map segment", chained `MemoryError`) are classified as `memory_limit_exceeded` when a budget is active; unit test uses the exact CI error text. The other 4 jobs passed.
+
 Known limitations (P3): OLS on 1M rows peaks at ~1.4 GB (design copies; fine within the 4 GB default job budget); end-to-end UI timings not benchmarked; factorial/repeated-measures ANOVA, interactions/splines, Firth/multinomial/ordinal logistic, Dunn, Hodges–Lehmann, block bootstrap and saved metric definitions are scheduled, not claimed.
 
 ## Session 3 — 2026-12-01 (P2: workflows, transformations, SQL, lineage)

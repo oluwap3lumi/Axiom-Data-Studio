@@ -193,3 +193,25 @@ def test_real_import_and_profile_in_isolated_processes(
     assert prof["envelope"]["result"]["row_count"] == 8
     run = client.get(f"/api/v1/runs/{prof['run_id']}").json()
     assert run["resource_usage"]["isolation"] == "process"
+
+
+def test_out_of_memory_classification() -> None:
+    """Under RLIMIT_AS, allocation failures can surface as loader/OS errors, not MemoryError
+    (observed on Linux CI: SciPy import 'failed to map segment from shared object')."""
+    from axiom_runner.child import _is_out_of_memory
+
+    linux_ci = ImportError(
+        "/x/scipy/_lib/_uarray/_uarray.cpython-311-x86_64-linux-gnu.so: "
+        "failed to map segment from shared object"
+    )
+    assert _is_out_of_memory(linux_ci)
+    assert _is_out_of_memory(OSError(12, "Cannot allocate memory"))
+    try:
+        try:
+            raise MemoryError
+        except MemoryError as inner:
+            raise RuntimeError("wrapped") from inner
+    except RuntimeError as wrapped:
+        assert _is_out_of_memory(wrapped)
+    assert not _is_out_of_memory(ValueError("bad input"))
+    assert not _is_out_of_memory(ImportError("No module named 'x'"))

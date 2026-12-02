@@ -40,6 +40,24 @@ class ChildSpec:
     handlers_module: str
 
 
+_OOM_MARKERS = ("failed to map segment", "cannot allocate memory", "out of memory")
+
+
+def _is_out_of_memory(exc: BaseException) -> bool:
+    """Allocation failures that do not surface as MemoryError under an address-space limit
+    (e.g. the dynamic loader failing to map a shared library: ImportError/OSError ENOMEM)."""
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, MemoryError) or (isinstance(cur, OSError) and cur.errno == 12):
+            return True
+        if any(m in str(cur).lower() for m in _OOM_MARKERS):
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
+
+
 def child_main(control: Connection, results: Connection, spec: ChildSpec) -> None:
     apply_child_limits(spec.memory_limit_bytes)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -83,12 +101,18 @@ def child_main(control: Connection, results: Connection, spec: ChildSpec) -> Non
             "status": "failed",
             "error": ("memory_limit_exceeded", "The job exceeded its memory budget.", {}),
         }
-    except Exception:  # job boundary: safe error only, details stay in the local log
+    except Exception as exc:  # job boundary: safe error only, details stay in the local log
         log.exception("job %s failed unexpectedly", spec.job_id)
-        message = {
-            "status": "failed",
-            "error": ("internal_error", "The job failed due to an unexpected error.", {}),
-        }
+        if spec.memory_limit_bytes and _is_out_of_memory(exc):
+            message = {
+                "status": "failed",
+                "error": ("memory_limit_exceeded", "The job exceeded its memory budget.", {}),
+            }
+        else:
+            message = {
+                "status": "failed",
+                "error": ("internal_error", "The job failed due to an unexpected error.", {}),
+            }
     message["child_wall_s"] = round(time.perf_counter() - started, 3)
     message["child_peak_memory_bytes"] = self_peak_memory()
     try:
