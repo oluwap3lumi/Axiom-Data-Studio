@@ -629,3 +629,57 @@ def test_ordinal_outcome_allowed_for_rank_test(tmp_path: Path) -> None:
         {"outcome": {"column": "rating", "scale": "ordinal"}, "group_column": "g"},
     )
     assert env.result.tests[0].statistic is not None
+
+
+def test_bca_jackknife_cost_is_bounded(tmp_path: Path) -> None:
+    """n = 2000, 999 resamples: resampling work 2.0e6 is within a 3e6 bound, but BCa's
+    jackknife (n² = 4e6) is not — BCa is refused with advice; percentile still runs."""
+    from axiom_engine.stats import resampling
+
+    x = np.random.default_rng(2).normal(size=2000).tolist()
+    p, s = write_table(tmp_path / "j.parquet", {"x": (F, x)})
+    old = resampling.MAX_WORK
+    resampling.MAX_WORK = 3_000_000
+    try:
+        with pytest.raises(EngineError) as exc:
+            run(
+                tmp_path,
+                "test.bootstrap_ci",
+                p,
+                s,
+                {"variable": {"column": "x"}, "n_resamples": 999},
+            )
+        assert exc.value.code == "resampling_too_large" and "percentile" in exc.value.message
+        env = run(
+            tmp_path,
+            "test.bootstrap_ci",
+            p,
+            s,
+            {"variable": {"column": "x"}, "n_resamples": 999, "method": "percentile"},
+        )
+        assert env.result.estimates[0].ci_low is not None
+    finally:
+        resampling.MAX_WORK = old
+
+
+def test_paired_mismatch_uses_complete_pairs_only(tmp_path: Path) -> None:
+    """Incomplete pairs (one measurement missing) are excluded and counted, never imputed."""
+    p, s = write_table(
+        tmp_path / "pm.parquet",
+        {
+            "before": (F, [1.0, 2.0, None, 4.0, 5.0, 6.0]),
+            "after": (F, [1.5, 2.5, 3.5, float("nan"), 5.9, 6.4]),
+        },
+    )
+    env = run(
+        tmp_path,
+        "test.t_paired",
+        p,
+        s,
+        {"first": {"column": "before"}, "second": {"column": "after"}},
+    )
+    assert env.result.sample.n_used == 4 and env.result.tests[0].df == 3
+    reasons = {e.reason: e.count for e in env.result.sample.exclusions}
+    assert reasons == {"'before' is NULL": 1, "'after' is NaN/±inf": 1}
+    d = np.array([1.0, 2.0, 5.0, 6.0]) - np.array([1.5, 2.5, 5.9, 6.4])
+    assert env.result.estimates[0].value == pytest.approx(d.mean())

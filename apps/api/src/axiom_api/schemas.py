@@ -394,6 +394,10 @@ class AnalysisRunRequest(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+class ProjectAnalysisRunRequest(AnalysisRunRequest):
+    dataset_version_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+
+
 class AnalysisResultSummaryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

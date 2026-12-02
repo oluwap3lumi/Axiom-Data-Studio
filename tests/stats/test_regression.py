@@ -495,3 +495,41 @@ def test_pairwise_vs_listwise_and_constant_variable(tmp_path: Path) -> None:
         {"variables": [{"column": "a"}, {"column": "b"}], "missing": "listwise"},
     )
     assert table(lw, "pairs")[0]["n"] == 3 and lw.result.sample.exclusions
+
+
+def test_closed_form_vif_matches_statsmodels(tmp_path: Path) -> None:
+    import statsmodels.api as sm
+    from statsmodels.stats.outliers_influence import variance_inflation_factor
+
+    rng = np.random.default_rng(5)
+    a = rng.normal(size=300)
+    b = 0.7 * a + rng.normal(scale=0.5, size=300)
+    c = rng.normal(size=300)
+    g = np.where(rng.random(300) < 0.4, "u", "v")
+    y = a + b + c + rng.normal(size=300)
+    p, s = write_table(
+        tmp_path / "v.parquet",
+        {
+            "y": (F, y.tolist()),
+            "a": (F, a.tolist()),
+            "b": (F, b.tolist()),
+            "c": (F, c.tolist()),
+            "g": (S, g.tolist()),
+        },
+    )
+    env = run(
+        tmp_path,
+        "reg.linear",
+        p,
+        s,
+        {
+            "outcome": {"column": "y"},
+            "predictors": [{"column": "a"}, {"column": "b"}, {"column": "c"}, {"column": "g"}],
+        },
+    )
+    got = {r["term"]: r["VIF"] for r in table(env, "vif")}
+    design = sm.add_constant(np.column_stack([a, b, c, (g == "v").astype(float)]))
+    ref = {
+        t: variance_inflation_factor(design, i + 1) for i, t in enumerate(["a", "b", "c", "g[v]"])
+    }
+    assert got == pytest.approx(ref, rel=1e-9)

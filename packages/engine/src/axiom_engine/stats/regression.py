@@ -216,12 +216,15 @@ def _check_rank(d: Design) -> None:
         raise EngineError(
             "rank_deficient", f"Terms with no variation in the analysed rows: {', '.join(zero)}."
         )
-    Xs = d.X / norms
-    if np.linalg.matrix_rank(Xs) < p:
+    # Rank from the p×p R factor of the unit-scaled design: X = QR with orthonormal Q, so
+    # R has the same singular values (and the same rank for any column subset) — one
+    # O(n·p²) QR instead of n×p SVDs.
+    R = _r_factor(d.X / norms)
+    if np.linalg.matrix_rank(R) < p:
         aliased: list[str] = []
         kept: list[int] = []
         for j in range(p):
-            trial = Xs[:, [*kept, j]]
+            trial = R[:, [*kept, j]]
             if np.linalg.matrix_rank(trial) > len(kept):
                 kept.append(j)
             else:
@@ -232,19 +235,32 @@ def _check_rank(d: Design) -> None:
         )
 
 
-def _vif(d: Design) -> list[list[Any]]:
-    from statsmodels.stats.outliers_influence import variance_inflation_factor  # noqa: PLC0415
+def _r_factor(X: Any) -> Any:
+    return np.linalg.qr(X, mode="r")
 
-    X = d.X if "(Intercept)" in d.terms else np.column_stack([np.ones(len(d.X)), d.X])
-    offset = 0 if "(Intercept)" in d.terms else 1
-    out = []
-    for j, t in enumerate(d.terms):
-        if t == "(Intercept)":
-            continue
-        with np.errstate(divide="ignore"):
-            v = float(variance_inflation_factor(X, j + offset))
-        out.append([t, finite_or_none(v)])
-    return out
+
+def _vif(d: Design) -> list[list[Any]]:
+    """VIF_j = 1/(1 − R²_j) = [C⁻¹]_jj with C the correlation matrix of the non-intercept
+    terms (regressions on the other terms *with* a constant, as statsmodels' VIF with an
+    added constant). One pass over the data instead of one regression per term."""
+    idx = [j for j, t in enumerate(d.terms) if t != "(Intercept)"]
+    if not idx:
+        return []
+    Z = d.X[:, idx]
+    Zc = Z - Z.mean(axis=0)
+    nrm = np.sqrt(np.einsum("ij,ij->j", Zc, Zc))
+    keep = nrm > 0
+    vif: dict[int, float | None] = {}
+    if np.any(keep):
+        U = Zc[:, keep] / nrm[keep]
+        C = U.T @ U
+        try:
+            diag = np.diag(np.linalg.inv(C))
+        except np.linalg.LinAlgError:
+            diag = np.full(int(np.sum(keep)), np.inf)
+        for k, j in enumerate(np.nonzero(keep)[0]):
+            vif[int(j)] = finite_or_none(float(diag[k]))
+    return [[d.terms[j], vif.get(pos)] for pos, j in enumerate(idx)]
 
 
 def _collinearity_check(vif: list[list[Any]], d: Design) -> AssumptionCheck:
@@ -463,7 +479,7 @@ class LinearRegressionMethod(StatMethod):
     def _fit(
         self, frame: Frame, schema: DatasetSchema, config: LinearConfig, ctx: ExecutionContext
     ) -> StatisticalResult:
-        import statsmodels.api as sm  # noqa: PLC0415
+        from statsmodels.regression.linear_model import OLS  # noqa: PLC0415
         from statsmodels.stats.diagnostic import het_breuschpagan  # noqa: PLC0415
         from statsmodels.stats.stattools import durbin_watson, jarque_bera  # noqa: PLC0415
 
@@ -473,7 +489,7 @@ class LinearRegressionMethod(StatMethod):
         Xe = basis.Z if basis else d.X
         _check_rank(Design(Xe, d.y, d.terms, d.rows, d.exclusions, d.levels))
         ctx.check_cancelled()
-        model = sm.OLS(d.y, Xe)
+        model = OLS(d.y, Xe)
         res = model.fit(method="qr", cov_type="HC3" if config.robust == "HC3" else "nonrobust")
         n, p = d.X.shape
         if basis:
@@ -565,8 +581,7 @@ class LinearRegressionMethod(StatMethod):
         vif = _vif(Design(Xe, d.y, d.terms, d.rows, d.exclusions, d.levels)) if df_model > 0 else []
         if vif:
             checks.append(_collinearity_check(vif, d))
-        Xs = d.X / np.linalg.norm(d.X, axis=0)
-        cond = float(np.linalg.cond(Xs))
+        cond = float(np.linalg.cond(_r_factor(d.X / np.linalg.norm(d.X, axis=0))))
         fit_rows.append(["condition number (unit-scaled X)", cond])
         tables = [
             table,
@@ -752,7 +767,7 @@ class LogisticRegressionMethod(StatMethod):
     def _fit(
         self, frame: Frame, schema: DatasetSchema, config: LogisticConfig, ctx: ExecutionContext
     ) -> StatisticalResult:
-        import statsmodels.api as sm  # noqa: PLC0415
+        from statsmodels.discrete.discrete_model import Logit  # noqa: PLC0415
         from statsmodels.tools.sm_exceptions import ConvergenceWarning, PerfectSeparationWarning  # noqa: PLC0415
 
         out = frame[config.outcome]
@@ -790,7 +805,7 @@ class LogisticRegressionMethod(StatMethod):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             try:
-                res = sm.Logit(d.y, d.X).fit(disp=0, maxiter=100, method="newton")
+                res = Logit(d.y, d.X).fit(disp=0, maxiter=100, method="newton")
             except np.linalg.LinAlgError as exc:
                 raise EngineError(
                     "not_estimable", f"The model could not be estimated: {exc}."

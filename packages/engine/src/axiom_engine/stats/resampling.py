@@ -170,6 +170,14 @@ class BootstrapMethod(FrameMethod):
             data = (samples[0],)
         n_total = sum(len(s) for s in samples)
         _bounded(n_total, config.n_resamples)
+        if config.method == "BCa" and n_total * n_total > MAX_WORK:
+            # BCa's acceleration needs a jackknife: n evaluations over n − 1 points (O(n²)).
+            raise EngineError(
+                "resampling_too_large",
+                f"BCa needs a jackknife over {n_total:,} observations (≈{n_total * n_total:,.0f} operations), "
+                f"above the bound of {MAX_WORK:,}. Use the percentile or basic method for samples "
+                f"this large (they differ little from BCa when n is large).",
+            )
         if any(len(s) < 2 for s in samples):
             est = Estimate(
                 name=name,

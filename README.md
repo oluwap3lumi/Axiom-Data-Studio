@@ -16,7 +16,9 @@ Local-first data engineering and analytical workbench. **Status: early developme
 - **CLI and portable manifests**: `uv run axiom run manifest.json --input <version_id>=<file.parquet>` replays a revision without the UI (byte-identical results); `axiom export-sql` emits DuckDB SQL for the relational subset.
 - Durable local job queue with a runner (claim / heartbeat / cooperative cancel / interrupted-on-crash / retry) and a run panel in the UI.
 
-Not yet implemented (later phases in Build.md): statistics/hypothesis tests (P3), ML and forecasting (P4), causal, mechanistic and qualitative analysis (P5), optimisation (P6), Python/notebook compilation, scheduling, reporting and AI (P7).
+- **Statistics (P3)**: 24 registered methods: descriptive (summary, frequency, crosstab, missingness, outliers), diagnostic KPI analytics with an explicit metric contract (trend, breakdown/Pareto, variance/contribution with exact reconciliation, anomaly screening), hypothesis tests (t-tests, Mann–Whitney, Wilcoxon, ANOVA + post-hoc, Kruskal–Wallis, χ², Fisher, bootstrap, permutation, multiplicity correction), correlation and linear/logistic regression with diagnostics, and power/sample size. A deterministic method advisor (no LLM) recommends methods; the **Statistical Lab** shows configuration and assumptions before anything runs, then results with effect sizes, intervals, assumption checks, charts, exports and conversion to workflow nodes. Same engine via API, `axiom analyze` and workflow nodes. Validated against NIST StRD, published R outputs and independent implementations: [docs/methods/](docs/methods/).
+
+Not yet implemented (later phases in Build.md): ML and forecasting (P4), causal, mechanistic and qualitative analysis (P5), optimisation (P6), Python/notebook compilation, scheduling, reporting and AI (P7).
 
 ## Requirements
 
@@ -89,6 +91,7 @@ Small golden fixtures with hand-derived expected values: `tests/fixtures/` (e.g.
 | `corepack pnpm test:e2e` | Playwright journey against the real launcher in a throwaway workspace (ports 8012/3012) |
 | `uv run python scripts/benchmark.py --rows 100000 --rows 1000000` | engine import + profile timing and peak memory |
 | `uv run python scripts/benchmark_api.py --rows 100000 --rows 1000000` | end-to-end upload → import job → profile job timing |
+| `uv run python scripts/benchmark_stats.py [--scenario NAME]` | statistical methods (P3) timing and peak memory on synthetic data |
 
 Individual Python tools: `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`, `uv run pytest`.
 

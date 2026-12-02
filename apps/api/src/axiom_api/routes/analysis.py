@@ -27,6 +27,7 @@ from axiom_api.schemas import (
     AnalysisToWorkflow,
     JobOut,
     Page,
+    ProjectAnalysisRunRequest,
     WorkflowOut,
 )
 from axiom_api.services.catalog import (
@@ -111,6 +112,21 @@ def run_analysis(version_id: Id, body: AnalysisRunRequest, session: SessionDep) 
     )
     session.commit()
     return JobOut.model_validate(job)
+
+
+@router.post("/projects/{project_id}/analysis-runs", response_model=JobOut, status_code=202)
+def run_project_analysis(
+    project_id: Id, body: ProjectAnalysisRunRequest, session: SessionDep
+) -> JobOut:
+    """Build.md route: same as the version-scoped route; the version must be in the project."""
+    _, dataset = get_version(session, body.dataset_version_id)
+    if dataset.project_id != project_id:
+        raise not_found("dataset version")
+    return run_analysis(
+        body.dataset_version_id,
+        AnalysisRunRequest(method_id=body.method_id, config=body.config),
+        session,
+    )
 
 
 @router.get(

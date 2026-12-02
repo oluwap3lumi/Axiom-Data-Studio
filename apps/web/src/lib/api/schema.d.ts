@@ -775,6 +775,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/analysis-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Project Analysis
+         * @description Build.md route: same as the version-scoped route; the version must be in the project.
+         */
+        post: operations["run_project_analysis_api_v1_projects__project_id__analysis_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/analysis-results": {
         parameters: {
             query?: never;
@@ -2240,6 +2260,17 @@ export interface components {
             csv_artifact: components["schemas"]["ArtifactOut"] | null;
             html_artifact: components["schemas"]["ArtifactOut"] | null;
             envelope: components["schemas"]["ProfileEnvelope"];
+        };
+        /** ProjectAnalysisRunRequest */
+        ProjectAnalysisRunRequest: {
+            /** Method Id */
+            method_id: string;
+            /** Config */
+            config?: {
+                [key: string]: unknown;
+            };
+            /** Dataset Version Id */
+            dataset_version_id: string;
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -4565,6 +4596,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AnalysisRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_project_analysis_api_v1_projects__project_id__analysis_runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectAnalysisRunRequest"];
             };
         };
         responses: {

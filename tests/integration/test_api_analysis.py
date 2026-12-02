@@ -311,3 +311,13 @@ def test_advisor_export_and_workflow_conversion(
     assert report["valid"], report["errors"]
     dup = client.post(f"{V1}/analysis-results/{rid}/workflow", json={"name": "Summary as workflow"})
     assert dup.status_code == 409
+
+
+def test_project_scoped_analysis_route(client: TestClient, runner: Runner) -> None:
+    pid, orders = _setup(client, runner)
+    vid = orders["latest_version"]["id"]
+    body = {"dataset_version_id": vid, "method_id": "desc.summary", "config": CONFIG}
+    job = client.post(f"{V1}/projects/{pid}/analysis-runs", json=body)
+    assert job.status_code == 202 and job.json()["kind"] == "analysis.run"
+    other = _project(client, "Other project")
+    assert client.post(f"{V1}/projects/{other}/analysis-runs", json=body).status_code == 404

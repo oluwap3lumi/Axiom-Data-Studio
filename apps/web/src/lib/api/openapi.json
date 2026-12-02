@@ -3015,6 +3015,76 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/analysis-runs": {
+      "post": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Run Project Analysis",
+        "description": "Build.md route: same as the version-scoped route; the version must be in the project.",
+        "operationId": "run_project_analysis_api_v1_projects__project_id__analysis_runs_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectAnalysisRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/analysis-results": {
       "get": {
         "tags": [
@@ -7323,6 +7393,33 @@
           "envelope"
         ],
         "title": "ProfileReportOut"
+      },
+      "ProjectAnalysisRunRequest": {
+        "properties": {
+          "method_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Method Id"
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config"
+          },
+          "dataset_version_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "title": "Dataset Version Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method_id",
+          "dataset_version_id"
+        ],
+        "title": "ProjectAnalysisRunRequest"
       },
       "ProjectCreate": {
         "properties": {
