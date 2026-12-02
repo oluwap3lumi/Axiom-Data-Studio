@@ -58,7 +58,7 @@ NIST StRD linear least squares, as observed LRE vs the minimum asserted in the t
 | Dataset | Coefficients | SEs | Residual SD | R² |
 |---|---|---|---|---|
 | Norris | 12.1 / 11.5 | 13.7 / 13.0 | 13.7 / 13.0 | 15.5 / 14.5 |
-| Pontius (quadratic) | 13.3 / 12.5 | 14.6 / 14.0 | 14.6 / 14.0 | 16.0 / 15.0 |
+| Pontius (quadratic) | 13.3 / 12.5 | 14.6 (Windows), 13.1 (Linux CI) / 12.5 | 14.6 / 14.0 | 16.0 / 15.0 |
 | NoInt1 / NoInt2 (no intercept, uncentred R²) | 14.7 / 15.1 vs 14.0 / 14.5 | 15.7 / 14.9 vs 15.0 / 14.0 | 15.1 / 15.2 vs 14.5 / 14.5 | 15.7 / 16.0 vs 15.0 / 15.0 |
 | Filip (degree 10) | 13.3 / 12.5 | 10.4 / 9.5 | 14.9 / 14.0 | 16.0 / 15.0 |
 | Longley (6 collinear predictors) | 12.3 / 11.5 | 12.9 / 12.0 | 14.1 / 13.5 | 15.4 / 14.5 |
