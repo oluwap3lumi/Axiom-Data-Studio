@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from axiom_engine.causal.ate import CausalAteMethod
+from axiom_engine.causal.did import DiDMethod
 from axiom_engine.contracts.stats import MethodInfo
 from axiom_engine.errors import EngineError
 from axiom_engine.stats.categorical import CrosstabMethod, FrequencyMethod, MissingnessMethod
@@ -54,6 +56,8 @@ BUILTIN_METHODS: tuple[type[StatMethod], ...] = (
     CorrelationMethod,
     LinearRegressionMethod,
     LogisticRegressionMethod,
+    CausalAteMethod,
+    DiDMethod,
 )
 
 

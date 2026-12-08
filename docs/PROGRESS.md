@@ -4,7 +4,45 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P3 approved by the owner. P4 implemented** (predictive analytics: supervised learning, clustering, forecasting, trusted model bundles, scoring, Models page). P4 gate evidence recorded below; commit `f62487d` verified by CI run 46906645751 (all 5 jobs passed on ubuntu and windows). P4 awaits owner review; P5 not started.
+**P0–P4 approved by the owner. P5A (causal analysis) implemented**; P5B (mechanistic) and P5C (qualitative) follow as separately shippable parts. P5 not complete.
+
+## Session 6 — 2026-12-08 (P5A: causal analysis)
+
+The owner approved P4 and asked to proceed to P5. Build.md splits P5 into separately shippable P5A, P5B and P5C.
+
+**Owner decision (2026-12-08):** current DoWhy (0.13/0.14) pins `scipy<=1.15.3` on Python 3.11, which would downgrade the validated P3 SciPy 1.17.1, and adds about 30 heavy dependencies. Asked to choose, the owner selected: identification in Axiom on networkx d-separation, with no DoWhy. Recorded in [ADR-009](adr/ADR-009-causal-analysis.md); the Build.md text is unchanged.
+
+- [x] **P5A causal workspace** ([docs/methods/causal.md](methods/causal.md)).
+  - Graph: a user-authored DAG with latent nodes. Cycles and unknown or missing nodes are refused.
+  - Every causal assumption must be confirmed explicitly (otherwise 422 before queueing).
+  - Back-door identification uses networkx (BSD-3) `is_d_separator` / `find_minimal_d_separator`.
+  - `not_identified` means no estimate is produced. A new optional `StatisticalResult.semantic_status` carries this status.
+  - A user-chosen adjustment set is validated (mediator, collider and latent sets are refused, naming the open path).
+  - ATE estimators: regression with interactions (g-computation, HC3) and IPW (Hájek weights, seeded bootstrap, optional trimming with the estimand relabelled).
+  - Diagnostics: overlap, balance (SMD, balance chart).
+  - Refutations: placebo, random common cause, subsets — labelled robustness checks.
+  - Difference-in-differences: explicit groups and periods; cluster-robust SE; differential pre-trend diagnostic worded as non-confirmatory; means-by-period chart.
+  - Registered as `causal.ate` / `causal.did`, so the API, CLI, workflow nodes and exports all apply.
+  - **Causal** page: form-based graph editor with an SVG drawing and text alternative, assumption checklist, configuration review, history.
+
+### P5A gate evidence (Build.md P5, causal part)
+
+| Gate criterion | Evidence |
+|---|---|
+| Simulated confounded data with known ground truth: estimate within a predeclared tolerance; assumptions reported | Tolerance declared in the test module: \|error\| < 0.15 and the 95 % CI contains the truth. True ATE 2: regression and IPW pass, while the naive difference is biased by more than 0.8. Heterogeneous and mediated effects also pass. The envelope lists the confirmed assumptions, limitations, identification table and checks (`test_confounded_effect_recovered_within_tolerance` and others). |
+| Non-identifiable graph yields no effect estimate | Latent confounder: status `not_identified`, ATE null with the reason, the unblockable path `treated ← U → y`, no tests, `n_used` = 0 (engine test and E2E) |
+| Randomised fixture and DiD known effect | Randomised: empty adjustment set, recovers 1. DiD: recovers 3 (\|error\| < 0.2, CI covers), and δ equals the 2×2 difference of means. Differential pre-trends are flagged. |
+| No naive conditioning on mediators or colliders; DAG user-reviewed | Mediator and M-bias collider adjustments are refused with explanations. Identification never adjusts for descendants of the treatment. The graph is only what the user authored. |
+
+Defects found during P5A and fixed:
+- **Boolean treatment columns:** the importer types `yes`/`no` columns as boolean, so the first browser run correctly failed with `treatment_not_binary`. The page now pre-fills `true`/`false` for boolean treatments and shows the column type.
+- **UI issues found in screenshots:**
+  - DAG nodes were invisible (wrong CSS variable names);
+  - arrows that skip a layer were hidden behind nodes (now arcs);
+  - small graphs scaled up too large;
+  - an empty Charts panel (balance and DiD charts added; ECharts `MarkLineComponent` registered);
+  - p-value underflow was shown as `0.00e+0`;
+  - causal history did not refresh after a run.
 
 ## Session 5 — 2026-12-02 (P4: predictive analytics and model lifecycle)
 

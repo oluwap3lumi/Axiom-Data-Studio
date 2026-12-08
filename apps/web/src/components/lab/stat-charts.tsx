@@ -196,6 +196,47 @@ function ChartBox({ title, note, children }: { title: string; note?: string; chi
   );
 }
 
+/** Love plot: |SMD| per covariate before and after weighting, reference line at 0.1. */
+function Balance({ data, label }: { data: Rec; label: string }) {
+  const build = useCallback(
+    (t: Tokens) => {
+      const cov = strs(data.covariates);
+      const raw = nums(data.raw).map((v) => (v === null ? null : Math.abs(v)));
+      const wt = nums(data.weighted).map((v) => (v === null ? null : Math.abs(v)));
+      return {
+        grid: { left: 110, right: 24, top: 12, bottom: 40 },
+        tooltip: { ...tooltip(t), trigger: "axis", axisPointer: { type: "shadow" } },
+        xAxis: { type: "value", name: "|standardised mean difference|", nameLocation: "middle", nameGap: 26, min: 0, ...axisCommon(t) },
+        yAxis: { type: "category", data: cov, ...axisCommon(t) },
+        series: [
+          { name: "unweighted", type: "scatter", data: raw, symbol: "circle", symbolSize: 9, itemStyle: { color: t.neg } },
+          { name: "weighted", type: "scatter", data: wt, symbol: "diamond", symbolSize: 10, itemStyle: { color: t.series }, markLine: { silent: true, symbol: "none", lineStyle: { color: t.ink3, type: "dashed" }, data: [{ xAxis: 0.1 }], label: { show: false } } },
+        ],
+      };
+    },
+    [data],
+  );
+  return <EChart build={build} height={Math.max(120, strs(data.covariates).length * 26 + 56)} label={label} />;
+}
+
+/** DiD: group means by period, with the first post-treatment period marked. */
+function ByPeriod({ data, label }: { data: Rec; label: string }) {
+  const build = useCallback(
+    (t: Tokens) => ({
+      grid: grid(),
+      tooltip: { ...tooltip(t), trigger: "axis" },
+      xAxis: { type: "category", data: strs(data.periods), ...axisCommon(t), axisLabel: { ...axisCommon(t).axisLabel, hideOverlap: true } },
+      yAxis: { type: "value", scale: true, ...axisCommon(t) },
+      series: [
+        { name: "treated", type: "line", data: nums(data.treated), symbol: "circle", symbolSize: 7, lineStyle: { color: t.series, width: 2 }, itemStyle: { color: t.series }, markLine: { silent: true, symbol: "none", lineStyle: { color: t.ink3, type: "dashed" }, data: [{ xAxis: String(data.post_start) }], label: { formatter: "treatment starts", color: t.ink3, fontSize: 10 } } },
+        { name: "comparison", type: "line", data: nums(data.comparison), symbol: "rect", symbolSize: 7, lineStyle: { color: t.mid, width: 2, type: "dashed" }, itemStyle: { color: t.mid } },
+      ],
+    }),
+    [data],
+  );
+  return <EChart build={build} height={220} label={label} />;
+}
+
 /** Renders the known chart payloads of a statistical result (bounded data). */
 export function ResultCharts({ charts }: { charts: Record<string, Json> }) {
   const out: React.ReactNode[] = [];
@@ -222,6 +263,9 @@ export function ResultCharts({ charts }: { charts: Record<string, Json> }) {
   if (isRec(charts.waterfall) && Array.isArray(charts.waterfall.steps)) {
     out.push(<ChartBox key="w" title="Contributions to the change"><Bars raw={charts.waterfall.steps} valueKey="value" label="Contributions" /></ChartBox>);
   }
+  if (isRec(charts.balance) && Array.isArray(charts.balance.covariates) && charts.balance.covariates.length)
+    out.push(<ChartBox key="bal" title="Covariate balance" note="Circles: unweighted; diamonds: inverse-probability weighted. Dashed line: |SMD| = 0.1."><Balance data={charts.balance} label="Covariate balance before and after weighting" /></ChartBox>);
+  if (isRec(charts.by_period)) out.push(<ChartBox key="did" title="Group means by period" note="Solid: treated; dashed: comparison. Parallel pre-period lines are consistent with, but do not prove, parallel trends."><ByPeriod data={charts.by_period} label="Treated and comparison means by period" /></ChartBox>);
   if (!out.length) return null;
   return <div className="grid gap-3 lg:grid-cols-2">{out}</div>;
 }

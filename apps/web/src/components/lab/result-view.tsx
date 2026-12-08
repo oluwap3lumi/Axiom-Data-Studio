@@ -22,7 +22,8 @@ function num(v: number | null | undefined, digits = 4): string {
 
 function pText(p: number | null | undefined): string {
   if (p === null || p === undefined) return UNDEFINED_MARK;
-  return p < 0.0001 ? p.toExponential(2) : p.toFixed(4);
+  if (p < 0.0001) return p > 0 && p >= 1e-300 ? p.toExponential(2) : "< 1e-300";
+  return p.toFixed(4);
 }
 
 function interval(lo: number | null | undefined, hi: number | null | undefined, level: number | null | undefined): string {
@@ -90,7 +91,7 @@ export function ResultView({ result, projectId }: { result: AnalysisResultOut; p
   const base = `/api/axiom/analysis-results/${result.id}/export`;
   const [wfError, setWfError] = useState<unknown>(null);
   const [creating, setCreating] = useState(false);
-  const warn = env.status === "assumption_warning";
+  const warn = env.status === "assumption_warning" || env.status === "not_identified";
 
   const toWorkflow = async () => {
     setCreating(true);

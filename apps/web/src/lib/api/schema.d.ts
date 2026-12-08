@@ -3361,6 +3361,8 @@ export interface components {
             charts?: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+            /** @description Set by methods that can end without an estimate (e.g. not_identified) */
+            semantic_status?: components["schemas"]["SemanticStatus"] | null;
             /** Duration Ms */
             duration_ms?: number | null;
         };

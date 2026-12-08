@@ -15,7 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from axiom_engine.contracts.envelope import EnvelopeBase
+from axiom_engine.contracts.envelope import EnvelopeBase, SemanticStatus
 from axiom_engine.contracts.schema import LogicalType
 
 
@@ -216,6 +216,9 @@ class StatisticalResult(BaseModel):
     assumption_checks: list[AssumptionCheck] = Field(default_factory=list)
     interpretation: list[str] = Field(default_factory=list)
     charts: dict[str, JsonValue] = Field(default_factory=dict, description="Bounded chart data")
+    semantic_status: SemanticStatus | None = Field(
+        None, description="Set by methods that can end without an estimate (e.g. not_identified)"
+    )
     duration_ms: int | None = None
 
 

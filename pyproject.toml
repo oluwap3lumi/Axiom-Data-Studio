@@ -4,7 +4,7 @@ version = "0.1.0"
 license = "Apache-2.0"
 description = "Axiom Data Studio — uv workspace root (not a distributable package)"
 requires-python = ">=3.11"
-dependencies = ["axiom-engine[stats,ml]", "axiom-api", "axiom-runner", "axiom-cli"]
+dependencies = ["axiom-engine[stats,ml,causal]", "axiom-api", "axiom-runner", "axiom-cli"]
 
 [tool.uv]
 package = false
@@ -45,6 +45,7 @@ known-first-party = ["axiom_engine", "axiom_cli", "axiom_api", "axiom_runner", "
 # formatter cannot wrap; code lines are still formatted to 100 columns by ruff format.
 "packages/engine/src/axiom_engine/stats/*.py" = ["E501", "N803", "N806"]  # N806: matrix notation (X)
 "packages/engine/src/axiom_engine/ml/*.py" = ["E501", "N803", "N806"]
+"packages/engine/src/axiom_engine/causal/*.py" = ["E501", "N803", "N806"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -62,7 +63,7 @@ plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 # Scientific libraries without bundled type information; call sites are wrapped and tested.
-module = ["scipy.*", "pandas.*", "statsmodels.*", "sklearn.*"]
+module = ["scipy.*", "pandas.*", "statsmodels.*", "sklearn.*", "networkx.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

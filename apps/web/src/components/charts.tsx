@@ -1,7 +1,7 @@
 "use client";
 
 import { BarChart, BoxplotChart, HeatmapChart, LineChart, ScatterChart } from "echarts/charts";
-import { GridComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
+import { GridComponent, MarkLineComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useRef, useSyncExternalStore } from "react";
@@ -9,7 +9,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { ColumnProfile, ScatterResult, Schemas } from "@/lib/api/client";
 import { cellText, formatNumber } from "@/lib/format";
 
-echarts.use([BarChart, BoxplotChart, HeatmapChart, LineChart, ScatterChart, GridComponent, TooltipComponent, VisualMapComponent, CanvasRenderer]);
+echarts.use([BarChart, BoxplotChart, HeatmapChart, LineChart, ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, VisualMapComponent, CanvasRenderer]);
 
 export type Tokens = Record<"ink" | "ink2" | "ink3" | "grid" | "surface" | "series" | "neg" | "pos" | "mid", string>;
 

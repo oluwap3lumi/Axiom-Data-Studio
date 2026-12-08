@@ -332,6 +332,8 @@ def run_method(
     status = SemanticStatus.SUCCEEDED
     if any(c.finding in {"evidence_against", "violated"} for c in result.assumption_checks):
         status = SemanticStatus.ASSUMPTION_WARNING
+    if result.semantic_status is not None and result.semantic_status != SemanticStatus.SUCCEEDED:
+        status = result.semantic_status  # e.g. not_identified: no estimate was produced
     seed = raw_config.get("seed")
     return StatEnvelope(
         method=MethodRef(

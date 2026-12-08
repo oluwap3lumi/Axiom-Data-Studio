@@ -10649,6 +10649,17 @@
             "title": "Charts",
             "description": "Bounded chart data"
           },
+          "semantic_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SemanticStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by methods that can end without an estimate (e.g. not_identified)"
+          },
           "duration_ms": {
             "anyOf": [
               {

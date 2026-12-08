@@ -11,6 +11,8 @@ dependencies = ["pydantic>=2.7", "duckdb>=1.1", "openpyxl>=3.1", "defusedxml>=0.
 stats = ["numpy>=1.26", "scipy>=1.13", "statsmodels>=0.14", "pandas>=2.2"]
 # Predictive analytics (P4): scikit-learn pipelines. Requires the stats extra.
 ml = ["axiom-engine[stats]", "scikit-learn>=1.5"]
+# Causal identification (P5A): graph algorithms (d-separation). Requires the stats extra.
+causal = ["axiom-engine[stats]", "networkx>=3.3"]
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]
