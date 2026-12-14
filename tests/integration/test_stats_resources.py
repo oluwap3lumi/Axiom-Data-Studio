@@ -18,6 +18,7 @@ from axiom_api.state import AppState
 from axiom_runner.isolation import LINUX, WINDOWS
 from axiom_runner.worker import Runner
 from tests.integration.test_api_workflows import _import, _project
+from tests.runner_marker_handlers import MARKER_ENV
 
 pytestmark = pytest.mark.timeout(300)
 V1 = "/api/v1"
@@ -37,11 +38,19 @@ def _state(client: TestClient, settings: Settings, **kw: Any) -> AppState:
 
 
 def test_long_bootstrap_is_cancelled_by_force(
-    client: TestClient, settings: Settings, tmp_path: Path
+    client: TestClient, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """SciPy's resampling loop never checks for cancellation: the runner must terminate the
     job process after the grace period, record it and remove the staging directory."""
-    iso = _state(client, settings, cancel_grace_s=1.0, job_memory_mb=2048)
+    marker = tmp_path / "bootstrap_started"
+    monkeypatch.setenv(MARKER_ENV, str(marker))  # inherited by the spawned job process
+    iso = _state(
+        client,
+        settings,
+        cancel_grace_s=1.0,
+        job_memory_mb=2048,
+        runner_handlers="tests.runner_marker_handlers",
+    )
     runner = Runner(iso)
     vid = _dataset(client, runner, tmp_path, 20_000)
     job = client.post(
@@ -59,13 +68,11 @@ def test_long_bootstrap_is_cancelled_by_force(
     staging_before = sum(1 for _ in (iso.store.root / "staging").iterdir())
     t = threading.Thread(target=runner.run_once)
     t.start()
-    deadline = time.monotonic() + 60
-    while (
-        client.get(f"{V1}/jobs/{job['id']}").json()["state"] != "running"
-        and time.monotonic() < deadline
-    ):
-        time.sleep(0.1)
-    time.sleep(4)  # well inside the computation (it runs for tens of seconds)
+    deadline = time.monotonic() + 120
+    while not marker.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert marker.exists(), "the bootstrap never started"
+    time.sleep(1)  # inside the resampling loop, which runs for many seconds
     cancelled_at = time.monotonic()
     assert client.post(f"{V1}/jobs/{job['id']}/cancel").status_code == 200
     t.join(90)

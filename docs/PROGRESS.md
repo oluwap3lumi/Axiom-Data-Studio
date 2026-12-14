@@ -4,7 +4,28 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P4 approved by the owner. P5A (causal analysis) implemented**; P5B (mechanistic) and P5C (qualitative) follow as separately shippable parts. P5 not complete.
+**P0–P4 approved by the owner. P5A (causal analysis; CI run on `873c1b6` passed) and P5B (mechanistic lab) implemented**; P5C (qualitative) follows. P5 not complete.
+
+## Session 6 (cont.) — P5B: mechanistic lab
+
+- [x] **P5B** ([docs/methods/mechanistic.md](methods/mechanistic.md)).
+  - Curated templates `first_order_decay` and `inventory_stock_flow`: equations as reviewed code, never evaluated from input.
+  - Explicit time and state units; parameter units checked by dimension and converted (`unit_error`); hard and search bounds (`parameter_out_of_bounds`); column unit checks (`unit_mismatch`).
+  - SciPy `solve_ivp` with the method and tolerances you choose.
+  - Data-free simulation (`POST /mechanistic/simulate`) with the analytic comparison.
+  - Calibration `mech.fit` (registry method): bounded least squares, time-ordered holdout against persistence, Jacobian-based SE/CI with identifiability, bound and residual checks, local and ±10 % sensitivity.
+  - Fixed parameters are labelled structural and fitted ones empirical.
+  - **Mechanistic** page: equations and assumptions shown, unit-aware parameter table, simulate/calibrate tabs, trajectory charts.
+- Gate evidence (Build.md P5, mechanistic part):
+  - **Analytic first-order solution matches numerical simulation:** agreement to 1e-7 for 4 solvers at rtol 1e-10, plus an in-result solver-accuracy check.
+  - **Unit and bound errors rejected:** 7 refusal cases (engine and API 422).
+  - **Additionally:** known parameters are recovered inside their 95 % CIs for both templates; misspecification is flagged.
+  - **Browser test (`p5b-mechanistic.spec.ts`):** simulate → unit error refused → calibrate with holdout (k̂ within 0.02 of 0.15).
+- Defects found and fixed:
+  - **The finite-difference Jacobian was below the solver error level,** so the inventory fit never left its starting values. The step is now tied to the solver rtol.
+  - **The first browser calibration estimated k ≈ 0.10/0.20.** The test fixed X∞ = 0 while the data decay to 10: correct behaviour for a misspecified structure. The test now fits X∞.
+  - **Observation points were hidden under the model line** in the trajectory chart.
+  - **The P3 test `test_long_bootstrap_is_cancelled_by_force` became timing-dependent.** It slept a fixed 4 s before cancelling, but job start-up could take longer as the registry imported every method module (now including causal and mechanistic). The cancel then landed before the computation, so the job stopped cooperatively instead of being terminated. Two fixes: the registry is lazy (`get_method` imports only the module it needs), and the test cancels after a marker written when SciPy's bootstrap actually starts (test-only handler module). Its assertions are unchanged. One later full run also had a single unnamed failure before the marker was added; the next full run passed 424/424.
 
 ## Session 6 — 2026-12-08 (P5A: causal analysis)
 

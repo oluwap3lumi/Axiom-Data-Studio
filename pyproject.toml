@@ -46,6 +46,8 @@ known-first-party = ["axiom_engine", "axiom_cli", "axiom_api", "axiom_runner", "
 "packages/engine/src/axiom_engine/stats/*.py" = ["E501", "N803", "N806"]  # N806: matrix notation (X)
 "packages/engine/src/axiom_engine/ml/*.py" = ["E501", "N803", "N806"]
 "packages/engine/src/axiom_engine/causal/*.py" = ["E501", "N803", "N806"]
+"packages/engine/src/axiom_engine/mechanistic/*.py" = ["E501", "N803", "N806"]
+"packages/engine/src/axiom_engine/qualitative/*.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

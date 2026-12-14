@@ -50,6 +50,8 @@ from axiom_engine.contracts.workflow import (
 )
 from axiom_engine.errors import EngineError
 from axiom_engine.execution.context import ExecutionContext
+from axiom_engine.mechanistic.model import SimulateRequest, SimulationResult, simulate
+from axiom_engine.mechanistic.templates import TemplateInfo, template_infos
 from axiom_engine.stats.advisor import (
     AdvisorGoal,
     AdvisorRequest,
@@ -84,6 +86,19 @@ def read_method(method_id: Annotated[str, Path(max_length=64)]) -> MethodInfo:
 def run_power(body: PowerRequest) -> PowerResult:
     """Sample size / power / detectable effect (no data; computed synchronously)."""
     return power_analysis(body)
+
+
+@router.get("/mechanistic/templates", response_model=list[TemplateInfo])
+def read_templates() -> list[TemplateInfo]:
+    """Curated mechanistic templates: equations, units, bounds, structural assumptions."""
+    return template_infos()
+
+
+@router.post("/mechanistic/simulate", response_model=SimulationResult)
+def run_simulation(body: SimulateRequest) -> SimulationResult:
+    """Data-free, bounded simulation (≤ 2,000 points) computed synchronously. Calibration
+    to data runs as the registry method ``mech.fit`` in the job runner."""
+    return simulate(body)
 
 
 @router.post("/dataset-versions/{version_id}/analysis-runs", response_model=JobOut, status_code=202)

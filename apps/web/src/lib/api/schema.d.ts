@@ -758,6 +758,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mechanistic/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Templates
+         * @description Curated mechanistic templates: equations, units, bounds, structural assumptions.
+         */
+        get: operations["read_templates_api_v1_mechanistic_templates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mechanistic/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Simulation
+         * @description Data-free, bounded simulation (≤ 2,000 points) computed synchronously. Calibration
+         *     to data runs as the registry method ``mech.fit`` in the job runner.
+         */
+        post: operations["run_simulation_api_v1_mechanistic_simulate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dataset-versions/{version_id}/analysis-runs": {
         parameters: {
             query?: never;
@@ -2456,6 +2497,32 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /** ParamValue */
+        ParamValue: {
+            /**
+             * Value
+             * @description Value (initial guess when fitted)
+             */
+            value: number;
+            /** Unit */
+            unit: string;
+            /**
+             * Fit
+             * @description Estimate from data (empirical) instead of fixing it (structural)
+             * @default false
+             */
+            fit: boolean;
+            /**
+             * Lower
+             * @description Search lower bound (same unit)
+             */
+            lower?: number | null;
+            /**
+             * Upper
+             * @description Search upper bound (same unit)
+             */
+            upper?: number | null;
+        };
         /** Population */
         Population: {
             /** N Total */
@@ -3192,6 +3259,97 @@ export interface components {
          * @enum {string}
          */
         SemanticStatus: "succeeded" | "invalid_input" | "assumption_warning" | "not_identified" | "infeasible";
+        /** SimulateRequest */
+        SimulateRequest: {
+            /**
+             * Template
+             * @enum {string}
+             */
+            template: "first_order_decay" | "inventory_stock_flow";
+            /**
+             * Time Unit
+             * @description Model time unit
+             * @default day
+             * @enum {string}
+             */
+            time_unit: "s" | "min" | "h" | "day" | "week";
+            /**
+             * State Unit
+             * @description Unit of the state (e.g. units, %, mg/L)
+             */
+            state_unit: string;
+            /** Parameters */
+            parameters: {
+                [key: string]: components["schemas"]["ParamValue"];
+            };
+            solver?: components["schemas"]["SolverConfig"];
+            /** Initial */
+            initial: number;
+            /**
+             * Horizon
+             * @description Simulated duration in model time units
+             */
+            horizon: number;
+            /**
+             * Points
+             * @default 101
+             */
+            points: number;
+            /**
+             * Demand
+             * @description (time, rate) pairs for the inventory driver, in model units
+             */
+            demand?: [
+                number,
+                number
+            ][];
+        };
+        /** SimulationResult */
+        SimulationResult: {
+            /** Template */
+            template: string;
+            /** Times */
+            times: number[];
+            /** Values */
+            values: number[];
+            /** Analytic */
+            analytic?: number[] | null;
+            /** Max Abs Error Vs Analytic */
+            max_abs_error_vs_analytic?: number | null;
+            /** Solver */
+            solver: {
+                [key: string]: unknown;
+            };
+            /** Parameters Model Units */
+            parameters_model_units: {
+                [key: string]: number;
+            };
+            /** Time Unit */
+            time_unit: string;
+            /** State Unit */
+            state_unit: string;
+            /** Structural Assumptions */
+            structural_assumptions: string[];
+        };
+        /** SolverConfig */
+        SolverConfig: {
+            /**
+             * Method
+             * @default LSODA
+             * @enum {string}
+             */
+            method: "LSODA" | "RK45" | "Radau" | "BDF";
+            /**
+             * Rtol
+             * @default 0.000001
+             */
+            rtol: number;
+            /**
+             * Atol
+             * @default 1e-9
+             */
+            atol: number;
+        };
         /**
          * SourceFormat
          * @enum {string}
@@ -3365,6 +3523,29 @@ export interface components {
             semantic_status?: components["schemas"]["SemanticStatus"] | null;
             /** Duration Ms */
             duration_ms?: number | null;
+        };
+        /** TemplateInfo */
+        TemplateInfo: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Equations */
+            equations: string[];
+            /** State */
+            state: string;
+            /** Parameters */
+            parameters: {
+                [key: string]: unknown;
+            }[];
+            /** Structural Assumptions */
+            structural_assumptions: string[];
+            /** Driver */
+            driver: string | null;
+            /** Analytic Solution */
+            analytic_solution: boolean;
         };
         /** TemporalSummary */
         TemporalSummary: {
@@ -5100,6 +5281,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PowerResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_templates_api_v1_mechanistic_templates_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_simulation_api_v1_mechanistic_simulate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimulateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationResult"];
                 };
             };
             /** @description Validation Error */

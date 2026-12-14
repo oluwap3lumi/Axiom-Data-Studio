@@ -237,6 +237,38 @@ function ByPeriod({ data, label }: { data: Rec; label: string }) {
   return <EChart build={build} height={220} label={label} />;
 }
 
+/** Mechanistic fit: observed points, model trajectory, holdout boundary. */
+function Trajectory({ data, label }: { data: Rec; label: string }) {
+  const build = useCallback(
+    (t: Tokens) => {
+      const x = nums(data.time);
+      const obs = nums(data.observed);
+      const model = nums(data.model);
+      const hold = typeof data.holdout_from === "number" ? data.holdout_from : null;
+      return {
+        grid: { left: 56, right: 16, top: 16, bottom: 44 },
+        tooltip: { ...tooltip(t), trigger: "axis" },
+        xAxis: { type: "value", name: `time (${String(data.time_unit)})`, nameLocation: "middle", nameGap: 28, scale: true, ...axisCommon(t) },
+        yAxis: { type: "value", name: String(data.state_unit), scale: true, ...axisCommon(t) },
+        series: [
+
+          {
+            name: "model",
+            type: "line",
+            data: x.map((v, i) => [v, model[i]]),
+            symbol: "none",
+            lineStyle: { color: t.series, width: 2 },
+            ...(hold !== null ? { markLine: { silent: true, symbol: "none", lineStyle: { color: t.neg, type: "dashed" }, data: [{ xAxis: hold }], label: { formatter: "holdout →", color: t.ink3, fontSize: 10 } } } : {}),
+          },
+          { name: "observed", type: "scatter", z: 3, data: x.map((v, i) => [v, obs[i]]), symbolSize: 6, itemStyle: { color: t.ink2, borderColor: t.surface, borderWidth: 1 } },
+        ],
+      };
+    },
+    [data],
+  );
+  return <EChart build={build} height={240} label={label} />;
+}
+
 /** Renders the known chart payloads of a statistical result (bounded data). */
 export function ResultCharts({ charts }: { charts: Record<string, Json> }) {
   const out: React.ReactNode[] = [];
@@ -266,6 +298,7 @@ export function ResultCharts({ charts }: { charts: Record<string, Json> }) {
   if (isRec(charts.balance) && Array.isArray(charts.balance.covariates) && charts.balance.covariates.length)
     out.push(<ChartBox key="bal" title="Covariate balance" note="Circles: unweighted; diamonds: inverse-probability weighted. Dashed line: |SMD| = 0.1."><Balance data={charts.balance} label="Covariate balance before and after weighting" /></ChartBox>);
   if (isRec(charts.by_period)) out.push(<ChartBox key="did" title="Group means by period" note="Solid: treated; dashed: comparison. Parallel pre-period lines are consistent with, but do not prove, parallel trends."><ByPeriod data={charts.by_period} label="Treated and comparison means by period" /></ChartBox>);
+  if (isRec(charts.trajectory)) out.push(<ChartBox key="traj" title="Observed vs model trajectory" note="Grey points: observations; line: calibrated model; points right of the dashed line were held out of calibration."><Trajectory data={charts.trajectory} label="Observed values and calibrated model trajectory" /></ChartBox>);
   if (!out.length) return null;
   return <div className="grid gap-3 lg:grid-cols-2">{out}</div>;
 }

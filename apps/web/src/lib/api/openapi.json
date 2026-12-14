@@ -2946,6 +2946,120 @@
         }
       }
     },
+    "/api/v1/mechanistic/templates": {
+      "get": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Read Templates",
+        "description": "Curated mechanistic templates: equations, units, bounds, structural assumptions.",
+        "operationId": "read_templates_api_v1_mechanistic_templates_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateInfo"
+                  },
+                  "title": "Response Read Templates Api V1 Mechanistic Templates Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mechanistic/simulate": {
+      "post": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Run Simulation",
+        "description": "Data-free, bounded simulation (≤ 2,000 points) computed synchronously. Calibration\nto data runs as the registry method ``mech.fit`` in the job runner.",
+        "operationId": "run_simulation_api_v1_mechanistic_simulate_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulationResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/dataset-versions/{version_id}/analysis-runs": {
       "post": {
         "tags": [
@@ -8263,6 +8377,58 @@
         ],
         "title": "Page[WorkflowOut]"
       },
+      "ParamValue": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "Value (initial guess when fitted)"
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Unit"
+          },
+          "fit": {
+            "type": "boolean",
+            "title": "Fit",
+            "description": "Estimate from data (empirical) instead of fixing it (structural)",
+            "default": false
+          },
+          "lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower",
+            "description": "Search lower bound (same unit)"
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper",
+            "description": "Search upper bound (same unit)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "unit"
+        ],
+        "title": "ParamValue"
+      },
       "Population": {
         "properties": {
           "n_total": {
@@ -10143,6 +10309,213 @@
         "title": "SemanticStatus",
         "description": "Outcome of the *method*, separate from job lifecycle state."
       },
+      "SimulateRequest": {
+        "properties": {
+          "template": {
+            "type": "string",
+            "enum": [
+              "first_order_decay",
+              "inventory_stock_flow"
+            ],
+            "title": "Template"
+          },
+          "time_unit": {
+            "type": "string",
+            "enum": [
+              "s",
+              "min",
+              "h",
+              "day",
+              "week"
+            ],
+            "title": "Time Unit",
+            "description": "Model time unit",
+            "default": "day"
+          },
+          "state_unit": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "State Unit",
+            "description": "Unit of the state (e.g. units, %, mg/L)"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ParamValue"
+            },
+            "type": "object",
+            "title": "Parameters"
+          },
+          "solver": {
+            "$ref": "#/components/schemas/SolverConfig"
+          },
+          "initial": {
+            "type": "number",
+            "title": "Initial"
+          },
+          "horizon": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Horizon",
+            "description": "Simulated duration in model time units"
+          },
+          "points": {
+            "type": "integer",
+            "maximum": 2000.0,
+            "minimum": 2.0,
+            "title": "Points",
+            "default": 101
+          },
+          "demand": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Demand",
+            "description": "(time, rate) pairs for the inventory driver, in model units"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "template",
+          "state_unit",
+          "parameters",
+          "initial",
+          "horizon"
+        ],
+        "title": "SimulateRequest"
+      },
+      "SimulationResult": {
+        "properties": {
+          "template": {
+            "type": "string",
+            "title": "Template"
+          },
+          "times": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Times"
+          },
+          "values": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "analytic": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analytic"
+          },
+          "max_abs_error_vs_analytic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Abs Error Vs Analytic"
+          },
+          "solver": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Solver"
+          },
+          "parameters_model_units": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Parameters Model Units"
+          },
+          "time_unit": {
+            "type": "string",
+            "title": "Time Unit"
+          },
+          "state_unit": {
+            "type": "string",
+            "title": "State Unit"
+          },
+          "structural_assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Structural Assumptions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "template",
+          "times",
+          "values",
+          "solver",
+          "parameters_model_units",
+          "time_unit",
+          "state_unit",
+          "structural_assumptions"
+        ],
+        "title": "SimulationResult"
+      },
+      "SolverConfig": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "LSODA",
+              "RK45",
+              "Radau",
+              "BDF"
+            ],
+            "title": "Method",
+            "default": "LSODA"
+          },
+          "rtol": {
+            "type": "number",
+            "maximum": 0.01,
+            "minimum": 1e-12,
+            "title": "Rtol",
+            "default": 1e-06
+          },
+          "atol": {
+            "type": "number",
+            "maximum": 0.01,
+            "minimum": 1e-14,
+            "title": "Atol",
+            "default": 1e-09
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SolverConfig"
+      },
       "SourceFormat": {
         "type": "string",
         "enum": [
@@ -10680,6 +11053,77 @@
           "sample"
         ],
         "title": "StatisticalResult"
+      },
+      "TemplateInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "equations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Equations"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "parameters": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Parameters"
+          },
+          "structural_assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Structural Assumptions"
+          },
+          "driver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver"
+          },
+          "analytic_solution": {
+            "type": "boolean",
+            "title": "Analytic Solution"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "description",
+          "equations",
+          "state",
+          "parameters",
+          "structural_assumptions",
+          "driver",
+          "analytic_solution"
+        ],
+        "title": "TemplateInfo"
       },
       "TemporalSummary": {
         "properties": {
