@@ -54,6 +54,11 @@ COUNT_TABLES = (
     "analysis_results",
     "model_versions",
     "model_predictions",
+    "qual_documents",
+    "qual_codebooks",
+    "qual_codebook_revisions",
+    "qual_annotations",
+    "qual_memos",
 )
 _CHUNK = 1024 * 1024
 

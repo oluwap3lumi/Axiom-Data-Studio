@@ -283,6 +283,99 @@ class ModelPrediction(Base):
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
 
+class QualDocument(Base):
+    """An immutable text (stored as a content-addressed blob). A new import of the same key
+    creates a new version; annotations stay on the version they were made against."""
+
+    __tablename__ = "qual_documents"
+    __table_args__ = (UniqueConstraint("project_id", "doc_key", "version_number"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    doc_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String(200))
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("qual_documents.id"))
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id"), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    char_length: Mapped[int] = mapped_column(Integer, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    source_dataset_version_id: Mapped[str | None] = mapped_column(ForeignKey("dataset_versions.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class QualCodebook(Base):
+    __tablename__ = "qual_codebooks"
+    __table_args__ = (UniqueConstraint("project_id", "name_key"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    name_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    current_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class QualCodebookRevision(Base):
+    """A complete, never-modified snapshot of a codebook."""
+
+    __tablename__ = "qual_codebook_revisions"
+    __table_args__ = (UniqueConstraint("codebook_id", "number"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    codebook_id: Mapped[str] = mapped_column(
+        ForeignKey("qual_codebooks.id"), nullable=False, index=True
+    )
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    notes: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class QualAnnotation(Base):
+    """An evidence span: exact offsets (code points) + quote copy + quote hash; human or
+    machine origin; status suggested/approved/rejected/retracted (never deleted)."""
+
+    __tablename__ = "qual_annotations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("qual_documents.id"), nullable=False, index=True
+    )
+    codebook_id: Mapped[str] = mapped_column(
+        ForeignKey("qual_codebooks.id"), nullable=False, index=True
+    )
+    code_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    codebook_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    start: Mapped[int] = mapped_column(Integer, nullable=False)
+    end: Mapped[int] = mapped_column(Integer, nullable=False)
+    quote: Mapped[str] = mapped_column(Text, nullable=False)
+    quote_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    origin: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    rule: Mapped[str | None] = mapped_column(String(200))
+    memo: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    coder: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+    reviewed_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
+
+
+class QualMemo(Base):
+    __tablename__ = "qual_memos"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("qual_documents.id"))
+    codebook_id: Mapped[str | None] = mapped_column(ForeignKey("qual_codebooks.id"))
+    code_id: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
 class Workflow(Base):
     __tablename__ = "workflows"
     __table_args__ = (UniqueConstraint("project_id", "name_key"),)

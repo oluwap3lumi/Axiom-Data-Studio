@@ -4,7 +4,41 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P4 approved by the owner. P5A (causal analysis; CI run on `873c1b6` passed) and P5B (mechanistic lab) implemented**; P5C (qualitative) follows. P5 not complete.
+**P0–P4 approved by the owner. P5 implemented**: P5A causal, P5B mechanistic and P5C qualitative, each with its gate evidence below. P5 awaits owner review; P6 not started.
+
+## Session 7 — 2026-12-14 (P5C: qualitative workspace)
+
+- [x] **P5C** ([docs/methods/qualitative.md](methods/qualitative.md)).
+  - Immutable, versioned documents from text or from an imported dataset (respondent id plus attributes).
+  - Hierarchical codebook; every save is a full revision; codes are retired, never deleted.
+  - Exact evidence spans (code points, quote copy, quote hash), checked on creation and again on export.
+  - Opt-in local keyword suggestions with human approval; memos; co-occurrence; comparison by attribute; exports; mixed-methods join to a new dataset version.
+  - Migration `0008_qualitative`; backups count the new tables. No new dependencies.
+  - **Qualitative** page: documents and coding, codebook, analysis.
+
+### P5C gate evidence (Build.md P5, qualitative part)
+
+| Gate criterion | Evidence |
+|---|---|
+| Code spans resolve to exact original immutable text | CRLF, emoji and combining-accent text survives storage byte for byte; wrong offsets are refused; evidence stays on its document version; tampered evidence stops the export (`test_spans_resolve_to_exact_immutable_text`) |
+| Codebook revisions preserve history | `test_codebook_revisions_preserve_history` |
+| Exports match annotations | `test_exports_match_annotations` (field by field) |
+| Suggestions never appear as approved codes | Not in analysis, matrix or approved export until a person approves; machine origin stays visible (`test_suggestions_need_consent_and_never_count_until_approved`, E2E) |
+| Mixed-method join checked | Hand-checked output rows; misses on both sides reported; duplicate keys refused (`test_csv_transcripts_crosstab_and_mixed_join`, `tests/qualitative/test_mixed.py`) |
+
+Defects found and fixed:
+- **Line endings:** reading stored text in text mode would have turned CRLF into LF and shifted every later offset. Found in review before the first run; bytes are now decoded directly, and the gate test uses CRLF text.
+- **The joined dataset leaked DuckDB's `file_row_number` column.** The engine test selected named columns and missed it; the API test caught it. The engine test now checks the full column list.
+- **The joined dataset had no profile,** so its page was empty. Found by the browser test; the join now queues a profile job like other imports.
+- **A schema name clash** (`RevisionOut`) broke the generated workflow type. Found by the type check; renamed.
+
+@@CHECKS@@
+### Known limitations (P5)
+
+- Causal: back-door adjustment and two-group difference-in-differences only. No front-door, instrumental variables or staggered adoption.
+- Mechanistic: two templates; no general model language yet.
+- Qualitative: no PDF/DOCX extraction, topic models or coder-agreement statistics. The attribute list on the Analysis tab comes from the documents on the current list page (50 per page).
+- The qualitative tables are not workflow nodes.
 
 ## Session 6 (cont.) — P5B: mechanistic lab
 

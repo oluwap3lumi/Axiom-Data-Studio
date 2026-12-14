@@ -1074,6 +1074,265 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Documents */
+        get: operations["list_documents_api_v1_projects__project_id__documents_get"];
+        put?: never;
+        /** Create Document */
+        post: operations["create_document_api_v1_projects__project_id__documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/documents/from-dataset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Documents From Dataset
+         * @description One document per row of an imported (validated) dataset version: transcript text, a
+         *     respondent id and optional attribute columns (demographics).
+         */
+        post: operations["documents_from_dataset_api_v1_projects__project_id__documents_from_dataset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Document */
+        get: operations["read_document_api_v1_documents__document_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{document_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Document Versions */
+        get: operations["document_versions_api_v1_documents__document_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/codebooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Codebooks */
+        get: operations["list_codebooks_api_v1_projects__project_id__codebooks_get"];
+        put?: never;
+        /** Create Codebook */
+        post: operations["create_codebook_api_v1_projects__project_id__codebooks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/codebooks/{codebook_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Codebook */
+        get: operations["read_codebook_api_v1_codebooks__codebook_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/codebooks/{codebook_id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revise Codebook
+         * @description Every change creates a new revision; earlier revisions are never modified.
+         */
+        post: operations["revise_codebook_api_v1_codebooks__codebook_id__revisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{document_id}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Annotations */
+        get: operations["list_annotations_api_v1_documents__document_id__annotations_get"];
+        put?: never;
+        /** Annotate */
+        post: operations["annotate_api_v1_documents__document_id__annotations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/annotations/{annotation_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Annotation
+         * @description Suggestions: approve or reject. Approved human codes: retract (kept for audit).
+         */
+        post: operations["review_annotation_api_v1_annotations__annotation_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{document_id}/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make Suggestions */
+        post: operations["make_suggestions_api_v1_documents__document_id__suggestions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/memos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Memos */
+        get: operations["list_memos_api_v1_projects__project_id__memos_get"];
+        put?: never;
+        /** Create Memo */
+        post: operations["create_memo_api_v1_projects__project_id__memos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/codebooks/{codebook_id}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Analyse */
+        get: operations["analyse_api_v1_codebooks__codebook_id__analysis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/codebooks/{codebook_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export
+         * @description Exports re-check every quote against the stored immutable text before writing.
+         */
+        get: operations["export_api_v1_codebooks__codebook_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/codebooks/{codebook_id}/mixed-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mixed
+         * @description Per-respondent approved code counts joined to a dataset on an explicit key; the output
+         *     is a new immutable dataset version; unmatched keys on both sides are reported.
+         */
+        post: operations["mixed_api_v1_codebooks__codebook_id__mixed_join_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1150,6 +1409,31 @@ export interface components {
              */
             rules_version: string;
         };
+        /** AnalysisOut */
+        AnalysisOut: {
+            /** Codes */
+            codes: {
+                [key: string]: string;
+            }[];
+            /** Unit */
+            unit: string;
+            /** Matrix */
+            matrix: number[][];
+            /** Attribute */
+            attribute: string | null;
+            /** Levels */
+            levels: string[];
+            /** Crosstab */
+            crosstab: unknown[][];
+            /** Documents */
+            documents: number;
+            /** Approved Annotations */
+            approved_annotations: number;
+            /** Excluded */
+            excluded: {
+                [key: string]: number;
+            };
+        };
         /** AnalysisResultOut */
         AnalysisResultOut: {
             /** Id */
@@ -1225,6 +1509,70 @@ export interface components {
         AnalysisToWorkflow: {
             /** Name */
             name?: string | null;
+        };
+        /** AnnotationIn */
+        AnnotationIn: {
+            /** Codebook Id */
+            codebook_id: string;
+            /** Code Id */
+            code_id: string;
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /**
+             * Quote
+             * @description Must equal text[start:end] (code points)
+             */
+            quote: string;
+            /**
+             * Memo
+             * @default
+             */
+            memo: string;
+            /**
+             * Coder
+             * @default analyst
+             */
+            coder: string;
+        };
+        /** AnnotationOut */
+        AnnotationOut: {
+            /** Id */
+            id: string;
+            /** Document Id */
+            document_id: string;
+            /** Codebook Id */
+            codebook_id: string;
+            /** Code Id */
+            code_id: string;
+            /** Codebook Revision */
+            codebook_revision: number;
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Quote */
+            quote: string;
+            /** Quote Sha256 */
+            quote_sha256: string;
+            /** Origin */
+            origin: string;
+            /** Status */
+            status: string;
+            /** Rule */
+            rule: string | null;
+            /** Memo */
+            memo: string;
+            /** Coder */
+            coder: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Reviewed At */
+            reviewed_at: string | null;
         };
         /** ArtifactOut */
         ArtifactOut: {
@@ -1377,6 +1725,92 @@ export interface components {
             min_length?: number | null;
             /** Max Length */
             max_length?: number | null;
+        };
+        /** Code */
+        Code: {
+            /** Id */
+            id?: string;
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id?: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Keywords
+             * @description For optional keyword suggestions
+             */
+            keywords?: string[];
+            /**
+             * Retired
+             * @default false
+             */
+            retired: boolean;
+        };
+        /** CodebookIn */
+        CodebookIn: {
+            /** Name */
+            name: string;
+            snapshot?: components["schemas"]["CodebookSnapshot"];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** CodebookOut */
+        CodebookOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Current Revision */
+            current_revision: number;
+            snapshot: components["schemas"]["CodebookSnapshot"];
+            /** Revisions */
+            revisions: components["schemas"]["CodebookRevisionOut"][];
+        };
+        /** CodebookRevise */
+        CodebookRevise: {
+            /**
+             * Base Revision
+             * @description The revision you edited (optimistic concurrency)
+             */
+            base_revision: number;
+            snapshot: components["schemas"]["CodebookSnapshot"];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** CodebookRevisionOut */
+        CodebookRevisionOut: {
+            /** Number */
+            number: number;
+            /** Snapshot */
+            snapshot: {
+                [key: string]: unknown;
+            };
+            /** Notes */
+            notes: string[];
+            /** Note */
+            note: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** CodebookSnapshot */
+        CodebookSnapshot: {
+            /** Codes */
+            codes?: components["schemas"]["Code"][];
         };
         /** ColumnProfile */
         ColumnProfile: {
@@ -1615,6 +2049,101 @@ export interface components {
         DocumentBody: {
             document: components["schemas"]["WorkflowDocument"];
         };
+        /** DocumentDetail */
+        DocumentDetail: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Doc Key */
+            doc_key: string;
+            /** Name */
+            name: string;
+            /** External Id */
+            external_id: string | null;
+            /** Version Number */
+            version_number: number;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Attributes */
+            attributes: {
+                [key: string]: unknown;
+            };
+            /** Sha256 */
+            sha256: string;
+            /** Char Length */
+            char_length: number;
+            /** Source */
+            source: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Text */
+            text: string;
+            /** Is Latest */
+            is_latest: boolean;
+        };
+        /** DocumentIn */
+        DocumentIn: {
+            /** Name */
+            name: string;
+            /** Text */
+            text: string;
+            /**
+             * External Id
+             * @description Respondent / source id (also the version key)
+             */
+            external_id?: string | null;
+            /** Attributes */
+            attributes?: {
+                [key: string]: string | number | boolean | null;
+            };
+        };
+        /** DocumentOut */
+        DocumentOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Doc Key */
+            doc_key: string;
+            /** Name */
+            name: string;
+            /** External Id */
+            external_id: string | null;
+            /** Version Number */
+            version_number: number;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Attributes */
+            attributes: {
+                [key: string]: unknown;
+            };
+            /** Sha256 */
+            sha256: string;
+            /** Char Length */
+            char_length: number;
+            /** Source */
+            source: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** DocumentsFromDataset */
+        DocumentsFromDataset: {
+            /** Dataset Version Id */
+            dataset_version_id: string;
+            /** Text Column */
+            text_column: string;
+            /** Id Column */
+            id_column: string;
+            /** Attribute Columns */
+            attribute_columns?: string[];
+        };
         /** EdgeSpec */
         EdgeSpec: {
             /** From Node */
@@ -1772,6 +2301,19 @@ export interface components {
             /** @default reject_rows */
             on_row_error: components["schemas"]["OnRowError"];
         };
+        /** ImportReport */
+        ImportReport: {
+            /** Created */
+            created: number;
+            /** New Versions */
+            new_versions: number;
+            /** Unchanged */
+            unchanged: number;
+            /** Skipped Empty */
+            skipped_empty: number;
+            /** Documents */
+            documents: components["schemas"]["DocumentOut"][];
+        };
         /** ImportRequest */
         ImportRequest: {
             /** Upload Id */
@@ -1859,6 +2401,31 @@ export interface components {
          * @enum {string}
          */
         JobState: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+        /** JoinReport */
+        JoinReport: {
+            /** Key Column */
+            key_column: string;
+            /** Key Comparison */
+            key_comparison: string;
+            /** Dataset Rows */
+            dataset_rows: number;
+            /** Documents */
+            documents: number;
+            /** Matched Documents */
+            matched_documents: number;
+            /** Unmatched Documents */
+            unmatched_documents: string[];
+            /** Unmatched Documents Total */
+            unmatched_documents_total: number;
+            /** Dataset Rows Without Documents */
+            dataset_rows_without_documents: number;
+            /** Code Columns */
+            code_columns: {
+                [key: string]: string;
+            };
+            /** Output Rows */
+            output_rows: number;
+        };
         JsonValue: unknown;
         /** LayoutPosition */
         LayoutPosition: {
@@ -1945,6 +2512,35 @@ export interface components {
          * @enum {string}
          */
         MeasurementScale: "nominal" | "ordinal" | "interval" | "ratio" | "binary";
+        /** MemoIn */
+        MemoIn: {
+            /** Text */
+            text: string;
+            /** Document Id */
+            document_id?: string | null;
+            /** Codebook Id */
+            codebook_id?: string | null;
+            /** Code Id */
+            code_id?: string | null;
+        };
+        /** MemoOut */
+        MemoOut: {
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+            /** Document Id */
+            document_id: string | null;
+            /** Codebook Id */
+            codebook_id: string | null;
+            /** Code Id */
+            code_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /**
          * MethodInfo
          * @description Declarative registry entry (served to the UI and the method advisor).
@@ -2027,6 +2623,21 @@ export interface components {
             ci_method?: string | null;
             /** Undefined Reason */
             undefined_reason?: string | null;
+        };
+        /** MixedIn */
+        MixedIn: {
+            /** Dataset Version Id */
+            dataset_version_id: string;
+            /** Key Column */
+            key_column: string;
+        };
+        /** MixedOut */
+        MixedOut: {
+            report: components["schemas"]["JoinReport"];
+            /** Dataset Id */
+            dataset_id: string;
+            /** Dataset Version Id */
+            dataset_version_id: string;
         };
         /** ModelCard */
         ModelCard: {
@@ -2435,6 +3046,17 @@ export interface components {
         Page_DatasetOut_: {
             /** Items */
             items: components["schemas"]["DatasetOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /** Page[DocumentOut] */
+        Page_DocumentOut_: {
+            /** Items */
+            items: components["schemas"]["DocumentOut"][];
             /** Total */
             total: number;
             /** Limit */
@@ -3076,6 +3698,19 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** Review */
+        Review: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "approved" | "rejected" | "retracted";
+            /**
+             * Coder
+             * @default analyst
+             */
+            coder: string;
+        };
         /** RevisionOut */
         RevisionOut: {
             /** Id */
@@ -3523,6 +4158,16 @@ export interface components {
             semantic_status?: components["schemas"]["SemanticStatus"] | null;
             /** Duration Ms */
             duration_ms?: number | null;
+        };
+        /** SuggestIn */
+        SuggestIn: {
+            /** Codebook Id */
+            codebook_id: string;
+            /**
+             * Consent
+             * @description Explicit opt-in for machine suggestions (keyword rules, local only)
+             */
+            consent: boolean;
         };
         /** TemplateInfo */
         TemplateInfo: {
@@ -5918,6 +6563,648 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_documents_api_v1_projects__project_id__documents_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_DocumentOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_document_api_v1_projects__project_id__documents_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    documents_from_dataset_api_v1_projects__project_id__documents_from_dataset_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentsFromDataset"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_document_api_v1_documents__document_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    document_versions_api_v1_documents__document_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_codebooks_api_v1_projects__project_id__codebooks_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodebookOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_codebook_api_v1_projects__project_id__codebooks_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodebookIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodebookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_codebook_api_v1_codebooks__codebook_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                codebook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodebookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revise_codebook_api_v1_codebooks__codebook_id__revisions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                codebook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodebookRevise"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodebookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_annotations_api_v1_documents__document_id__annotations_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    annotate_api_v1_documents__document_id__annotations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_annotation_api_v1_annotations__annotation_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                annotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Review"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_suggestions_api_v1_documents__document_id__suggestions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_memos_api_v1_projects__project_id__memos_get: {
+        parameters: {
+            query?: {
+                document_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_memo_api_v1_projects__project_id__memos_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analyse_api_v1_codebooks__codebook_id__analysis_get: {
+        parameters: {
+            query?: {
+                unit?: string;
+                attribute?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                codebook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_api_v1_codebooks__codebook_id__export_get: {
+        parameters: {
+            query?: {
+                format?: string;
+                include?: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                codebook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mixed_api_v1_codebooks__codebook_id__mixed_join_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                codebook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MixedIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MixedOut"];
                 };
             };
             /** @description Validation Error */

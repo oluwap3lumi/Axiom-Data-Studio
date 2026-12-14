@@ -21,6 +21,7 @@ from axiom_api.routes import (
     jobs,
     models,
     projects,
+    qualitative,
     sql,
     workflows,
 )
@@ -59,7 +60,17 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
 
     app.include_router(health.router, prefix=API_PREFIX)
     auth = [Depends(require_token)]
-    for module in (projects, jobs, datasets, artifacts, workflows, sql, analysis, models):
+    for module in (
+        projects,
+        jobs,
+        datasets,
+        artifacts,
+        workflows,
+        sql,
+        analysis,
+        models,
+        qualitative,
+    ):
         app.include_router(module.router, prefix=API_PREFIX, dependencies=auth)
     return app
 

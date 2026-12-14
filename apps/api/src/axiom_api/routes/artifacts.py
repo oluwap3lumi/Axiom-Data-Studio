@@ -20,6 +20,7 @@ EXTENSIONS = {
     "application/json": "json",
     "text/csv": "csv",
     "text/html": "html",
+    "text/plain": "txt",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
 }
 
