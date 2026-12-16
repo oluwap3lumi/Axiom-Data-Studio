@@ -4,7 +4,7 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P4 approved by the owner. P5 implemented**: P5A causal, P5B mechanistic and P5C qualitative, each with its gate evidence below. P5 awaits owner review; P6 not started.
+**P0–P4 approved by the owner. P5 implemented**: P5A causal, P5B mechanistic and P5C qualitative, each with its gate evidence below. CI passed all 5 jobs on Windows and Linux for each part: `873c1b6` (P5A), `b580b7a` (P5B) and `2b0b9bd` (P5C, run 49821763536). P5 awaits owner review; P6 not started.
 
 ## Session 7 — 2026-12-14 (P5C: qualitative workspace)
 
@@ -32,7 +32,17 @@ Defects found and fixed:
 - **The joined dataset had no profile,** so its page was empty. Found by the browser test; the join now queues a profile job like other imports.
 - **A schema name clash** (`RevisionOut`) broke the generated workflow type. Found by the type check; renamed.
 
-@@CHECKS@@
+### Commands executed (final P5 run) and CI
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .` / `ruff format --check .` / `mypy` (strict, 133 files) | pass |
+| `uv run pytest` | **429 passed** |
+| `pnpm check:types` / `lint` / `typecheck` / `test` / `build` | in sync / pass / pass / 24 passed / pass |
+| `pnpm test:e2e` | **12 passed** (adds `p5a-causal`, `p5b-mechanistic`, `p5c-qualitative`) |
+| `pnpm check:licenses` | OK |
+| CI | P5A `873c1b6`, P5B `b580b7a`, P5C `2b0b9bd` (run 49821763536): **all 5 jobs passed** each time. The P5C push was delayed two days because GitHub was unreachable from this machine; it went through unchanged. |
+
 ### Known limitations (P5)
 
 - Causal: back-door adjustment and two-group difference-in-differences only. No front-door, instrumental variables or staggered adoption.
