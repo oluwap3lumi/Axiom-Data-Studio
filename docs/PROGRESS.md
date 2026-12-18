@@ -4,7 +4,7 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P5 approved by the owner. P6 (prescriptive analytics and scenario engine) implemented**; gate evidence below. P6 awaits owner review; P7 not started.
+**P0–P5 approved by the owner. P6 (prescriptive analytics and scenario engine) implemented**; gate evidence below; commit `4504a0e` verified by CI run 50289820345 (all 5 jobs passed on Windows and Linux). P6 awaits owner review; P7 not started.
 
 ## Session 8 — 2026-12-18 (P6: prescriptive analytics, scenarios, decision briefs)
 
@@ -41,7 +41,17 @@ Defects found and fixed:
 - **Screenshot review (UI):** negative zeros ("-0") in decisions, reduced costs and shadow prices; table columns running together; a lower interval bound of 1e-19 instead of exactly 0 when no violations occurred; "1 constraints".
 - **Tests wrong, engine right:** two expectations were mine, not engine bugs. A 0/1 knapsack optimum (36, confirmed by brute force) and the shadow price of a budget when ads are already at their maximum (1.25, not 1.5).
 
-@@CHECKS@@
+### Commands executed (final P6 run) and CI
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .` / `ruff format --check .` / `mypy` (strict, 142 files) | pass |
+| `uv run pytest` | **454 passed** (P6 adds 25) |
+| `pnpm check:types` / `lint` / `typecheck` / `test` / `build` | in sync / pass / pass / 24 passed / pass |
+| `pnpm test:e2e` | **13 passed** (adds `p6-decisions`) |
+| `pnpm check:licenses` | OK |
+| CI run 50289820345 (`4504a0e`) | **all 5 jobs passed** |
+
 ### Known limitations (P6)
 
 - Linear and integer-linear models only (no quadratic, nonlinear or stochastic programming).
