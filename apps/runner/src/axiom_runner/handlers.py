@@ -25,6 +25,9 @@ from axiom_api.persistence.models import (
     Artifact,
     Dataset,
     DatasetVersion,
+    DecisionModel,
+    DecisionModelRevision,
+    DecisionRun,
     Job,
     LineageEdge,
     ModelPrediction,
@@ -593,6 +596,97 @@ def handle_model_predict(ctx: JobContext) -> dict[str, Any]:
         }
 
 
+def _decision_summary(env: Any) -> dict[str, Any]:
+    if env.solve is not None:
+        s = env.solve
+        return {
+            "status": s.status,
+            "objective": s.objective_value,
+            "recommendation_allowed": s.recommendation_allowed,
+            "gap": s.gap,
+            "problem_class": s.problem_class,
+            "runtime_s": s.runtime_s,
+        }
+    if env.sweep is not None:
+        return {
+            "points": len(env.sweep),
+            "feasible_points": sum(1 for p in env.sweep if p["status"] in {"optimal", "feasible"}),
+        }
+    if env.scenarios is not None:
+        return {
+            "scenarios": [
+                {
+                    "name": r["name"],
+                    "status": r["result"]["status"],
+                    "objective": r["result"]["objective_value"],
+                }
+                for r in env.scenarios
+            ]
+        }
+    mc = env.monte_carlo
+    return {
+        "mode": mc.mode,
+        "samples": mc.samples,
+        "seed": mc.seed,
+        "mean": mc.objective.mean,
+        "p05": mc.objective.p05,
+        "p95": mc.objective.p95,
+    }
+
+
+def handle_decision(ctx: JobContext) -> dict[str, Any]:
+    """Solve / sweep / compare scenarios / Monte Carlo for one immutable model revision."""
+    from axiom_engine.contracts.optimization import (  # noqa: PLC0415 - lazy, job-specific
+        DecisionRunConfig,
+        OptimizationModel,
+    )
+    from axiom_engine.optimization.runs import execute, model_sha256  # noqa: PLC0415
+
+    with session_scope(ctx.sessions) as s:
+        rev = s.get(DecisionModelRevision, ctx.payload["revision_id"])
+        dm = s.get(DecisionModel, rev.model_id) if rev is not None else None
+        if rev is None or dm is None or dm.project_id != ctx.project_id:
+            raise EngineError(
+                "decision_model_missing", "The decision model revision does not exist."
+            )
+        spec, sha, number, model_id = rev.spec, rev.sha256, rev.number, dm.id
+    model = OptimizationModel.model_validate(spec)
+    if model_sha256(model) != sha:
+        raise EngineError(
+            "artifact_corrupt", "The model revision does not match its recorded hash."
+        )
+    config = DecisionRunConfig.model_validate(ctx.payload["config"])
+    env = execute(
+        model, config, ctx.exec_ctx, model_id=model_id, revision=number, run_id=ctx.run_id
+    )
+    ctx.exec_ctx.check_cancelled()
+    out = _write(ctx, "decision_run.json", env.model_dump_json())
+    with session_scope(ctx.sessions) as s:
+        art = add_artifact(
+            s,
+            ctx.store,
+            project_id=ctx.project_id,
+            path=out,
+            kind="decision_run",
+            media_type=MEDIA["json"],
+            run_id=ctx.run_id,
+        )
+        rec = DecisionRun(
+            id=new_id(),
+            project_id=ctx.project_id,
+            model_id=model_id,
+            revision_id=ctx.payload["revision_id"],
+            run_id=ctx.run_id,
+            kind=config.kind,
+            label=str(ctx.payload.get("label") or config.kind)[:120],
+            status=env.status,
+            summary=_decision_summary(env),
+            artifact_id=art.id,
+        )
+        s.add(rec)
+        return {"decision_run_id": rec.id, "status": rec.status}
+
+
 HANDLERS: dict[str, Handler] = {
     "dataset.import": handle_import,
     "dataset.profile": handle_profile,
@@ -600,6 +694,7 @@ HANDLERS: dict[str, Handler] = {
     "analysis.run": handle_analysis,
     "model.train": handle_model_train,
     "model.predict": handle_model_predict,
+    "decision.run": handle_decision,
 }
 
 __all__ = ["HANDLERS", "Handler", "Job", "JobContext"]

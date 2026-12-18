@@ -4,7 +4,50 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P4 approved by the owner. P5 implemented**: P5A causal, P5B mechanistic and P5C qualitative, each with its gate evidence below. CI passed all 5 jobs on Windows and Linux for each part: `873c1b6` (P5A), `b580b7a` (P5B) and `2b0b9bd` (P5C, run 49821763536). P5 awaits owner review; P6 not started.
+**P0–P5 approved by the owner. P6 (prescriptive analytics and scenario engine) implemented**; gate evidence below. P6 awaits owner review; P7 not started.
+
+## Session 8 — 2026-12-18 (P6: prescriptive analytics, scenarios, decision briefs)
+
+The owner approved P5 and asked to proceed to P6. Decision record: [ADR-010](adr/ADR-010-prescriptive-analytics.md). Methods and validation: [docs/methods/prescriptive.md](methods/prescriptive.md). No new dependencies: HiGHS ships with SciPy 1.17.1.
+
+- [x] **P6.1 Models and solving.**
+  - Explicit LP/MILP models (variables, objective and constraints with units, assumptions, evidence references checked against the project).
+  - Templates: resource allocation, transportation, shift scheduling.
+  - HiGHS via SciPy with mapped statuses (optimal / feasible with bound and gap / time_limit / infeasible / unbounded / error).
+  - An independent feasibility check gates every recommendation.
+  - Shadow prices and reduced costs (LP), constraint residuals and binding flags.
+- [x] **P6.2 Scenarios and uncertainty.**
+  - Immutable model revisions (hash; stale saves refused).
+  - Sweeps and named scenarios, each solved through the solver.
+  - Monte Carlo with explicit distributions, Gaussian-copula correlation and recorded seed; evaluate and reoptimize modes; violation probabilities with Wilson intervals; rank-correlation sensitivity.
+  - Runs execute in the job runner on a pinned revision.
+- [x] **P6.3 Decision brief.** Problem, objective, constraints, assumptions, checked recommendation, alternatives, uncertainty, risks, evidence; content hashed; one-way approval by a named person; supersession. HTML and JSON export with provenance. Nothing is executed.
+- [x] **Interfaces.** Migration `0009_decisions` (backups count the new tables); API `/decision-models`, `/decision-runs`, `/decision-briefs`, `/decision-templates`; CLI `axiom optimize`; **Decision Lab** page (template form with preview, editable limits saved as revisions, four run types, results, history, briefs).
+
+### P6 gate evidence (Build.md P6)
+
+| Gate criterion | Evidence |
+|---|---|
+| Known small LP and integer allocation optima verified independently | Wyndor LP: value 36 at (2, 6), shadow prices (0, 1.5, 1), with a duality certificate (also for 20 random LPs). Knapsack, transportation and scheduling optima equal brute-force enumeration. |
+| Infeasible / unbounded / time-limit handled | LP and MILP infeasible and unbounded, including HiGHS's ambiguous status. A market-split MILP times out with no incumbent (no decision shown). A limit with an incumbent reports bound and gap. |
+| Constraints checked numerically | Every result carries its maximum scaled violation; a vector that fails the check is rejected even if the solver calls it optimal. |
+| Reproducible Monte Carlo seed and analytic mean/variance fixture | Same seed gives identical results; the mean is within 4 MC SEs and the variance within 2 % of analytic values, with and without correlation; the violation probability matches Φ inside its Wilson interval; the API repeats a run bit for bit. |
+| Changing budget affects result through solver, not the UI | Engine sweep (0, 15, 30, 50, 50); API revision 2 (budget 40) gives 50 while revision 1 still gives 30; browser test: editing the limit to 40 and re-running gives 55. The UI only edits the stored model. |
+| Export scenario and decision report with provenance | Run CSV/JSON from the stored envelope; brief HTML includes model revision and hash, run id, solver, environment hash, approver and content hash (API test and browser test). |
+
+Defects found and fixed:
+- **Binary bound normalisation:** binary variables were forced to [0, 1], silently undoing an "unavailable" pair fixed at 0 in scheduling. Found by the scheduling test; bounds are now narrowed to [0, 1] instead.
+- **Rank correlations:** reporting achieved rank correlations crashed for two inputs, because SciPy returns a scalar rather than a matrix. Found by the analytic Monte Carlo test; Spearman is now computed directly from ranks.
+- **Screenshot review (UI):** negative zeros ("-0") in decisions, reduced costs and shadow prices; table columns running together; a lower interval bound of 1e-19 instead of exactly 0 when no violations occurred; "1 constraints".
+- **Tests wrong, engine right:** two expectations were mine, not engine bugs. A 0/1 knapsack optimum (36, confirmed by brute force) and the shadow price of a budget when ads are already at their maximum (1.25, not 1.5).
+
+@@CHECKS@@
+### Known limitations (P6)
+
+- Linear and integer-linear models only (no quadratic, nonlinear or stochastic programming).
+- The Decision Lab page edits limits and runs single-input uncertainty analyses; several inputs, correlations, coefficient edits and manual models are available through the API and CLI.
+- Duals are not reported for integer programs (use sweeps).
+- Decision models are not workflow nodes yet (P7 compiler).
 
 ## Session 7 — 2026-12-14 (P5C: qualitative workspace)
 

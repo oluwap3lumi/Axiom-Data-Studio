@@ -1333,6 +1333,227 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/decision-templates/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Template Schema */
+        get: operations["template_schema_api_v1_decision_templates_schema_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decision-templates/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Template
+         * @description Writes the explicit model a template would create (no data, nothing stored).
+         */
+        post: operations["preview_template_api_v1_decision_templates_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/decision-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Models */
+        get: operations["list_models_api_v1_projects__project_id__decision_models_get"];
+        put?: never;
+        /** Create Model */
+        post: operations["create_model_api_v1_projects__project_id__decision_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decision-models/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Model */
+        get: operations["read_model_api_v1_decision_models__model_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decision-models/{model_id}/revisions/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Revision */
+        get: operations["read_revision_api_v1_decision_models__model_id__revisions__number__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decision-models/{model_id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revise Model */
+        post: operations["revise_model_api_v1_decision_models__model_id__revisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decision-models/{model_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Runs */
+        get: operations["list_runs_api_v1_decision_models__model_id__runs_get"];
+        put?: never;
+        /** Start Run */
+        post: operations["start_run_api_v1_decision_models__model_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decision-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Run */
+        get: operations["read_run_api_v1_decision_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decision-runs/{run_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Run
+         * @description Exports derived from the stored result only (never re-solved).
+         */
+        get: operations["export_run_api_v1_decision_runs__run_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decision-models/{model_id}/briefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Briefs */
+        get: operations["list_briefs_api_v1_decision_models__model_id__briefs_get"];
+        put?: never;
+        /**
+         * Create Brief
+         * @description Freezes the brief's content (with run provenance) and starts it as a draft. Only a
+         *     run with a feasible, independently checked solution can be the recommendation.
+         */
+        post: operations["create_brief_api_v1_decision_models__model_id__briefs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decision-briefs/{brief_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide
+         * @description One-way: draft → approved | rejected, by a named person. Decided briefs are final;
+         *     approving one marks the brief it supersedes as superseded.
+         */
+        post: operations["decide_api_v1_decision_briefs__brief_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decision-briefs/{brief_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Brief */
+        get: operations["export_brief_api_v1_decision_briefs__brief_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1662,6 +1883,77 @@ export interface components {
              */
             fence_rule: string;
         };
+        /** BriefCreate */
+        BriefCreate: {
+            /** Title */
+            title: string;
+            /** Problem */
+            problem: string;
+            /**
+             * Recommended Run Id
+             * @description A solve run with a feasible recommendation
+             */
+            recommended_run_id: string;
+            /** Alternative Run Ids */
+            alternative_run_ids?: string[];
+            /** Uncertainty Run Id */
+            uncertainty_run_id?: string | null;
+            /** Assumptions */
+            assumptions?: string[];
+            /** Risks */
+            risks?: string[];
+            /** Evidence */
+            evidence?: components["schemas"]["EvidenceRef"][];
+            /** Supersedes Id */
+            supersedes_id?: string | null;
+        };
+        /** BriefDecision */
+        BriefDecision: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approved" | "rejected";
+            /** Decided By */
+            decided_by: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** BriefOut */
+        BriefOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Model Id */
+            model_id: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+            /** Content */
+            content: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Content Sha256 */
+            content_sha256: string;
+            /** Decided By */
+            decided_by: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decision Note */
+            decision_note: string | null;
+            /** Supersedes Id */
+            supersedes_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** CandidateResult */
         CandidateResult: {
             /** Model Id */
@@ -1725,6 +2017,23 @@ export interface components {
             min_length?: number | null;
             /** Max Length */
             max_length?: number | null;
+        };
+        /**
+         * Change
+         * @description Overrides a single number of the model (deterministic scenario / sweep axis).
+         */
+        Change: {
+            /**
+             * Target
+             * @enum {string}
+             */
+            target: "rhs" | "objective_coef" | "constraint_coef" | "variable_upper" | "variable_lower";
+            /** Constraint */
+            constraint?: string | null;
+            /** Variable */
+            variable?: string | null;
+            /** Value */
+            value: number;
         };
         /** Code */
         Code: {
@@ -1884,6 +2193,61 @@ export interface components {
              * @default true
              */
             include: boolean;
+        };
+        /** Constraint */
+        Constraint: {
+            /** Name */
+            name: string;
+            /** Terms */
+            terms: {
+                [key: string]: number;
+            };
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "<=" | ">=" | "==";
+            /** Rhs */
+            rhs: number;
+            /**
+             * Unit
+             * @default
+             */
+            unit: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Evidence */
+            evidence?: components["schemas"]["EvidenceRef"][];
+        };
+        /** ConstraintReport */
+        ConstraintReport: {
+            /** Name */
+            name: string;
+            /** Op */
+            op: string;
+            /** Lhs */
+            lhs: number;
+            /** Rhs */
+            rhs: number;
+            /**
+             * Slack
+             * @description rhs − lhs for ≤, lhs − rhs for ≥, |lhs − rhs| for ==
+             */
+            slack: number;
+            /** Binding */
+            binding: boolean;
+            /** Violation */
+            violation: number;
+            /**
+             * Shadow Price
+             * @description LP only: objective change per unit increase of rhs
+             */
+            shadow_price?: number | null;
+            /** Unit */
+            unit: string;
         };
         /** CorrelationPair */
         CorrelationPair: {
@@ -2045,6 +2409,180 @@ export interface components {
              */
             created_at: string;
         };
+        /** DecisionModelOut */
+        DecisionModelOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Current Revision */
+            current_revision: number;
+            spec: components["schemas"]["OptimizationModel"];
+            /** Revisions */
+            revisions: components["schemas"]["RevisionInfo"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** DecisionModelSummary */
+        DecisionModelSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Current Revision */
+            current_revision: number;
+            /** Variables */
+            variables: number;
+            /** Constraints */
+            constraints: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** DecisionRunConfig */
+        DecisionRunConfig: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "solve" | "sweep" | "scenarios" | "monte_carlo";
+            options?: components["schemas"]["SolveOptions"];
+            sweep?: components["schemas"]["SweepRequest"] | null;
+            /** Scenarios */
+            scenarios?: components["schemas"]["Scenario"][] | null;
+            monte_carlo?: components["schemas"]["MonteCarloRequest"] | null;
+        };
+        /**
+         * DecisionRunEnvelope
+         * @description Everything needed to trace a result: the exact model revision (hash), settings,
+         *     solver, environment and seed. Results are stored once and never modified.
+         */
+        DecisionRunEnvelope: {
+            /**
+             * Schema Version
+             * @default 1
+             */
+            schema_version: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "solve" | "sweep" | "scenarios" | "monte_carlo";
+            model: components["schemas"]["ModelRevisionRef"];
+            config: components["schemas"]["DecisionRunConfig"];
+            /** Status */
+            status: string;
+            solve?: components["schemas"]["SolveResult"] | null;
+            /** Sweep */
+            sweep?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            }[] | null;
+            /** Scenarios */
+            scenarios?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            }[] | null;
+            monte_carlo?: components["schemas"]["MonteCarloResult"] | null;
+            /** Environment */
+            environment: {
+                [key: string]: string;
+            };
+            /** Environment Hash */
+            environment_hash: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Duration Ms */
+            duration_ms: number;
+        };
+        /** DecisionRunOut */
+        DecisionRunOut: {
+            /** Id */
+            id: string;
+            /** Model Id */
+            model_id: string;
+            /** Revision */
+            revision: number;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /** Run Id */
+            run_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            envelope: components["schemas"]["DecisionRunEnvelope"];
+        };
+        /** DecisionRunSummary */
+        DecisionRunSummary: {
+            /** Id */
+            id: string;
+            /** Model Id */
+            model_id: string;
+            /** Revision */
+            revision: number;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /** Run Id */
+            run_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** Distribution */
+        Distribution: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "normal" | "lognormal" | "uniform" | "triangular" | "fixed";
+            /** Mean */
+            mean?: number | null;
+            /** Sd */
+            sd?: number | null;
+            /** Low */
+            low?: number | null;
+            /** Mode */
+            mode?: number | null;
+            /** High */
+            high?: number | null;
+            /** Value */
+            value?: number | null;
+            /**
+             * Mu Log
+             * @description lognormal: mean of log(X)
+             */
+            mu_log?: number | null;
+            /**
+             * Sigma Log
+             * @description lognormal: SD of log(X)
+             */
+            sigma_log?: number | null;
+        };
         /** DocumentBody */
         DocumentBody: {
             document: components["schemas"]["WorkflowDocument"];
@@ -2194,6 +2732,24 @@ export interface components {
             unit?: string | null;
             /** Undefined Reason */
             undefined_reason?: string | null;
+        };
+        /**
+         * EvidenceRef
+         * @description Where a number came from. Ids are checked against the project by the API.
+         */
+        EvidenceRef: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "note" | "dataset_version" | "analysis_result" | "model_version" | "decision_run";
+            /** Ref Id */
+            ref_id?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** EvidenceRow */
         EvidenceRow: {
@@ -2677,6 +3233,24 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** ModelCreate */
+        ModelCreate: {
+            /** Name */
+            name: string;
+            spec?: components["schemas"]["OptimizationModel"] | null;
+            /**
+             * Template
+             * @description Template input (resource_allocation / transportation / scheduling)
+             */
+            template?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** ModelEnvelope */
         ModelEnvelope: {
             /**
@@ -2776,6 +3350,26 @@ export interface components {
             /** Duration Ms */
             duration_ms?: number | null;
         };
+        /** ModelRevise */
+        ModelRevise: {
+            /** Base Revision */
+            base_revision: number;
+            spec: components["schemas"]["OptimizationModel"];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** ModelRevisionRef */
+        ModelRevisionRef: {
+            /** Model Id */
+            model_id: string | null;
+            /** Revision */
+            revision: number | null;
+            /** Sha256 */
+            sha256: string;
+        };
         /** ModelTrainRequest */
         ModelTrainRequest: {
             /**
@@ -2868,6 +3462,67 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** MonteCarloRequest */
+        MonteCarloRequest: {
+            /** Inputs */
+            inputs: components["schemas"]["UncertainInput"][];
+            /**
+             * Correlation
+             * @description Spearman-like rank correlations via a Gaussian copula; matrix in input order
+             */
+            correlation?: number[][] | null;
+            /**
+             * Mode
+             * @description evaluate: fixed decision under uncertain numbers; reoptimize: solve per sample
+             * @default evaluate
+             * @enum {string}
+             */
+            mode: "evaluate" | "reoptimize";
+            /**
+             * Samples
+             * @default 10000
+             */
+            samples: number;
+            /**
+             * Seed
+             * @default 42
+             */
+            seed: number;
+        };
+        /** MonteCarloResult */
+        MonteCarloResult: {
+            /** Mode */
+            mode: string;
+            /** Seed */
+            seed: number;
+            /** Samples */
+            samples: number;
+            objective: components["schemas"]["Summary"];
+            /**
+             * Constraint Violation
+             * @description Probability each constraint is violated (evaluate) / status counts (reoptimize)
+             */
+            constraint_violation?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            }[];
+            /**
+             * Sensitivity
+             * @description Rank correlation of each input with the objective
+             */
+            sensitivity?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            }[];
+            /** Histogram */
+            histogram?: {
+                [key: string]: number[];
+            };
+            /** Statuses */
+            statuses?: {
+                [key: string]: number;
+            };
+            /** Notes */
+            notes?: string[];
         };
         /** NodeOutputOut */
         NodeOutputOut: {
@@ -3025,12 +3680,64 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** Objective */
+        Objective: {
+            /**
+             * Sense
+             * @enum {string}
+             */
+            sense: "min" | "max";
+            /**
+             * Terms
+             * @description variable name → coefficient
+             */
+            terms: {
+                [key: string]: number;
+            };
+            /**
+             * Constant
+             * @default 0
+             */
+            constant: number;
+            /**
+             * Unit
+             * @default
+             */
+            unit: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Evidence */
+            evidence?: components["schemas"]["EvidenceRef"][];
+        };
         /**
          * OnRowError
          * @description What to do when a row cannot be parsed or cast to the declared schema.
          * @enum {string}
          */
         OnRowError: "reject_rows" | "fail";
+        /** OptimizationModel */
+        OptimizationModel: {
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            objective: components["schemas"]["Objective"];
+            /** Variables */
+            variables: components["schemas"]["Variable"][];
+            /** Constraints */
+            constraints?: components["schemas"]["Constraint"][];
+            /**
+             * Assumptions
+             * @description Stated by the modeller
+             */
+            assumptions?: string[];
+        };
         /** Page[AnalysisResultSummaryOut] */
         Page_AnalysisResultSummaryOut_: {
             /** Items */
@@ -3711,6 +4418,24 @@ export interface components {
              */
             coder: string;
         };
+        /** RevisionInfo */
+        RevisionInfo: {
+            /** Number */
+            number: number;
+            /** Sha256 */
+            sha256: string;
+            /** Note */
+            note: string;
+            /** Source */
+            source: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** RevisionOut */
         RevisionOut: {
             /** Id */
@@ -3790,6 +4515,20 @@ export interface components {
          * @enum {string}
          */
         RuleStatus: "passed" | "failed" | "not_evaluated";
+        /** RunCreate */
+        RunCreate: {
+            config: components["schemas"]["DecisionRunConfig"];
+            /**
+             * Revision
+             * @description Default: the current revision
+             */
+            revision?: number | null;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+        };
         /** RunOut */
         RunOut: {
             /** Id */
@@ -3888,6 +4627,18 @@ export interface components {
             /** Max Points */
             max_points: number;
         };
+        /** Scenario */
+        Scenario: {
+            /** Name */
+            name: string;
+            /** Changes */
+            changes?: components["schemas"]["Change"][];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /**
          * SemanticStatus
          * @description Outcome of the *method*, separate from job lifecycle state.
@@ -3965,6 +4716,68 @@ export interface components {
             state_unit: string;
             /** Structural Assumptions */
             structural_assumptions: string[];
+        };
+        /** SolveOptions */
+        SolveOptions: {
+            /**
+             * Time Limit S
+             * @default 30
+             */
+            time_limit_s: number;
+            /**
+             * Mip Rel Gap
+             * @description Stop when the relative gap is below this
+             * @default 0.0001
+             */
+            mip_rel_gap: number;
+            /**
+             * Feasibility Tol
+             * @description Tolerance of Axiom's own check
+             * @default 0.000001
+             */
+            feasibility_tol: number;
+        };
+        /** SolveResult */
+        SolveResult: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "optimal" | "feasible" | "infeasible" | "unbounded" | "time_limit" | "error";
+            /** Recommendation Allowed */
+            recommendation_allowed: boolean;
+            /** Message */
+            message: string;
+            /** Objective Value */
+            objective_value?: number | null;
+            /** Best Bound */
+            best_bound?: number | null;
+            /**
+             * Gap
+             * @description Relative gap between incumbent and bound (MILP)
+             */
+            gap?: number | null;
+            /** Variables */
+            variables?: components["schemas"]["VariableReport"][];
+            /** Constraints */
+            constraints?: components["schemas"]["ConstraintReport"][];
+            /** Max Violation */
+            max_violation?: number | null;
+            /** Integrality Violation */
+            integrality_violation?: number | null;
+            /**
+             * Problem Class
+             * @enum {string}
+             */
+            problem_class: "LP" | "MILP";
+            /** Solver */
+            solver: string;
+            /** Runtime S */
+            runtime_s: number;
+            /** Nodes */
+            nodes?: number | null;
+            /** Notes */
+            notes?: string[];
         };
         /** SolverConfig */
         SolverConfig: {
@@ -4169,6 +4982,37 @@ export interface components {
              */
             consent: boolean;
         };
+        /** Summary */
+        Summary: {
+            /** Mean */
+            mean: number | null;
+            /** Sd */
+            sd: number | null;
+            /**
+             * Mc Se Mean
+             * @description Monte Carlo standard error of the mean
+             */
+            mc_se_mean: number | null;
+            /** P05 */
+            p05: number | null;
+            /** P50 */
+            p50: number | null;
+            /** P95 */
+            p95: number | null;
+            /** Minimum */
+            minimum: number | null;
+            /** Maximum */
+            maximum: number | null;
+            /** N */
+            n: number;
+        };
+        /** SweepRequest */
+        SweepRequest: {
+            /** @description value is ignored; values gives the points */
+            axis: components["schemas"]["Change"];
+            /** Values */
+            values: number[];
+        };
         /** TemplateInfo */
         TemplateInfo: {
             /** Id */
@@ -4219,6 +5063,16 @@ export interface components {
             exact?: boolean | null;
             /** Undefined Reason */
             undefined_reason?: string | null;
+        };
+        /** UncertainInput */
+        UncertainInput: {
+            /** Name */
+            name: string;
+            /** @description Which number is uncertain (value ignored) */
+            target: components["schemas"]["Change"];
+            distribution: components["schemas"]["Distribution"];
+            /** Evidence */
+            evidence?: components["schemas"]["EvidenceRef"][];
         };
         /** UploadOut */
         UploadOut: {
@@ -4297,6 +5151,62 @@ export interface components {
             value: number | string | boolean | null;
             /** Count */
             count: number;
+        };
+        /** Variable */
+        Variable: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @default continuous
+             * @enum {string}
+             */
+            kind: "continuous" | "integer" | "binary";
+            /**
+             * Lower
+             * @description None = unbounded below
+             * @default 0
+             */
+            lower: number | null;
+            /**
+             * Upper
+             * @description None = unbounded above
+             */
+            upper?: number | null;
+            /**
+             * Unit
+             * @default
+             */
+            unit: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+        };
+        /** VariableReport */
+        VariableReport: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number;
+            /** Unit */
+            unit: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Lower */
+            lower: number | null;
+            /** Upper */
+            upper: number | null;
+            /** Reduced Cost */
+            reduced_cost?: number | null;
+            /** Objective Contribution */
+            objective_contribution: number;
         };
         /** VariableRole */
         VariableRole: {
@@ -7205,6 +8115,534 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MixedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    template_schema_api_v1_decision_templates_schema_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_template_api_v1_decision_templates_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptimizationModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_models_api_v1_projects__project_id__decision_models_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionModelSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_model_api_v1_projects__project_id__decision_models_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionModelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_model_api_v1_decision_models__model_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionModelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_revision_api_v1_decision_models__model_id__revisions__number__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                model_id: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptimizationModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revise_model_api_v1_decision_models__model_id__revisions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelRevise"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionModelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runs_api_v1_decision_models__model_id__runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionRunSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_run_api_v1_decision_models__model_id__runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_run_api_v1_decision_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_run_api_v1_decision_runs__run_id__export_get: {
+        parameters: {
+            query?: {
+                format?: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_briefs_api_v1_decision_models__model_id__briefs_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_brief_api_v1_decision_models__model_id__briefs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BriefCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_v1_decision_briefs__brief_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                brief_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BriefDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_brief_api_v1_decision_briefs__brief_id__export_get: {
+        parameters: {
+            query?: {
+                format?: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                brief_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": unknown;
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

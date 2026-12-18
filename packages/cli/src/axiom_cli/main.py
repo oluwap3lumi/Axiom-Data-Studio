@@ -298,6 +298,33 @@ def cmd_train(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_optimize(args: argparse.Namespace) -> int:
+    """Solve / sweep / scenarios / Monte Carlo for a model file (same engine as the runner)."""
+    from axiom_engine.contracts.optimization import (  # noqa: PLC0415
+        DecisionRunConfig,
+        OptimizationModel,
+    )
+    from axiom_engine.optimization.runs import execute  # noqa: PLC0415
+    from axiom_engine.optimization.templates import build  # noqa: PLC0415
+
+    raw = _json_arg(args.model)
+    if not isinstance(raw, dict):
+        raise CliError("--model must be a JSON object")
+    try:
+        model = build(raw) if "template" in raw else OptimizationModel.model_validate(raw)
+        config = DecisionRunConfig.model_validate(_json_arg(args.config))
+    except ValueError as exc:
+        raise CliError(f"invalid model or config: {exc}") from exc
+    env = execute(model, config, ExecutionContext(Path(args.workspace) / "tmp"))
+    text = env.model_dump_json(indent=2)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        print(f"{env.status}: {env.kind} ({env.model.sha256[:19]}) -> {args.out}")
+    else:
+        print(text)
+    return 0
+
+
 def cmd_power(args: argparse.Namespace) -> int:
     from axiom_engine.stats.power import PowerRequest, power_analysis  # noqa: PLC0415
 
@@ -350,6 +377,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--predictions", help="write held-out/forecast predictions (Parquet)")
     s.add_argument("--workspace", default=".axiom-cli")
     s.set_defaults(func=cmd_train)
+    s = sub.add_parser("optimize", help="solve an optimisation model (or template) from JSON")
+    s.add_argument(
+        "--model", required=True, help="OptimizationModel or template JSON, or @file.json"
+    )
+    s.add_argument("--config", default='{"kind": "solve"}', help="DecisionRunConfig JSON or @file")
+    s.add_argument("--out", help="write the run envelope here instead of stdout")
+    s.add_argument("--workspace", default=".axiom-cli")
+    s.set_defaults(func=cmd_optimize)
     s = sub.add_parser("power", help="power / sample-size analysis (no data)")
     s.add_argument("--config", required=True, help="PowerRequest JSON or @file.json")
     s.set_defaults(func=cmd_power)
