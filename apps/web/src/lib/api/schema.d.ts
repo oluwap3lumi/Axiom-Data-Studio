@@ -1554,6 +1554,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workflow-revisions/{revision_id}/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Revision */
+        post: operations["export_revision_api_v1_workflow_revisions__revision_id__exports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/workflow-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Workflow */
+        post: operations["import_workflow_api_v1_projects__project_id__workflow_imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2778,6 +2812,15 @@ export interface components {
             reason: string;
             /** Count */
             count: number;
+        };
+        /** ExportRequest */
+        ExportRequest: {
+            /**
+             * Include Data
+             * @description Copy the input snapshots into the bundle (explicit opt-in)
+             * @default false
+             */
+            include_data: boolean;
         };
         /** FeatureSpec */
         FeatureSpec: {
@@ -5260,6 +5303,24 @@ export interface components {
             nodes?: components["schemas"]["NodeSpec"][];
             /** Edges */
             edges?: components["schemas"]["EdgeSpec"][];
+        };
+        /** WorkflowImportRequest */
+        WorkflowImportRequest: {
+            manifest: components["schemas"]["PortableManifest"];
+            /** Name */
+            name: string;
+            /**
+             * Inputs
+             * @description manifest dataset version id → dataset version id in this project
+             */
+            inputs: {
+                [key: string]: string;
+            };
+            /**
+             * Allow Digest Mismatch
+             * @default false
+             */
+            allow_digest_mismatch: boolean;
         };
         /** WorkflowOut */
         WorkflowOut: {
@@ -8643,6 +8704,80 @@ export interface operations {
                 content: {
                     "text/html": unknown;
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_revision_api_v1_workflow_revisions__revision_id__exports_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                revision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_workflow_api_v1_projects__project_id__workflow_imports_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowOut"];
                 };
             };
             /** @description Validation Error */

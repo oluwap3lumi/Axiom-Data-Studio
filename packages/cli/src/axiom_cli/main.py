@@ -206,6 +206,27 @@ def cmd_export_sql(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export(args: argparse.Namespace) -> int:
+    """Write the export bundle (script, notebook, SQL, capability map) for a manifest."""
+    from axiom_engine.compiler.bundle import build_bundle  # noqa: PLC0415
+
+    graph, manifest = load_workflow(Path(args.workflow))
+    del graph
+    if manifest is None:
+        raise CliError("export needs a portable manifest (GET /workflow-revisions/<id>/manifest)")
+    data = parse_inputs(args.include_input) if args.include_input else None
+    bundle = build_bundle(manifest, data_files=data)
+    out = Path(args.out)
+    if out.suffix == ".zip":
+        out.write_bytes(bundle.zip_bytes())
+    else:
+        out.mkdir(parents=True, exist_ok=True)
+        bundle.write_dir(out)
+    sql = sum(1 for c in bundle.capabilities if c["sql"]["supported"])
+    print(f"exported {len(bundle.files)} files to {out} ({sql} SQL queries)")
+    return 0
+
+
 def _json_arg(value: str) -> Any:
     """Inline JSON, or ``@path`` to read JSON from a file."""
     try:
@@ -354,6 +375,17 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--target", required=True)
     s.add_argument("--input", action="append", default=[], metavar="VERSION_ID=PATH")
     s.set_defaults(func=cmd_export_sql)
+    s = sub.add_parser("export", help="write a runnable export bundle for a manifest")
+    s.add_argument("workflow", help="portable manifest JSON")
+    s.add_argument("--out", required=True, help="directory, or a path ending in .zip")
+    s.add_argument(
+        "--include-input",
+        action="append",
+        default=[],
+        metavar="VERSION_ID=PATH",
+        help="opt in to copying an input snapshot into data/",
+    )
+    s.set_defaults(func=cmd_export)
     s = sub.add_parser("methods", help="list registered statistical methods")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_methods)

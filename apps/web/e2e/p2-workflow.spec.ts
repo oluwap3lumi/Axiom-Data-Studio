@@ -118,6 +118,10 @@ test("build, validate, run a workflow in the editor; inspect outputs; query with
   await expect(preview.getByRole("row", { name: /Wholesale/ })).toContainText("160.00");
   await page.screenshot({ path: "test-results/screens/08-workflow-run.png", fullPage: true });
 
+  // P7.1: download the runnable export bundle of the saved revision (no data by default).
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export code" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^axiom-workflow-[0-9a-f]{8}-r1\.zip$/);
+
   // SQL workspace
   await page.getByRole("link", { name: "SQL" }).click();
   await page.getByRole("checkbox", { name: /orders/ }).check();

@@ -6441,6 +6441,140 @@
           }
         }
       }
+    },
+    "/api/v1/workflow-revisions/{revision_id}/exports": {
+      "post": {
+        "tags": [
+          "exports"
+        ],
+        "summary": "Export Revision",
+        "operationId": "export_revision_api_v1_workflow_revisions__revision_id__exports_post",
+        "parameters": [
+          {
+            "name": "revision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Revision Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/zip": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/workflow-imports": {
+      "post": {
+        "tags": [
+          "exports"
+        ],
+        "summary": "Import Workflow",
+        "operationId": "import_workflow_api_v1_projects__project_id__workflow_imports_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9878,6 +10012,19 @@
           "count"
         ],
         "title": "Exclusion"
+      },
+      "ExportRequest": {
+        "properties": {
+          "include_data": {
+            "type": "boolean",
+            "title": "Include Data",
+            "description": "Copy the input snapshots into the bundle (explicit opt-in)",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ExportRequest"
       },
       "FeatureSpec": {
         "properties": {
@@ -16744,6 +16891,40 @@
         "type": "object",
         "title": "WorkflowGraph",
         "description": "Executable graph. Structural checks here; semantic checks in the planner."
+      },
+      "WorkflowImportRequest": {
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/PortableManifest"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Inputs",
+            "description": "manifest dataset version id → dataset version id in this project"
+          },
+          "allow_digest_mismatch": {
+            "type": "boolean",
+            "title": "Allow Digest Mismatch",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "manifest",
+          "name",
+          "inputs"
+        ],
+        "title": "WorkflowImportRequest"
       },
       "WorkflowOut": {
         "properties": {

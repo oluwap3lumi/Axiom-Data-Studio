@@ -19,6 +19,7 @@ import {
 import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PreviewTable } from "@/components/preview-table";
+import { ExportBundleButton } from "@/components/workflow/export-button";
 import { Button, ErrorNotice, StateBadge, Tabs, Tag } from "@/components/ui";
 import {
   type Job,
@@ -346,6 +347,7 @@ function Editor({ workflow, projectId }: { workflow: WorkflowOut; projectId: str
             <input type="checkbox" checked={useCache} onChange={(e) => setUseCache(e.target.checked)} />
             Use cache
           </label>
+          <ExportBundleButton revisionId={revision?.id ?? null} />
           <Button onClick={() => void validate(doc)}>Validate</Button>
           <Button onClick={() => void saveRevision()} disabled={!report?.valid}>
             Save revision

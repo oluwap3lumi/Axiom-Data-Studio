@@ -4,7 +4,29 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P5 approved by the owner. P6 (prescriptive analytics and scenario engine) implemented**; gate evidence below; commit `4504a0e` verified by CI run 50289820345 (all 5 jobs passed on Windows and Linux). P6 awaits owner review; P7 not started.
+**P0–P6 approved by the owner. P7 in progress:** P7.1 (workflow compiler and export) done; P7.2 (reports, scheduling), P7.3 (optional AI) and P7.4 (release packaging) follow.
+
+## Session 9 — 2026-12-18 (P7.1: workflow compiler and export)
+
+The owner approved P6 and asked to proceed to P7, which ships as P7.1 to P7.4 in order. Methods: [docs/methods/workflow-export.md](methods/workflow-export.md).
+
+- [x] **P7.1 Export bundle** from the portable manifest.
+  - Contents: `run.py` (standalone entry script on the pinned engine SDK), `workflow.ipynb` (one cell per node, in execution order), DuckDB SQL for the relational subset, `capabilities.json` (per-node support, blockers, limitations), `requirements.txt` (exact dependency pins), README with setup and run commands.
+  - Deterministic; no data unless opted in; user text never becomes code.
+- [x] **`axiom_engine.sdk.Workflow`**: binds digest-checked inputs and runs nodes through the app's planner and executor, with caching.
+- [x] **Import:** `POST /projects/{id}/workflow-imports` remaps a manifest's inputs to dataset versions here (sha256 must match; a mismatch needs a flag and an identical schema, and is recorded).
+- [x] **Interfaces:** `POST /workflow-revisions/{id}/exports`; CLI `axiom export` (alongside `validate`, `run`, `export-sql`); **Export code** button in the workflow editor (browser test downloads the bundle).
+- [x] A test fails when two API models share a class name (this happened twice; previously only the TypeScript build caught it).
+
+### P7.1 gate evidence (Build.md P7, compiler part)
+
+| Gate criterion | Evidence |
+|---|---|
+| Re-import a portable workflow into a clean workspace with approved fixtures | A second workspace re-imports the same CSVs (identical normalized sha256); the imported revision's output has the same sha256 as the original run. |
+| Run the exported Python and notebook in the locked environment; compare outputs | `run.py` and the notebook's code cells run as fresh processes; relational outputs are identical row for row, and the statistical result tables are identical. |
+| Supported SQL matches the engine; unsupported nodes flagged | Exported SQL returns the engine's rows; the summary node is flagged as unsupported in `capabilities.json` and the README. |
+
+The notebook is checked by running its code cells in order in a fresh Python process, not through a Jupyter kernel (Jupyter is not a dependency, and Axiom never executes notebooks).
 
 ## Session 8 — 2026-12-18 (P6: prescriptive analytics, scenarios, decision briefs)
 

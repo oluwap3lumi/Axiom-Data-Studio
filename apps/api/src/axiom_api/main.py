@@ -18,6 +18,7 @@ from axiom_api.routes import (
     artifacts,
     datasets,
     decisions,
+    exports,
     health,
     jobs,
     models,
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         models,
         qualitative,
         decisions,
+        exports,
     ):
         app.include_router(module.router, prefix=API_PREFIX, dependencies=auth)
     return app

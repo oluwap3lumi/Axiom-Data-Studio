@@ -22,6 +22,7 @@ Local-first data engineering and analytical workbench. **Status: early developme
 - **Mechanistic lab (P5B)**: curated ODE/stock-flow templates (first-order decay/degradation, inventory stock-flow) with explicit equations, checked units and bounds, a choice of solver and tolerance, simulation compared with the analytic solution, and calibration to observations with a time-ordered holdout. It reports parameter uncertainty and sensitivity, and labels fixed (structural) and fitted (empirical) quantities. See [docs/methods/mechanistic.md](docs/methods/mechanistic.md).
 - **Qualitative workspace (P5C)**: code interviews and open answers on the **Qualitative** page. Texts are immutable and versioned, codebooks keep every revision, and each code points to the exact words it came from. Keyword suggestions are opt-in, local, and count only after approval. Includes memos, code co-occurrence, comparison by respondent attribute, evidence exports, and joining code counts to a dataset with unmatched ids listed. See [docs/methods/qualitative.md](docs/methods/qualitative.md).
 - **Decision Lab (P6)**: linear and integer optimisation (HiGHS via SciPy) from explicit models or templates (resource allocation, transportation, shift scheduling). Solver statuses are honest, and every solution is checked independently before it is shown. Also provides shadow prices, sweeps, scenarios and seeded Monte Carlo with constraint-violation probabilities. Decision briefs record a checked recommendation and a named person's approval; nothing is executed. Same engine via `axiom optimize`. See [ADR-010](docs/adr/ADR-010-prescriptive-analytics.md) and [docs/methods/prescriptive.md](docs/methods/prescriptive.md).
+- **Workflow export (P7.1)**: **Export code** in the workflow editor (or `axiom export`) produces a runnable bundle: Python script, notebook with one cell per node, DuckDB SQL where SQL can express the node, a capability map, pinned requirements and a README. Data is excluded unless you opt in. Portable workflows can be imported into another workspace against the same input snapshots. See [docs/methods/workflow-export.md](docs/methods/workflow-export.md).
 
 Not yet implemented (later phases in Build.md): ML and forecasting (P4), causal, mechanistic and qualitative analysis (P5), optimisation (P6), Python/notebook compilation, scheduling, reporting and AI (P7).
 
@@ -68,6 +69,8 @@ uv run axiom run manifest.json --input <version_id>=orders.parquet --out out
 uv run axiom export-sql manifest.json --target <node_id> --input <version_id>=orders.parquet
 uv run axiom analyze data.parquet --method test.t_independent --config @t.json --out result.json
 uv run axiom train data.parquet --config @train.json --out model.json --predictions held_out.parquet
+uv run axiom export manifest.json --out bundle/        # runnable script, notebook, SQL
+uv run axiom optimize --model @model.json --config '{"kind": "solve"}'
 ```
 
 ### Backup and restore
