@@ -1588,6 +1588,207 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reports */
+        get: operations["list_reports_api_v1_projects__project_id__reports_get"];
+        put?: never;
+        /** Create Report */
+        post: operations["create_report_api_v1_projects__project_id__reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Report */
+        get: operations["read_report_api_v1_reports__report_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{report_id}/definition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update Report
+         * @description Edit the definition. Earlier renders keep the definition they were made from.
+         */
+        post: operations["update_report_api_v1_reports__report_id__definition_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{report_id}/renders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Render */
+        post: operations["create_render_api_v1_reports__report_id__renders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-renders/{render_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Render */
+        get: operations["export_render_api_v1_report_renders__render_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-renders/{render_id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verify Render
+         * @description Re-open every cited artifact, re-check its sha256, and check every claimed value.
+         */
+        get: operations["verify_render_api_v1_report_renders__render_id__verify_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/report-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report Sources
+         * @description Stored results a report can cite (most recent first).
+         */
+        get: operations["report_sources_api_v1_projects__project_id__report_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/timezones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Timezones */
+        get: operations["timezones_api_v1_timezones_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedule-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_schedule_previews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Schedules */
+        get: operations["list_schedules_api_v1_projects__project_id__schedules_get"];
+        put?: never;
+        /** Create Schedule */
+        post: operations["create_schedule_api_v1_projects__project_id__schedules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{schedule_id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Enabled
+         * @description Pausing keeps history. Resuming starts from now: times passed while paused are not run.
+         */
+        post: operations["set_enabled_api_v1_schedules__schedule_id__enabled_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1759,6 +1960,24 @@ export interface components {
             config?: {
                 [key: string]: unknown;
             };
+        };
+        /** AnalysisSection */
+        AnalysisSection: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "analysis_result";
+            /** Ref Id */
+            ref_id: string;
+            /**
+             * Heading
+             * @default
+             */
+            heading: string;
+            /** Tables */
+            tables?: string[];
+            chart?: components["schemas"]["ChartSpec"] | null;
         };
         /** AnalysisToWorkflow */
         AnalysisToWorkflow: {
@@ -2068,6 +2287,15 @@ export interface components {
             variable?: string | null;
             /** Value */
             value: number;
+        };
+        /** ChartSpec */
+        ChartSpec: {
+            /** Table */
+            table: string;
+            /** Label Column */
+            label_column: string;
+            /** Value Column */
+            value_column: string;
         };
         /** Code */
         Code: {
@@ -2587,6 +2815,21 @@ export interface components {
              */
             created_at: string;
         };
+        /** DecisionSection */
+        DecisionSection: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "decision_run";
+            /** Ref Id */
+            ref_id: string;
+            /**
+             * Heading
+             * @default
+             */
+            heading: string;
+        };
         /** Distribution */
         Distribution: {
             /**
@@ -2745,6 +2988,11 @@ export interface components {
             definition: string;
             /** Undefined Reason */
             undefined_reason?: string | null;
+        };
+        /** EnabledIn */
+        EnabledIn: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** Estimate */
         Estimate: {
@@ -3413,6 +3661,21 @@ export interface components {
             /** Sha256 */
             sha256: string;
         };
+        /** ModelSection */
+        ModelSection: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "model_version";
+            /** Ref Id */
+            ref_id: string;
+            /**
+             * Heading
+             * @default
+             */
+            heading: string;
+        };
         /** ModelTrainRequest */
         ModelTrainRequest: {
             /**
@@ -3585,6 +3848,36 @@ export interface components {
             row_count?: number | null;
             dataset_schema?: components["schemas"]["DatasetSchema"] | null;
         };
+        /** NodeOutputSection */
+        NodeOutputSection: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "workflow_output";
+            /**
+             * Ref Id
+             * @description Node run id
+             */
+            ref_id: string;
+            /**
+             * Port
+             * @default table
+             */
+            port: string;
+            /**
+             * Heading
+             * @default
+             */
+            heading: string;
+            /**
+             * Rows
+             * @default 20
+             */
+            rows: number;
+            /** @description table is ignored (the output itself) */
+            chart?: components["schemas"]["ChartSpec"] | null;
+        };
         /** NodeRunOut */
         NodeRunOut: {
             /** Id */
@@ -3754,6 +4047,27 @@ export interface components {
             description: string;
             /** Evidence */
             evidence?: components["schemas"]["EvidenceRef"][];
+        };
+        /** OccurrenceOut */
+        OccurrenceOut: {
+            /** Occurrence Key */
+            occurrence_key: string;
+            /**
+             * Scheduled For
+             * Format: date-time
+             */
+            scheduled_for: string;
+            /** Status */
+            status: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Note */
+            note: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /**
          * OnRowError
@@ -4066,6 +4380,29 @@ export interface components {
             curve: components["schemas"]["PowerCurvePoint"][];
             /** Notes */
             notes: string[];
+        };
+        /** PreviewIn */
+        PreviewIn: {
+            trigger: components["schemas"]["Trigger"];
+            /** Timezone */
+            timezone: string;
+            /**
+             * Count
+             * @default 5
+             */
+            count: number;
+        };
+        /** PreviewItem */
+        PreviewItem: {
+            /** Local */
+            local: string;
+            /**
+             * Utc
+             * Format: date-time
+             */
+            utc: string;
+            /** Note */
+            note: string;
         };
         /** PreviewOut */
         PreviewOut: {
@@ -4432,6 +4769,65 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** RenderOut */
+        RenderOut: {
+            /** Id */
+            id: string;
+            /** Report Id */
+            report_id: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Content Sha256 */
+            content_sha256: string;
+            /** Claims */
+            claims: number;
+            /** Evidence */
+            evidence: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** ReportBody */
+        ReportBody: {
+            definition: components["schemas"]["ReportDefinition"];
+        };
+        /** ReportDefinition */
+        ReportDefinition: {
+            /** Title */
+            title: string;
+            /**
+             * Summary
+             * @description Author's summary (not evidence)
+             * @default
+             */
+            summary: string;
+            /** Sections */
+            sections: (components["schemas"]["TextSection"] | components["schemas"]["AnalysisSection"] | components["schemas"]["ModelSection"] | components["schemas"]["DecisionSection"] | components["schemas"]["NodeOutputSection"])[];
+        };
+        /** ReportOut */
+        ReportOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Title */
+            title: string;
+            definition: components["schemas"]["ReportDefinition"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Renders */
+            renders: components["schemas"]["RenderOut"][];
+        };
         /** ResultTable */
         ResultTable: {
             /** Name */
@@ -4682,6 +5078,70 @@ export interface components {
              */
             note: string;
         };
+        /** ScheduleIn */
+        ScheduleIn: {
+            /** Name */
+            name: string;
+            /**
+             * Target Kind
+             * @enum {string}
+             */
+            target_kind: "workflow_revision" | "report";
+            /** Target Id */
+            target_id: string;
+            trigger: components["schemas"]["Trigger"];
+            /**
+             * Timezone
+             * @description IANA name, e.g. Europe/London
+             */
+            timezone: string;
+            /**
+             * Missed Policy
+             * @default skip
+             * @enum {string}
+             */
+            missed_policy: "skip" | "run_latest";
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+        };
+        /** ScheduleOut */
+        ScheduleOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Target Kind */
+            target_kind: string;
+            /** Target Id */
+            target_id: string;
+            /** Target Label */
+            target_label: string;
+            trigger: components["schemas"]["Trigger"];
+            /** Timezone */
+            timezone: string;
+            /** Missed Policy */
+            missed_policy: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Next Run Local */
+            next_run_local: string | null;
+            /** Last Tick At */
+            last_tick_at: string | null;
+            /** Occurrences */
+            occurrences: components["schemas"]["OccurrenceOut"][];
+            /**
+             * Note
+             * @default Schedules run only while the Axiom runner is running (for example `corepack pnpm dev`). Times missed while it was stopped are recorded and handled by the missed-run policy.
+             */
+            note: string;
+        };
         /**
          * SemanticStatus
          * @description Outcome of the *method*, separate from job lifecycle state.
@@ -4879,6 +5339,32 @@ export interface components {
             inference_note: string;
             /** Warnings */
             warnings?: components["schemas"]["Notice"][];
+        };
+        /** SourceItem */
+        SourceItem: {
+            /** Kind */
+            kind: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Tables
+             * @default []
+             */
+            tables: string[];
+            /**
+             * Columns
+             * @default []
+             */
+            columns: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** SplitManifest */
         SplitManifest: {
@@ -5107,6 +5593,52 @@ export interface components {
             /** Undefined Reason */
             undefined_reason?: string | null;
         };
+        /** TextSection */
+        TextSection: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "text";
+            /**
+             * Heading
+             * @default
+             */
+            heading: string;
+            /** Body */
+            body: string;
+        };
+        /** Trigger */
+        Trigger: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "hourly" | "daily" | "weekly" | "monthly";
+            /**
+             * Time
+             * @description Local HH:MM (daily/weekly/monthly)
+             * @default 09:00
+             */
+            time: string;
+            /**
+             * Minute
+             * @description Minute past each hour (hourly)
+             * @default 0
+             */
+            minute: number;
+            /**
+             * Weekdays
+             * @description 0 = Monday … 6 = Sunday (weekly)
+             */
+            weekdays?: number[];
+            /**
+             * Day Of Month
+             * @description Day of month (monthly)
+             * @default 1
+             */
+            day_of_month: number;
+        };
         /** UncertainInput */
         UncertainInput: {
             /** Name */
@@ -5269,6 +5801,17 @@ export interface components {
              * @default 1
              */
             max_count: number | null;
+        };
+        /** VerifyOut */
+        VerifyOut: {
+            /** Verified */
+            verified: boolean;
+            /** Claims Checked */
+            claims_checked: number;
+            /** Evidence Checked */
+            evidence_checked: number;
+            /** Failures */
+            failures: string[];
         };
         /** WorkflowCreate */
         WorkflowCreate: {
@@ -8778,6 +9321,457 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_reports_api_v1_projects__project_id__reports_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_report_api_v1_projects__project_id__reports_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_report_api_v1_reports__report_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_report_api_v1_reports__report_id__definition_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_render_api_v1_reports__report_id__renders_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_render_api_v1_report_renders__render_id__export_get: {
+        parameters: {
+            query?: {
+                format?: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                render_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": unknown;
+                    "application/json": unknown;
+                    "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_render_api_v1_report_renders__render_id__verify_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                render_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_sources_api_v1_projects__project_id__report_sources_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    timezones_api_v1_timezones_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_v1_schedule_previews_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_schedules_api_v1_projects__project_id__schedules_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_schedule_api_v1_projects__project_id__schedules_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_enabled_api_v1_schedules__schedule_id__enabled_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnabledIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
                 };
             };
             /** @description Validation Error */

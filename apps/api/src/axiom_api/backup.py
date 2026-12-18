@@ -63,6 +63,10 @@ COUNT_TABLES = (
     "decision_model_revisions",
     "decision_runs",
     "decision_briefs",
+    "reports",
+    "report_renders",
+    "schedules",
+    "schedule_occurrences",
 )
 _CHUNK = 1024 * 1024
 

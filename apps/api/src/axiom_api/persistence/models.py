@@ -448,6 +448,71 @@ class DecisionBrief(Base):
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
 
+class Report(Base):
+    __tablename__ = "reports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    definition: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class ReportRender(Base):
+    """An immutable rendering of a report definition (JSON, HTML and claims CSV)."""
+
+    __tablename__ = "report_renders"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    report_id: Mapped[str] = mapped_column(ForeignKey("reports.id"), nullable=False, index=True)
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("runs.id"))
+    definition: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(80), nullable=False)
+    claims: Mapped[int] = mapped_column(Integer, nullable=False)
+    evidence: Mapped[int] = mapped_column(Integer, nullable=False)
+    json_artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id"), nullable=False)
+    html_artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id"), nullable=False)
+    csv_artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id"), nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class Schedule(Base):
+    __tablename__ = "schedules"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    target_kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    trigger: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    missed_policy: Mapped[str] = mapped_column(String(16), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    next_run_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
+    checked_until: Mapped[dt.datetime] = mapped_column(UTCDateTime, nullable=False)
+    last_tick_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class ScheduleOccurrence(Base):
+    """One decision about one scheduled time: started, skipped (missed / overlap), failed."""
+
+    __tablename__ = "schedule_occurrences"
+    __table_args__ = (
+        UniqueConstraint("schedule_id", "occurrence_key", name="uq_schedule_occurrence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    schedule_id: Mapped[str] = mapped_column(ForeignKey("schedules.id"), nullable=False, index=True)
+    occurrence_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    scheduled_for: Mapped[dt.datetime] = mapped_column(UTCDateTime, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"))
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
 class Workflow(Base):
     __tablename__ = "workflows"
     __table_args__ = (UniqueConstraint("project_id", "name_key"),)

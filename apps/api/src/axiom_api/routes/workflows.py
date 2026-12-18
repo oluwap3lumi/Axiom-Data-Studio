@@ -14,6 +14,7 @@ from axiom_api.errors import ApiError, not_found
 from axiom_api.persistence.db import new_id, utcnow
 from axiom_api.persistence.models import (
     Artifact,
+    Job,
     LineageEdge,
     NodeRun,
     Run,
@@ -255,6 +256,16 @@ def validate_revision(revision_id: Id, session: SessionDep) -> ValidationReport:
 def run_revision(revision_id: Id, body: RunRequest, session: SessionDep) -> JobOut:
     """Resolve source versions once (pinning 'latest') and queue the run."""
     rev, wf = _get_revision(session, revision_id)
+    job = enqueue_revision_run(session, rev, wf, use_cache=body.use_cache)
+    session.commit()
+    return JobOut.model_validate(job)
+
+
+def enqueue_revision_run(
+    session: Session, rev: WorkflowRevision, wf: Workflow, *, use_cache: bool = True
+) -> Job:
+    """Validate a revision against current data and queue its run (caller commits). Shared
+    by the API route and the scheduler."""
     report, resolved, manifest = validate_for_project(
         session, wf.project_id, WorkflowGraph.model_validate(rev.graph_json)
     )
@@ -272,9 +283,9 @@ def run_revision(revision_id: Id, body: RunRequest, session: SessionDep) -> JobO
         payload={
             "revision_id": rev.id,
             "resolved_graph": resolved.model_dump(mode="json"),
-            "use_cache": body.use_cache,
+            "use_cache": use_cache,
         },
-        parameters={"use_cache": body.use_cache, "graph_digest": rev.graph_digest},
+        parameters={"use_cache": use_cache, "graph_digest": rev.graph_digest},
         input_manifest={
             "revision_id": rev.id,
             "sources": manifest,
@@ -284,8 +295,7 @@ def run_revision(revision_id: Id, body: RunRequest, session: SessionDep) -> JobO
     run = session.get(Run, job.run_id)
     if run is not None:
         run.revision_id = rev.id
-    session.commit()
-    return JobOut.model_validate(job)
+    return job
 
 
 def _node_run_out(nr: NodeRun) -> NodeRunOut:

@@ -399,6 +399,18 @@ class Runner:
             if worked is None:
                 self.stop_event.wait(self.state.settings.runner_poll_seconds)
 
+    def _scheduler_loop(self) -> None:
+        """Local scheduler: ticks while the runner runs (see axiom_api.scheduler)."""
+        from axiom_api.scheduler import tick  # noqa: PLC0415
+
+        interval = self.state.settings.scheduler_poll_seconds
+        while not self.stop_event.is_set():
+            try:
+                tick(self.state.sessions)
+            except Exception:
+                log.exception("scheduler tick failed")
+            self.stop_event.wait(interval)
+
     def serve(self) -> None:
         self.recover()
         self.maintenance()
@@ -416,6 +428,10 @@ class Runner:
             threading.Thread(target=self._slot, args=(i,), name=f"slot-{i}", daemon=True)
             for i in range(max(1, settings.max_concurrent_jobs))
         ]
+        if settings.scheduler_enabled:
+            slots.append(
+                threading.Thread(target=self._scheduler_loop, name="scheduler", daemon=True)
+            )
         for t in slots:
             t.start()
         while not self.stop_event.is_set():

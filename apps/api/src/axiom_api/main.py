@@ -24,6 +24,8 @@ from axiom_api.routes import (
     models,
     projects,
     qualitative,
+    reports,
+    schedules,
     sql,
     workflows,
 )
@@ -74,6 +76,8 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         qualitative,
         decisions,
         exports,
+        reports,
+        schedules,
     ):
         app.include_router(module.router, prefix=API_PREFIX, dependencies=auth)
     return app

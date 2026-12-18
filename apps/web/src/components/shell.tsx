@@ -92,6 +92,12 @@ function ProjectNav({ projectId, pathname }: { projectId: string; pathname: stri
         <NavLink href={`${catalog}/decisions`} active={pathname.startsWith(`${catalog}/decisions`)}>
           Decision Lab
         </NavLink>
+        <NavLink href={`${catalog}/reports`} active={pathname.startsWith(`${catalog}/reports`)}>
+          Reports
+        </NavLink>
+        <NavLink href={`${catalog}/schedules`} active={pathname.startsWith(`${catalog}/schedules`)}>
+          Schedules
+        </NavLink>
         <NavLink href={`${catalog}/sql`} active={pathname.startsWith(`${catalog}/sql`)}>
           SQL
         </NavLink>

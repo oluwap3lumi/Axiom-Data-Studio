@@ -4,7 +4,53 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P6 approved by the owner. P7 in progress:** P7.1 (workflow compiler and export) done; P7.2 (reports, scheduling), P7.3 (optional AI) and P7.4 (release packaging) follow.
+**P0–P6 approved by the owner. P7 in progress:** P7.1 (workflow compiler and export) and P7.2 (reports, scheduling) done; P7.3 (optional AI) and P7.4 (release packaging) follow.
+
+## Session 9 (continued) — 2026-12-18 (P7.2: reports and scheduling)
+
+Methods: [docs/methods/reports-and-scheduling.md](methods/reports-and-scheduling.md). New dependency: `tzdata` (Apache-2.0) for platform-independent time-zone data.
+
+- [x] **Reports from real artifacts.**
+  - Definitions combine author text with stored statistical results, model versions, decision runs and workflow node outputs.
+  - Rendering quotes values only; nothing is recomputed, and no LLM is involved.
+  - Every value, table cell and chart bar is a claim with an evidence entry (artifact id, sha256, method, source, dataset versions, run id) and a pointer into the stored artifact.
+  - Renders are immutable (JSON, HTML, CSV plus a content hash). Verify re-opens the evidence and compares every claim.
+- [x] **Scheduling.**
+  - Hourly, daily, weekly and monthly triggers in an IANA zone, with explicit DST rules: gap times shift forward once, repeated times run once.
+  - The occurrence key is the local wall time, with a unique row written before any job is queued.
+  - `checked_until` and `next_run_at` are persisted; overlap is skipped; the missed-run policy is `skip` (default, recorded) or `run_latest`.
+  - Targets are a pinned workflow revision or a report render.
+  - The scheduler is a thread in the runner: **schedules run only while the runner is running**. This is stated in the API (`note`), on the page and in the README.
+- [x] **Interfaces.**
+  - Migration `0010_reports_schedules` (backups count the new tables).
+  - API: `/projects/{id}/reports`, `/reports/{id}/renders`, `/report-renders/{id}/export|verify`, `/projects/{id}/report-sources`, `/projects/{id}/schedules`, `/schedules/{id}/enabled`, `/schedule-previews`, `/timezones`.
+  - Runner job `report.render`.
+  - Pages: **Reports** (section builder, render, downloads, Verify) and **Schedules** (target, trigger, zone, preview of the next 5 local times, history, pause/resume).
+
+### P7.2 gate evidence (Build.md P7: scheduling and reports)
+
+| Gate criterion | Evidence |
+|---|---|
+| Schedule restart and idempotency tested | `test_scheduler.py`: repeating a tick or rewinding the checkpoint starts nothing new. Two concurrent tickers start each occurrence once. A new application state on the same workspace keeps `next_run_at` and the history. A three-day stop is recorded as `skipped_missed`, and the following slot runs. |
+| Time zone / DST, no overlap, missed-run policy | London daily across both 2026 DST changes (09:00Z, then 08:00Z); gap and repeated times; hourly keys unique through DST. A still-running previous job gives `skipped_overlap`; `run_latest` runs only the latest missed time. |
+| Reports trace each claim to an artifact and method | `test_api_reports.py`: every claim, table cell and chart bar resolves to an artifact whose sha256 and method are recorded, and the value equals the stored one. An altered claim fails verification. Renders survive definition edits. Browser test renders and verifies a report built from a decision run. |
+
+### Commands executed (final P7.2 run)
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .` / `ruff format --check .` / `mypy` (strict, 152 files) | pass |
+| `uv run pytest` | **472 passed** |
+| `pnpm check:types` / `lint` / `typecheck` / `test` / `build` | in sync / pass / pass / 24 passed / pass |
+| `pnpm test:e2e` | **14 passed** (adds `p7-reports-schedules`) |
+| `pnpm check:licenses` | OK (adds `tzdata`, Apache-2.0) |
+
+Screenshot review: "1 renders" and "1 artifacts" plurals fixed; the summary field now clears after a report is created; the "Time" label was ambiguous with "Time zone" and is now "Time of day".
+
+### Known limitations (P7.2)
+
+- No email or other delivery, no PDF export, no cron expressions; monthly days are limited to 1–28.
+- The scheduler does not run while the runner is stopped (no OS service). Missed times are recorded and handled by policy.
 
 ## Session 9 — 2026-12-18 (P7.1: workflow compiler and export)
 

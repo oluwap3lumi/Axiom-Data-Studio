@@ -11,7 +11,8 @@ dependencies = [
   "uvicorn>=0.30",
   "sqlalchemy>=2.0",
   "alembic>=1.13",
-  
+  # IANA time zones for schedules (Windows has no system tz database). Apache-2.0.
+  "tzdata>=2024.1",
 ]
 
 [project.scripts]

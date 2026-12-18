@@ -2,6 +2,13 @@
 import type { components } from "./schema";
 
 export type Schemas = components["schemas"];
+export type ReportOut = Schemas["ReportOut"];
+export type ReportDefinition = Schemas["ReportDefinition"];
+export type RenderOut = Schemas["RenderOut"];
+export type ReportSource = Schemas["SourceItem"];
+export type VerifyOut = Schemas["VerifyOut"];
+export type ScheduleOut = Schemas["ScheduleOut"];
+export type SchedulePreview = Schemas["PreviewItem"];
 export type Project = Schemas["ProjectOut"];
 export type Job = Schemas["JobOut"];
 export type Run = Schemas["RunOut"];

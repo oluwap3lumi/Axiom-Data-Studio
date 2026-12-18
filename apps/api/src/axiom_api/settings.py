@@ -36,6 +36,8 @@ class Settings:
     max_concurrent_jobs: int = 1
     cancel_grace_s: float = 10.0
     runner_handlers: str = "axiom_runner.handlers"
+    scheduler_enabled: bool = True  # the runner's local scheduler thread
+    scheduler_poll_seconds: float = 15.0
     service_token: str | None = field(default=None, repr=False)
 
     @property
@@ -61,4 +63,5 @@ class Settings:
             job_timeout_s=_int("AXIOM_JOB_TIMEOUT_S", 3600),
             job_memory_mb=_int("AXIOM_JOB_MEMORY_MB", 4096),
             max_concurrent_jobs=_int("AXIOM_MAX_CONCURRENT_JOBS", 1),
+            scheduler_enabled=os.environ.get("AXIOM_SCHEDULER", "on") != "off",
         )

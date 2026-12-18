@@ -687,6 +687,19 @@ def handle_decision(ctx: JobContext) -> dict[str, Any]:
         return {"decision_run_id": rec.id, "status": rec.status}
 
 
+def handle_report_render(ctx: JobContext) -> dict[str, Any]:
+    """Render a report from stored artifacts (same code as the API's render route)."""
+    from axiom_api.persistence.models import Report  # noqa: PLC0415
+    from axiom_api.services.report_store import render_and_store  # noqa: PLC0415
+
+    with session_scope(ctx.sessions) as s:
+        report = s.get(Report, ctx.payload["report_id"])
+        if report is None or report.project_id != ctx.project_id:
+            raise EngineError("report_missing", "The report no longer exists.")
+        rec = render_and_store(s, ctx.store, report, run_id=ctx.run_id)
+        return {"report_render_id": rec.id, "claims": rec.claims, "evidence": rec.evidence}
+
+
 HANDLERS: dict[str, Handler] = {
     "dataset.import": handle_import,
     "dataset.profile": handle_profile,
@@ -695,6 +708,7 @@ HANDLERS: dict[str, Handler] = {
     "model.train": handle_model_train,
     "model.predict": handle_model_predict,
     "decision.run": handle_decision,
+    "report.render": handle_report_render,
 }
 
 __all__ = ["HANDLERS", "Handler", "Job", "JobContext"]
