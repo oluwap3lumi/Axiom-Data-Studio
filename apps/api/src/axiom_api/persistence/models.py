@@ -595,3 +595,60 @@ class NodeCacheEntry(Base):
     outputs: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), nullable=False)
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class CopilotConversation(Base):
+    """One consented conversation with one AI provider (optional feature, off by default)."""
+
+    __tablename__ = "copilot_conversations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    destination: Mapped[str] = mapped_column(String(253), nullable=False)
+    share_results: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    tokens_in: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    claim_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    busy_since: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class CopilotMessage(Base):
+    """Content exactly as exchanged; ``given`` holds the structured data Axiom supplied."""
+
+    __tablename__ = "copilot_messages"
+    __table_args__ = (UniqueConstraint("conversation_id", "seq", name="uq_copilot_message_seq"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("copilot_conversations.id"), nullable=False
+    )
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    given: Mapped[list[Any]] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class CopilotAction(Base):
+    """Something the copilot asked for; only the user can approve it."""
+
+    __tablename__ = "copilot_actions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("copilot_conversations.id"), nullable=False
+    )
+    tool: Mapped[str] = mapped_column(String(64), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    args: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    delivered: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+    decided_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)

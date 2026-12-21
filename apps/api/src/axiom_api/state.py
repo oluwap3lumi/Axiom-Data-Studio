@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Any
 
 from fastapi import Request
 from sqlalchemy import Engine
@@ -24,6 +25,7 @@ class AppState:
     sessions: sessionmaker[Session]
     store: LocalArtifactStore
     token: str
+    ai_provider: Any = None  # copilot provider, created on first use only
 
     @property
     def limits(self) -> ResourceLimits:

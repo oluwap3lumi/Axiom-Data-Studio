@@ -15,6 +15,22 @@ def _int(name: str, default: int) -> int:
     return default if raw is None or raw == "" else int(raw)
 
 
+def _float(name: str, default: float | None) -> float | None:
+    raw = os.environ.get(name)
+    return float(raw) if raw else default
+
+
+AI_PROVIDERS = ("off", "anthropic", "stub")
+AI_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def _choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
+    raw = os.environ.get(name) or default
+    if raw not in allowed:
+        raise ValueError(f"{name} must be one of: {', '.join(allowed)}")
+    return raw
+
+
 @dataclass(frozen=True)
 class Settings:
     home: Path
@@ -38,6 +54,15 @@ class Settings:
     runner_handlers: str = "axiom_runner.handlers"
     scheduler_enabled: bool = True  # the runner's local scheduler thread
     scheduler_poll_seconds: float = 15.0
+    # Optional AI copilot: "off" (default), "anthropic", or "stub" (tests; not an AI model).
+    ai_provider: str = "off"
+    ai_model: str | None = None
+    ai_effort: str = "medium"
+    ai_fallbacks: bool = True
+    ai_max_tokens: int = 200_000  # per conversation, input + output
+    ai_max_cost_usd: float = 1.0  # per conversation, estimated
+    ai_price_in: float | None = None  # USD per million tokens; default: built-in list price
+    ai_price_out: float | None = None
     service_token: str | None = field(default=None, repr=False)
 
     @property
@@ -64,4 +89,12 @@ class Settings:
             job_memory_mb=_int("AXIOM_JOB_MEMORY_MB", 4096),
             max_concurrent_jobs=_int("AXIOM_MAX_CONCURRENT_JOBS", 1),
             scheduler_enabled=os.environ.get("AXIOM_SCHEDULER", "on") != "off",
+            ai_provider=_choice("AXIOM_AI_PROVIDER", "off", AI_PROVIDERS),
+            ai_model=os.environ.get("AXIOM_AI_MODEL") or None,
+            ai_effort=_choice("AXIOM_AI_EFFORT", "medium", AI_EFFORTS),
+            ai_fallbacks=os.environ.get("AXIOM_AI_FALLBACKS", "on") != "off",
+            ai_max_tokens=_int("AXIOM_AI_MAX_TOKENS", 200_000),
+            ai_max_cost_usd=_float("AXIOM_AI_MAX_COST_USD", 1.0) or 0.0,
+            ai_price_in=_float("AXIOM_AI_PRICE_IN", None),
+            ai_price_out=_float("AXIOM_AI_PRICE_OUT", None),
         )

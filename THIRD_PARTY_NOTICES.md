@@ -14,6 +14,8 @@ Axiom Data Studio is licensed under the Apache License 2.0 (`LICENSE`). **No thi
 |---|---|---|---|
 | DuckDB | MIT | analytical engine | |
 | FastAPI, Starlette, Pydantic, SQLAlchemy, Alembic, uvicorn | MIT / BSD-3-Clause | API, metadata | |
+| anthropic | Apache-2.0 | optional AI copilot (P7.3) | imported only when the copilot is turned on |
+| tzdata | Apache-2.0 | time zones for schedules (P7.2) | |
 | openpyxl, defusedxml | MIT, PSF | XLSX ingestion | |
 | SQLGlot | MIT | SQL workspace policy | |
 | NumPy, SciPy, statsmodels, pandas | BSD-3-Clause | statistical methods (`stats` extra) | NumPy/SciPy wheels bundle OpenBLAS (BSD-3) and runtime libraries under their own permissive licenses |

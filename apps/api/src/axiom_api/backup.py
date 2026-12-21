@@ -67,6 +67,9 @@ COUNT_TABLES = (
     "report_renders",
     "schedules",
     "schedule_occurrences",
+    "copilot_conversations",
+    "copilot_messages",
+    "copilot_actions",
 )
 _CHUNK = 1024 * 1024
 

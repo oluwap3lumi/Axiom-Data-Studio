@@ -16,6 +16,7 @@ from axiom_api.errors import install_handlers
 from axiom_api.routes import (
     analysis,
     artifacts,
+    copilot,
     datasets,
     decisions,
     exports,
@@ -78,6 +79,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         exports,
         reports,
         schedules,
+        copilot,
     ):
         app.include_router(module.router, prefix=API_PREFIX, dependencies=auth)
     return app

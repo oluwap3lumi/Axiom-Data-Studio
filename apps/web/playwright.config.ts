@@ -33,6 +33,6 @@ export default defineConfig({
     timeout: 180_000,
     reuseExistingServer: false,
     stdout: "pipe",
-    env: { AXIOM_HOME: home, AXIOM_API_PORT: String(API_PORT), AXIOM_WEB_PORT: String(WEB_PORT) },
+    env: { AXIOM_HOME: home, AXIOM_API_PORT: String(API_PORT), AXIOM_WEB_PORT: String(WEB_PORT), AXIOM_AI_PROVIDER: "stub" },
   },
 });

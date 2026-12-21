@@ -31,6 +31,9 @@ const env = {
 };
 delete env.AXIOM_SERVICE_TOKEN; // the token file in AXIOM_HOME is authoritative
 
+// Only the API process may see AI provider credentials (optional copilot).
+const envWithoutAi = Object.fromEntries(Object.entries(env).filter(([k]) => !/^ANTHROPIC_/i.test(k)));
+
 function log(tag, msg) {
   process.stdout.write(`[${tag}] ${msg}\n`);
 }
@@ -63,7 +66,7 @@ const nextPkg = createRequire(join(webDir, "package.json")).resolve("next/packag
 const nextBin = join(dirname(nextPkg), "dist", "bin", "next");
 
 const services = [
-  { tag: "api", cmd: "uv", args: ["run", "--locked", "axiom-api"], cwd: root },
+  { tag: "api", cmd: "uv", args: ["run", "--locked", "axiom-api"], cwd: root, env },
   { tag: "runner", cmd: "uv", args: ["run", "--locked", "axiom-runner"], cwd: root },
   {
     tag: "web",
@@ -114,7 +117,7 @@ function shutdown(code) {
 }
 
 for (const svc of services) {
-  const child = spawn(svc.cmd, svc.args, { cwd: svc.cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  const child = spawn(svc.cmd, svc.args, { cwd: svc.cwd, env: svc.env ?? envWithoutAi, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   children.set(svc.tag, child);
   pipe(child.stdout, svc.tag);
   pipe(child.stderr, svc.tag);

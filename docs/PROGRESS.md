@@ -4,7 +4,43 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P6 approved by the owner. P7 in progress:** P7.1 (workflow compiler and export) and P7.2 (reports, scheduling) done; P7.3 (optional AI) and P7.4 (release packaging) follow.
+**P0–P6 approved by the owner. P7 in progress:** P7.1 (workflow compiler and export), P7.2 (reports, scheduling) and P7.3 (optional AI copilot) done; P7.4 (release packaging) follows.
+
+## Session 10 — 2026-12-21 (P7.3: optional AI copilot)
+
+Decision record: [ADR-011](adr/ADR-011-ai-copilot.md). Methods and limits: [docs/methods/copilot.md](methods/copilot.md). The owner chose the Anthropic adapter. New dependency: `anthropic` (Apache-2.0), imported only when the copilot is on.
+
+- [x] **Provider adapter and stub.** Neutral interface; Anthropic through the official SDK; a deterministic stub for tests. Off by default.
+- [x] **Typed tools.** Fourteen tools, schema-validated and limited to one project: inspect metadata and methods, validate and propose a workflow, request a run, read stored results, request sample rows.
+- [x] **Approvals.** Changes, runs, result values and raw rows wait for the user, who sees the exact arguments or data. Each request can be decided once.
+- [x] **Number provenance.** Values are inserted from checksummed artifacts. Numbers that Axiom did not supply are withheld.
+- [x] **Consent, budgets and transparency.** Agreement is tied to provider, model and destination; token, cost and step limits; a view of everything sent.
+- [x] **Interfaces.** Migration `0011_copilot`; API `/copilot/*`; **Copilot** page.
+
+### P7.3 gate evidence (Build.md P7: AI)
+
+| Gate criterion | Evidence |
+|---|---|
+| AI cannot fabricate metrics | A scripted model invents a mean and a p-value, and cites references it was never given: all withheld. The one cited value equals the value at its pointer in the stored artifact. |
+| AI cannot bypass permissions | Runs and workflows do not exist until approved, and run once. Unknown tools, other projects' ids, bad arguments, injected dataset names and claimed approvals have no effect. |
+| AI cannot expose secret data | Cell values are absent from everything sent until a row request is approved. The provider key and service token are absent from requests, API output and logs. No tool reads files or settings. |
+| Provider disabled / no-key path works | Off by default, and the API and runner do not import the SDK. Missing credentials give a clear message. The rest of the test suite runs with no provider. |
+
+### Commands executed (final P7.3 run)
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .` / `ruff format --check .` / `mypy` (strict, 159 files) | pass |
+| `uv run pytest` | **511 passed** |
+| `pnpm check:types` / `lint` / `typecheck` / `test` / `build` | in sync / pass / pass / 24 passed / pass |
+| `pnpm test:e2e` | **15 passed** (adds `p7-copilot`) |
+| `pnpm check:licenses` | OK |
+
+### Known limitations (P7.3)
+
+- **No real model has been called.** The Anthropic adapter is tested only against an offline transport, so live behaviour and answer quality are unverified.
+- The number check is lexical: it does not judge the sentence around a number, and a small whole number can match an unrelated one.
+- Answers arrive whole, not streamed. Conversations cannot be deleted in the app yet.
 
 ## Session 9 (continued) — 2026-12-18 (P7.2: reports and scheduling)
 
@@ -44,6 +80,7 @@ Methods: [docs/methods/reports-and-scheduling.md](methods/reports-and-scheduling
 | `pnpm check:types` / `lint` / `typecheck` / `test` / `build` | in sync / pass / pass / 24 passed / pass |
 | `pnpm test:e2e` | **14 passed** (adds `p7-reports-schedules`) |
 | `pnpm check:licenses` | OK (adds `tzdata`, Apache-2.0) |
+| CI run 50297900372 (`4721ea5`) | **all 5 jobs passed** |
 
 Screenshot review: "1 renders" and "1 artifacts" plurals fixed; the summary field now clears after a report is created; the "Time" label was ambiguous with "Time zone" and is now "Time of day".
 

@@ -13,6 +13,8 @@ dependencies = [
   "alembic>=1.13",
   # IANA time zones for schedules (Windows has no system tz database). Apache-2.0.
   "tzdata>=2024.1",
+  # Optional AI copilot; imported only when AXIOM_AI_PROVIDER=anthropic. Apache-2.0.
+  "anthropic>=2.23,<3",
 ]
 
 [project.scripts]

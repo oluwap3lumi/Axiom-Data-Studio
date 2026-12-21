@@ -2,6 +2,12 @@
 import type { components } from "./schema";
 
 export type Schemas = components["schemas"];
+export type CopilotStatus = Schemas["CopilotStatus"];
+export type CopilotConversation = Schemas["ConversationOut"];
+export type CopilotConversationSummary = Schemas["ConversationSummary"];
+export type CopilotAction = Schemas["CopilotActionOut"];
+export type CopilotSegment = Schemas["CopilotSegment"];
+export type CopilotSent = Schemas["CopilotTransmissions"];
 export type ReportOut = Schemas["ReportOut"];
 export type ReportDefinition = Schemas["ReportDefinition"];
 export type RenderOut = Schemas["RenderOut"];
