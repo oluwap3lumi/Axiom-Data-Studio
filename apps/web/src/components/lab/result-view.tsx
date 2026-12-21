@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { ResultCharts } from "@/components/lab/stat-charts";
-import { Button, ErrorNotice, Panel, Tag } from "@/components/ui";
+import { Button, ErrorNotice, Panel, ScrollArea, Tag } from "@/components/ui";
 import { type AnalysisResultOut, type ResultTable, type WorkflowOut, apiPost } from "@/lib/api/client";
 import { UNDEFINED_MARK, cellText, formatDateTime, formatNumber, shortDigest } from "@/lib/format";
 
@@ -36,7 +36,7 @@ function DataTable({ table, exportHref }: { table: ResultTable; exportHref: stri
   const rows = table.rows.slice(0, MAX_ROWS_SHOWN);
   return (
     <div className="space-y-1">
-      <div className="max-h-96 overflow-auto rounded border border-line">
+      <ScrollArea label={`Table ${table.name}, scrollable`} className="max-h-96 overflow-auto rounded border border-line">
         <table className="w-full border-collapse text-[12px]" aria-label={`Table ${table.name}`}>
           <thead className="sticky top-0 bg-surface-2">
             <tr>
@@ -59,7 +59,7 @@ function DataTable({ table, exportHref }: { table: ResultTable; exportHref: stri
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
       <p className="flex flex-wrap gap-x-3 text-[11px] text-ink-3">
         {table.note && <span>{table.note}</span>}
         {(table.truncated || table.rows.length > MAX_ROWS_SHOWN) && <span>Showing {rows.length} rows{table.truncated ? " (result truncated by the method; counts are exact)" : ""}.</span>}
@@ -285,7 +285,7 @@ export function ResultView({ result, projectId }: { result: AnalysisResultOut; p
             <dt className="text-ink-3">Run</dt>
             <dd className="font-mono">{env.provenance.run_id ?? UNDEFINED_MARK}</dd>
           </dl>
-          <pre className="mt-2 max-h-64 overflow-auto rounded bg-surface-2 p-2 text-[11px]">{JSON.stringify(env.parameters, null, 2)}</pre>
+          <ScrollArea as="pre" label="Parameters" className="mt-2 max-h-64 overflow-auto rounded bg-surface-2 p-2 text-[11px]">{JSON.stringify(env.parameters, null, 2)}</ScrollArea>
         </details>
       </Panel>
     </div>

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./axe";
 import { resolve } from "node:path";
 
 const FIXTURE = resolve(import.meta.dirname, "../../../tests/fixtures/orders_golden.csv");

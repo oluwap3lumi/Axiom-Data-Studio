@@ -1,6 +1,6 @@
 # Axiom Data Studio
 
-Local-first data engineering and analytical workbench. **Status: early development** — Phases P0 (foundation), P1 (ingestion, catalog, quality, automated EDA) and P2 (visual workflows, transformations, SQL workspace, lineage, CLI) are implemented and pass their local gates; CI has not run yet. See [docs/PROGRESS.md](docs/PROGRESS.md) for exactly what works and what does not; [Build.md](Build.md) is the full specification and roadmap (not a list of implemented features).
+Local-first data engineering and analytical workbench. **Status: early development** — Phases P0 to P7 of the roadmap are implemented, for one user on one computer. See [docs/PROGRESS.md](docs/PROGRESS.md) for exactly what works and what does not; [Build.md](Build.md) is the full specification and roadmap (not a list of implemented features).
 
 ## What works today
 
@@ -26,7 +26,11 @@ Local-first data engineering and analytical workbench. **Status: early developme
 - **Reports and schedules (P7.2)**: the **Reports** page assembles stored results (statistics, models, decision runs, workflow outputs) and your own text. Every number in a render is quoted from a checksummed artifact with its method, and **Verify** re-checks it. Export as HTML, JSON or CSV. The **Schedules** page runs a saved workflow revision or renders a report hourly, daily, weekly or monthly in a named time zone (DST-aware). Each occurrence is recorded once, overlapping runs are skipped, and missed times are skipped or run once (your choice). **Schedules run only while the Axiom runner is running** (`pnpm dev`); set `AXIOM_SCHEDULER=off` to disable. See [docs/methods/reports-and-scheduling.md](docs/methods/reports-and-scheduling.md).
 - **AI copilot (P7.3, optional, off by default)**: with `AXIOM_AI_PROVIDER=anthropic` and your own Anthropic credentials, the **Copilot** page helps choose methods, draft workflows and explain stored results. It sees names and types only; you approve every change, run, result value and raw row before it happens or is sent. Values in answers are inserted from stored results, and any other number is withheld. Token and cost limits apply per conversation. Everything else works without it. See [ADR-011](docs/adr/ADR-011-ai-copilot.md) and [docs/methods/copilot.md](docs/methods/copilot.md).
 
-Not yet implemented (later phases in Build.md): release packaging (P7.4), and everything after P7.
+- **Release package (P7.4)**: `corepack pnpm release` builds one zip that runs on Windows, Linux and macOS with uv and Node.js installed. See [install guide](docs/INSTALL.md) and [ADR-012](docs/adr/ADR-012-release-packaging.md).
+
+New here? Follow the [walkthroughs](docs/WALKTHROUGHS.md): four short tours on synthetic data.
+
+Not implemented: a native desktop build, and everything after P7 in Build.md.
 
 ## Requirements
 
@@ -100,11 +104,13 @@ Small golden fixtures with hand-derived expected values: `tests/fixtures/` (e.g.
 | `corepack pnpm check:py` | Ruff lint, Ruff format check, mypy (strict: `axiom_engine`, `axiom_api`, `axiom_runner`), pytest |
 | `corepack pnpm check:types` | OpenAPI → TypeScript drift check (regenerate with `pnpm gen:types`) |
 | `corepack pnpm lint` / `typecheck` / `test` / `build` | ESLint (incl. jsx-a11y), `tsc --noEmit`, Vitest, Next.js production build |
-| `corepack pnpm test:e2e` | Playwright journey against the real launcher in a throwaway workspace (ports 8012/3012) |
+| `corepack pnpm test:e2e` | Playwright journey against the real launcher in a throwaway workspace (ports 8012/3012); also scans pages for accessibility problems (axe-core) |
 | `uv run python scripts/benchmark.py --rows 100000 --rows 1000000` | engine import + profile timing and peak memory |
 | `uv run python scripts/benchmark_api.py --rows 100000 --rows 1000000` | end-to-end upload → import job → profile job timing |
 | `uv run python scripts/benchmark_stats.py [--scenario NAME]` | statistical methods (P3) timing and peak memory on synthetic data |
 | `uv run python scripts/benchmark_ml.py [--scenario NAME]` | model training (P4) timing and peak memory on synthetic data |
+| `node scripts/benchmark_ui.mjs` (after `corepack pnpm build`) | load time and JavaScript size of every page |
+| `corepack pnpm release`, then `uv run python scripts/release_smoke.py dist/<archive>.zip` | build the release archive; install, use, back up and restore from it |
 
 Individual Python tools: `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`, `uv run pytest`.
 

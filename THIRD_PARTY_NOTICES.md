@@ -27,7 +27,7 @@ Axiom Data Studio is licensed under the Apache License 2.0 (`LICENSE`). **No thi
 | Apache ECharts, zrender | Apache-2.0, BSD-3-Clause | charts | |
 | TanStack Query / Table | MIT | UI state, tables | |
 | certifi, pathspec | MPL-2.0 | dev/test transitive deps (httpx, mypy) | unmodified |
-| axe-core | MPL-2.0 | lint-time accessibility rules | unmodified, dev only |
+| axe-core | MPL-2.0 | lint-time accessibility rules and page scans in browser tests | unmodified, dev only |
 | lightningcss | MPL-2.0 | build-time CSS processing | unmodified, build only |
 | caniuse-lite | CC-BY-4.0 | build-time browser data (browserslist) | attribution: caniuse.com |
 

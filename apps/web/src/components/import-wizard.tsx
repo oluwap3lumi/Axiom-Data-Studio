@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { Button, ErrorNotice, Notices, Panel, StateBadge, Tag } from "@/components/ui";
+import { Button, ErrorNotice, Notices, Panel, ScrollArea, StateBadge, Tag } from "@/components/ui";
 import {
   type ColumnSpec,
   type CsvDialect,
@@ -336,7 +336,7 @@ export function ImportWizard({ projectId, onClose }: { projectId: string; onClos
             <>
               <p className="text-[12px] text-ink-3">{inspection.inference_note}</p>
               <Notices items={inspection.warnings ?? []} />
-              <div className="max-h-[420px] overflow-auto rounded-md border border-line">
+              <ScrollArea label="Column schema table" className="max-h-[420px] overflow-auto rounded-md border border-line">
                 <table className="data-table" aria-label="Confirm column schema">
                   <thead>
                     <tr>
@@ -442,7 +442,7 @@ export function ImportWizard({ projectId, onClose }: { projectId: string; onClos
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ScrollArea>
 
               <div className="flex flex-wrap items-end gap-4">
                 <label className="text-[12px] font-semibold text-ink-2">

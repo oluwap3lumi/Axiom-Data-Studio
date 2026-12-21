@@ -35,7 +35,7 @@ export default function ProjectPage() {
       />
       <div className="space-y-5">
         {importing && <ImportWizard projectId={projectId} onClose={() => setImporting(false)} />}
-        <Panel title="Data catalog" bodyClassName="">
+        <Panel title="Data catalog" bodyClassName="overflow-x-auto">
           {datasets.isPending && <Loading />}
           {datasets.error && (
             <div className="p-4">

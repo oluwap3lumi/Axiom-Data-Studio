@@ -6,12 +6,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import Request
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.requests import Request  # not FastAPI: each job process imports this module
 
 from axiom_api.persistence.db import begin_session, make_engine, make_session_factory
-from axiom_api.persistence.migrate import upgrade
 from axiom_api.security import ensure_service_token
 from axiom_api.settings import Settings
 from axiom_engine.execution.context import ResourceLimits
@@ -38,6 +37,9 @@ class AppState:
         settings.home.mkdir(parents=True, exist_ok=True)
         engine = make_engine(settings.database_path)
         if migrate:
+            # Slow to import, and job processes never migrate.
+            from axiom_api.persistence.migrate import upgrade  # noqa: PLC0415
+
             upgrade(engine)
         return cls(
             settings=settings,

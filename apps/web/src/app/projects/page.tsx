@@ -66,7 +66,7 @@ export default function ProjectsPage() {
     <>
       <PageHeader title="Projects" subtitle="Each project owns its datasets, immutable versions, runs and artifacts." />
       <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-        <Panel title="All projects" bodyClassName="">
+        <Panel title="All projects" bodyClassName="overflow-x-auto">
           {projects.isPending && <Loading />}
           {projects.error && (
             <div className="p-4">

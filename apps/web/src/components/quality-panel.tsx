@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
-import { Button, EmptyState, ErrorNotice, Loading, Panel, StateBadge, Tag } from "@/components/ui";
+import { Button, EmptyState, ErrorNotice, Loading, Panel, ScrollArea, StateBadge, Tag } from "@/components/ui";
 import { ApiError, type DatasetVersion, type Job, type QualityRule, type RuleResult, apiPost, downloadUrl } from "@/lib/api/client";
 import { keys, useJob, useQuality } from "@/lib/api/hooks";
 import { UNDEFINED_MARK, cellText, formatCount, formatDateTime, formatRate } from "@/lib/format";
@@ -319,7 +319,7 @@ export function QualityPanel({ v }: { v: DatasetVersion }) {
             <span className="font-semibold text-ok">{res.passed} passed</span> · <span className="font-semibold text-danger">{res.failed} failed</span> ·{" "}
             <span className="text-ink-3">{res.not_evaluated} not evaluated</span> · {formatCount(res.row_count)} rows. Counts are exact; evidence is capped.
           </p>
-          <div className="overflow-auto">
+          <ScrollArea label="Quality results, scrollable" className="overflow-auto">
             <table className="data-table" aria-label="Quality results">
               <thead>
                 <tr>
@@ -349,7 +349,7 @@ export function QualityPanel({ v }: { v: DatasetVersion }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollArea>
         </Panel>
       )}
     </div>

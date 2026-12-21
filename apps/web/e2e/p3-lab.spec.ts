@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, test } from "@playwright/test";
+import { type APIRequestContext, expect, test } from "./axe";
 
 const BASE = "http://127.0.0.1:3012";
 const H = { origin: BASE, "x-axiom-csrf": "1" };

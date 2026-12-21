@@ -58,6 +58,7 @@ known-first-party = ["axiom_engine", "axiom_cli", "axiom_api", "axiom_runner", "
 "apps/api/src/axiom_api/routes/schedules.py" = ["E501"]
 "apps/api/src/axiom_api/routes/reports.py" = ["E501"]
 "apps/api/src/axiom_api/routes/copilot.py" = ["E501"]
+"scripts/release_smoke.py" = ["S101"]
 "apps/api/src/axiom_api/services/reports.py" = ["E501"]  # HTML templates
 "packages/engine/src/axiom_engine/compiler/bundle.py" = ["E501"]  # generated-code templates
 "packages/engine/src/axiom_engine/sdk.py" = ["E501"]  # long user-facing messages

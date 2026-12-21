@@ -5,7 +5,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { Button, ErrorNotice, Panel } from "@/components/ui";
+import { Button, ErrorNotice, Panel, ScrollArea } from "@/components/ui";
 import { type DecisionModelOut, type OptimizationModel, apiPost } from "@/lib/api/client";
 
 const cls = "h-8 w-full rounded border border-line-strong bg-surface px-2 text-[13px] text-ink";
@@ -113,7 +113,7 @@ export function NewModel({ projectId, onCreated }: { projectId: string; onCreate
             </fieldset>
             <fieldset>
               <legend className="text-[12px] font-semibold text-ink-2">Activities (value per unit, use of each resource per unit)</legend>
-              <div className="overflow-x-auto">
+              <ScrollArea label="Activities table" className="overflow-x-auto">
                 <table className="text-[12px]" aria-label="Activities">
                   <thead className="text-ink-3">
                     <tr>
@@ -152,7 +152,7 @@ export function NewModel({ projectId, onCreated }: { projectId: string; onCreate
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollArea>
               <div className="mt-1 flex items-center gap-2">
                 <Button onClick={() => setRows([...rows, { name: "", value: "", usage: {}, max: "", integer: false }])}>Add activity</Button>
                 <label className="flex items-center gap-1 text-[12px]">

@@ -5,7 +5,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { Button, ErrorNotice, Panel, Tag } from "@/components/ui";
+import { Button, ErrorNotice, Panel, ScrollArea, Tag } from "@/components/ui";
 import { type QualCode, type QualCodebook, apiPost } from "@/lib/api/client";
 import { formatDateTime } from "@/lib/format";
 
@@ -79,7 +79,7 @@ export function CodebookPanel({ projectId, book }: { projectId: string; book: Qu
       >
         {codes.length === 0 && <p className="text-[13px] text-ink-3">No codes yet. Add the first one below.</p>}
         {codes.length > 0 && (
-          <div className="overflow-x-auto">
+          <ScrollArea label="Codes, scrollable" className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-[12px]" aria-label="Codes">
               <thead className="text-ink-3">
                 <tr>
@@ -125,7 +125,7 @@ export function CodebookPanel({ projectId, book }: { projectId: string; book: Qu
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollArea>
         )}
         <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
           <input aria-label="New code name" placeholder="New code" className={cls} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />

@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { EChart, type Tokens, axisCommon, tooltip } from "@/components/charts";
 import { ResultView } from "@/components/lab/result-view";
 import { PageHeader } from "@/components/shell";
-import { Button, EmptyState, ErrorNotice, Loading, Panel, StateBadge, Tabs, Tag } from "@/components/ui";
+import { Button, EmptyState, ErrorNotice, Loading, Panel, ScrollArea, StateBadge, Tabs, Tag } from "@/components/ui";
 import { type Job, type SimulationResult, type TemplateInfo, TERMINAL_JOB_STATES, apiGet, apiPost } from "@/lib/api/client";
 import { useAnalysisResult, useAnalysisResults, useDatasets, useJob, useProject } from "@/lib/api/hooks";
 import { formatDateTime, formatNumber } from "@/lib/format";
@@ -339,7 +339,7 @@ export default function MechanisticPage() {
                   </Button>
                   {review && (
                     <div className="space-y-2">
-                      <pre className="max-h-56 overflow-auto rounded bg-surface-2 p-2 text-[11px]" aria-label="Calibration configuration">{JSON.stringify(fitConfig, null, 2)}</pre>
+                      <ScrollArea as="pre" label="Calibration configuration" className="max-h-56 overflow-auto rounded bg-surface-2 p-2 text-[11px]">{JSON.stringify(fitConfig, null, 2)}</ScrollArea>
                       <Button variant="primary" disabled={jobActive} onClick={runFit}>
                         Calibrate
                       </Button>

@@ -89,6 +89,34 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  release:
+    name: Release package · ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # Built and tested only: the archive is not uploaded or published.
+      - name: Build the archive
+        run: uv run --locked python scripts/release.py
+      - name: Install, run, back up and restore from the archive
+        run: uv run --locked python scripts/release_smoke.py dist/axiom-data-studio-0.1.0.zip
+
   supply-chain:
     name: Dependency vulnerabilities + licenses
     runs-on: ubuntu-latest

@@ -8,7 +8,7 @@ import { useState } from "react";
 
 import { ModelView } from "@/components/models/model-view";
 import { PageHeader } from "@/components/shell";
-import { Button, EmptyState, ErrorNotice, Loading, Panel, StateBadge, Tag } from "@/components/ui";
+import { Button, EmptyState, ErrorNotice, Loading, Panel, ScrollArea, StateBadge, Tag } from "@/components/ui";
 import { type Job, TERMINAL_JOB_STATES, apiPost } from "@/lib/api/client";
 import { useDatasets, useJob, useModel, useModelTypes, useModels, useProject } from "@/lib/api/hooks";
 import { formatDateTime, formatNumber } from "@/lib/format";
@@ -309,7 +309,7 @@ export default function ModelsPage() {
                   <p className="text-ink-2">
                     This exact configuration will run on <strong>{dataset?.name}</strong> v{dataset?.latest_version?.version_number}. Preprocessing is fitted on training rows only; the test set is used once, after selection.
                   </p>
-                  <pre className="max-h-64 overflow-auto rounded bg-surface-2 p-2 text-[11px]" aria-label="Training configuration">{JSON.stringify(config, null, 2)}</pre>
+                  <ScrollArea as="pre" label="Training configuration" className="max-h-64 overflow-auto rounded bg-surface-2 p-2 text-[11px]">{JSON.stringify(config, null, 2)}</ScrollArea>
                   <div className="flex gap-2">
                     <Button variant="primary" disabled={jobActive} onClick={train}>
                       Train

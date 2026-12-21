@@ -20,7 +20,7 @@ import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { PreviewTable } from "@/components/preview-table";
 import { ExportBundleButton } from "@/components/workflow/export-button";
-import { Button, ErrorNotice, StateBadge, Tabs, Tag } from "@/components/ui";
+import { Button, ErrorNotice, ScrollArea, StateBadge, Tabs, Tag } from "@/components/ui";
 import {
   type Job,
   type NodeRunOut,
@@ -43,6 +43,8 @@ import { type ColumnContext, type JsonSchema, SchemaForm } from "./schema-form";
 
 const nodeTypesMap = { axiom: NodeCard };
 type SaveState = "saved" | "dirty" | "saving" | "error";
+
+const inspectorSelect = "mt-0.5 h-8 w-full rounded border border-line-strong bg-surface px-2 text-[12px] text-ink";
 
 function key(t: string, v: number) {
   return `${t}@${v}`;
@@ -249,6 +251,16 @@ function Editor({ workflow, projectId }: { workflow: WorkflowOut; projectId: str
     [setEdges],
   );
 
+  /** Connect one input to `node.port`, replacing its current connection; "" disconnects it. */
+  const connectInput = (target: string, targetHandle: string, from: string) =>
+    setEdges((eds) => {
+      const rest = eds.filter((e) => !(e.target === target && e.targetHandle === targetHandle));
+      const dot = from.lastIndexOf(".");
+      if (dot < 0) return rest;
+      const [source, sourceHandle] = [from.slice(0, dot), from.slice(dot + 1)];
+      return addEdge({ source, sourceHandle, target, targetHandle, id: `${source}.${sourceHandle}->${target}.${targetHandle}` }, rest);
+    });
+
   const addNode = useCallback(
     (info: NodeTypeInfo, position?: { x: number; y: number }) => {
       const base = info.type.split(".").pop() ?? "node";
@@ -403,7 +415,20 @@ function Editor({ workflow, projectId }: { workflow: WorkflowOut; projectId: str
           </ReactFlow>
         </div>
         <aside className="w-80 shrink-0 overflow-auto border-l border-line p-3" aria-label="Inspector">
-          {!sel && <p className="text-[12px] text-ink-3">Select a node to configure it, or add one from the palette. Drag from an output handle to a matching input to connect.</p>}
+          {nodes.length > 0 && (
+            <label className="mb-3 block text-[12px] text-ink-2">
+              Step to configure
+              <select className={inspectorSelect} value={selected ?? ""} onChange={(e) => setSelected(e.target.value || null)}>
+                <option value="">None selected</option>
+                {nodes.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.id} · {n.data.info?.title ?? n.data.spec.type}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!sel && <p className="text-[12px] text-ink-3">Select a node to configure it, or add one from the palette. Connect nodes by dragging from an output handle to a matching input, or choose the input here.</p>}
           {sel && (
             <div className="space-y-3">
               <div>
@@ -417,6 +442,25 @@ function Editor({ workflow, projectId }: { workflow: WorkflowOut; projectId: str
                 <p key={i} role="alert" className="rounded border border-danger/40 bg-danger-soft px-2 py-1 text-[12px] text-danger">
                   {e.message} <span className="font-mono text-[10px] text-ink-3">{e.code}</span>
                 </p>
+              ))}
+              {/* The same connections as on the canvas, without dragging. */}
+              {sel.data.info?.inputs.map((port) => (
+                <label key={port.name} className="block text-[12px] text-ink-2">
+                  Input “{port.name}” from
+                  <select
+                    className={inspectorSelect}
+                    value={edges.filter((e) => e.target === sel.id && e.targetHandle === port.name).map((e) => `${e.source}.${e.sourceHandle}`)[0] ?? ""}
+                    onChange={(e) => connectInput(sel.id, port.name, e.target.value)}
+                  >
+                    <option value="">Not connected</option>
+                    {nodes
+                      .filter((n) => n.id !== sel.id)
+                      .flatMap((n) => (n.data.info?.outputs ?? []).filter((o) => o.port_type === port.port_type).map((o) => `${n.id}.${o.name}`))
+                      .map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                  </select>
+                </label>
               ))}
               {sel.data.spec.type === "dataset.source" ? (
                 <SourceConfig projectId={projectId} config={sel.data.spec.config as Record<string, unknown>} onChange={(c) => updateConfig(sel.id, c)} />
@@ -442,7 +486,7 @@ function Editor({ workflow, projectId }: { workflow: WorkflowOut; projectId: str
                 <div className="space-y-1 text-[12px]">
                   {sqlExport.supported ? (
                     <>
-                      <pre className="max-h-64 overflow-auto rounded border border-line bg-surface-2 p-2 font-mono text-[11px]">{sqlExport.sql}</pre>
+                      <ScrollArea as="pre" label="Generated SQL" className="max-h-64 overflow-auto rounded border border-line bg-surface-2 p-2 font-mono text-[11px]">{sqlExport.sql}</ScrollArea>
                       <ul className="list-disc pl-4 text-[11px] text-ink-3">
                         {sqlExport.limitations.map((l) => (
                           <li key={l}>{l}</li>
@@ -560,7 +604,7 @@ function Editor({ workflow, projectId }: { workflow: WorkflowOut; projectId: str
                 {Object.keys(selRun.diagnostics).length > 0 && (
                   <details>
                     <summary className="cursor-pointer text-ink-2">Diagnostics</summary>
-                    <pre className="mt-1 max-h-40 overflow-auto font-mono text-[11px]">{JSON.stringify(selRun.diagnostics, null, 2)}</pre>
+                    <ScrollArea as="pre" label="Diagnostics" className="mt-1 max-h-40 overflow-auto font-mono text-[11px]">{JSON.stringify(selRun.diagnostics, null, 2)}</ScrollArea>
                   </details>
                 )}
                 {selRun.outputs.some((o) => o.port_type === "table") && (

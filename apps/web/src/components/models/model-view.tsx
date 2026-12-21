@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { ActualVsPredicted, ForecastChart, ImportanceBars, RocCurve } from "@/components/models/model-charts";
-import { Button, ErrorNotice, Notices, Panel, StateBadge, Tag } from "@/components/ui";
+import { Button, ErrorNotice, Notices, Panel, ScrollArea, StateBadge, Tag } from "@/components/ui";
 import { type CandidateResult, type Dataset, type Job, type MetricValue, type ModelVersionOut, TERMINAL_JOB_STATES, apiPost } from "@/lib/api/client";
 import { useJob, useModelPredictions } from "@/lib/api/hooks";
 import { UNDEFINED_MARK, cellText, formatDateTime, formatNumber, shortDigest } from "@/lib/format";
@@ -30,7 +30,7 @@ function metricText(m: MetricValue | undefined): string {
 function Table({ name, columns, rows, note }: { name: string; columns: string[]; rows: unknown[][]; note?: string | null }) {
   return (
     <div className="space-y-1">
-      <div className="max-h-80 overflow-auto rounded border border-line">
+      <ScrollArea label={`${name}, scrollable`} className="max-h-80 overflow-auto rounded border border-line">
         <table className="w-full border-collapse text-[12px]" aria-label={name}>
           <thead className="sticky top-0 bg-surface-2">
             <tr>
@@ -53,7 +53,7 @@ function Table({ name, columns, rows, note }: { name: string; columns: string[];
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
       {note && <p className="text-[11px] text-ink-3">{note}</p>}
     </div>
   );
@@ -63,7 +63,7 @@ function Candidates({ cands, task, primary }: { cands: CandidateResult[]; task: 
   const names = Array.from(new Set(cands.flatMap((c) => (c.test ?? []).map((m) => m.name))));
   const heldOut = task === "forecast" ? "backtest" : task === "clustering" ? "" : "test";
   return (
-    <div className="overflow-auto rounded border border-line">
+    <ScrollArea label="Candidate models, scrollable" className="overflow-auto rounded border border-line">
       <table className="w-full border-collapse text-[12px]" aria-label="Candidate models">
         <thead className="bg-surface-2">
           <tr>
@@ -107,7 +107,7 @@ function Candidates({ cands, task, primary }: { cands: CandidateResult[]; task: 
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollArea>
   );
 }
 

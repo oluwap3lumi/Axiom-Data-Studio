@@ -63,11 +63,11 @@ function ProjectNav({ projectId, pathname }: { projectId: string; pathname: stri
   const project = useProject(projectId);
   const catalog = `/projects/${projectId}`;
   return (
-    <div className="mt-5">
+    <div className="mt-2 md:mt-5">
       <p className="truncate px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-3" title={project.data?.name}>
         {project.data?.name ?? "Project"}
       </p>
-      <nav aria-label="Project" className="mt-1 space-y-0.5">
+      <nav aria-label="Project" className="mt-1 flex flex-wrap gap-0.5 md:block md:space-y-0.5">
         <NavLink href={catalog} active={pathname === catalog || pathname.startsWith(`${catalog}/datasets`)}>
           Data catalog
         </NavLink>
@@ -113,11 +113,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const params = useParams<{ projectId?: string }>();
   return (
-    <div className="flex min-h-screen">
+    <div className="min-h-screen md:flex">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
         Skip to content
       </a>
-      <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col border-r border-line bg-surface px-2 py-3">
+      {/* A side bar on wide windows; a top bar on narrow or zoomed-in ones, so content keeps its width. */}
+      <aside className="border-b border-line bg-surface px-2 py-3 md:sticky md:top-0 md:flex md:h-screen md:w-56 md:shrink-0 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r">
         <Link href="/projects" className="flex items-center gap-2 px-3 pb-3">
           <span aria-hidden className="grid h-6 w-6 place-items-center rounded bg-accent font-mono text-[12px] font-bold text-accent-ink">
             Ax
@@ -133,12 +134,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </NavLink>
         </nav>
         {params.projectId && <ProjectNav projectId={params.projectId} pathname={pathname} />}
-        <div className="mt-auto space-y-2 px-3">
+        <div className="mt-2 flex items-center justify-between gap-2 px-3 md:mt-auto md:block md:space-y-2">
           <p className="text-[11px] leading-snug text-ink-3">Local workspace · loopback only</p>
           <ThemeToggle />
         </div>
       </aside>
-      <main id="main" className="min-w-0 flex-1 px-6 py-5">
+      <main id="main" className="min-w-0 flex-1 px-4 py-5 md:px-6">
         {children}
       </main>
     </div>

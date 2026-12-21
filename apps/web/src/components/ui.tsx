@@ -1,6 +1,6 @@
 "use client";
 
-import { type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode, useId, useRef } from "react";
+import { type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent, type ReactNode, useId, useRef } from "react";
 
 import { ApiError } from "@/lib/api/client";
 
@@ -22,7 +22,7 @@ export function Button({
     <button
       type="button"
       {...props}
-      className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTS[variant]} ${className}`}
+      className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTS[variant]} ${className}`}
     />
   );
 }
@@ -44,7 +44,7 @@ export function Panel({
   return (
     <section aria-labelledby={title ? headingId : undefined} className={`rounded-lg border border-line bg-surface ${className}`}>
       {(title || actions) && (
-        <header className="flex min-h-11 items-center justify-between gap-3 border-b border-line px-4 py-2">
+        <header className="flex min-h-11 flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-2">
           {title && (
             <h2 id={headingId} className="text-[13px] font-semibold tracking-wide text-ink">
               {title}
@@ -53,9 +53,25 @@ export function Panel({
           {actions && <div className="flex items-center gap-2">{actions}</div>}
         </header>
       )}
-      <div className={bodyClassName}>{children}</div>
+      {/overflow-(x-)?auto/.test(bodyClassName) ? (
+        <ScrollArea labelledBy={title ? headingId : undefined} className={bodyClassName}>
+          {children}
+        </ScrollArea>
+      ) : (
+        <div className={bodyClassName}>{children}</div>
+      )}
     </section>
   );
+}
+
+/** A scrolling block of read-only content. It takes keyboard focus so arrow keys can scroll it. */
+export function ScrollArea({
+  as: Element = "div",
+  label,
+  labelledBy,
+  ...props
+}: HTMLAttributes<HTMLElement> & { as?: "div" | "pre"; label?: string; labelledBy?: string }) {
+  return <Element role="group" tabIndex={0} aria-label={label} aria-labelledby={labelledBy} {...props} />;
 }
 
 const STATE_STYLE: Record<string, string> = {
@@ -180,7 +196,7 @@ export function Tabs<T extends string>({
     }
   };
   return (
-    <div role="tablist" aria-label={label} className="flex gap-1 border-b border-line">
+    <div role="tablist" aria-label={label} className="flex flex-wrap gap-1 border-b border-line">
       {tabs.map((t, i) => {
         const selected = t.id === active;
         return (

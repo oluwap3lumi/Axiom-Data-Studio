@@ -16,7 +16,7 @@ export function JobsPanel({ projectId }: { projectId: string }) {
   const jobs = useProjectJobs(projectId);
   const action = useJobAction(projectId);
   return (
-    <Panel title="Recent runs" bodyClassName="">
+    <Panel title="Recent runs" bodyClassName="overflow-x-auto">
       {jobs.error && (
         <div className="p-3">
           <ErrorNotice error={jobs.error} onRetry={() => jobs.refetch()} />

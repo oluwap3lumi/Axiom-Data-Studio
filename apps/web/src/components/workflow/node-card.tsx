@@ -73,6 +73,7 @@ function NodeCardImpl({ data, selected }: NodeProps<AxiomNode>) {
           type="target"
           position={Position.Left}
           style={{ top: 38 + 11 + i * 22, background: PORT_COLOR[p.port_type] ?? "var(--ink-3)", width: 10, height: 10 }}
+          role="img"
           aria-label={`${p.name} input (${p.port_type})`}
         />
       ))}
@@ -83,6 +84,7 @@ function NodeCardImpl({ data, selected }: NodeProps<AxiomNode>) {
           type="source"
           position={Position.Right}
           style={{ top: 38 + 11 + i * 22, background: PORT_COLOR[p.port_type] ?? "var(--ink-3)", width: 10, height: 10 }}
+          role="img"
           aria-label={`${p.name} output (${p.port_type})`}
         />
       ))}

@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { DagView } from "@/components/causal/dag-view";
 import { ResultView } from "@/components/lab/result-view";
 import { PageHeader } from "@/components/shell";
-import { Button, EmptyState, ErrorNotice, Loading, Panel, StateBadge, Tabs, Tag } from "@/components/ui";
+import { Button, EmptyState, ErrorNotice, Loading, Panel, ScrollArea, StateBadge, Tabs, Tag } from "@/components/ui";
 import { type Job, TERMINAL_JOB_STATES, apiPost } from "@/lib/api/client";
 import { useAnalysisResult, useAnalysisResults, useDatasets, useJob, useProject, useStatMethods } from "@/lib/api/hooks";
 import { formatDateTime } from "@/lib/format";
@@ -311,7 +311,7 @@ export default function CausalPage() {
             </Panel>
             {review && (
               <Panel title="Review before running">
-                <pre className="max-h-64 overflow-auto rounded bg-surface-2 p-2 text-[11px]" aria-label="Causal configuration">{JSON.stringify(config, null, 2)}</pre>
+                <ScrollArea as="pre" label="Causal configuration" className="max-h-64 overflow-auto rounded bg-surface-2 p-2 text-[11px]">{JSON.stringify(config, null, 2)}</ScrollArea>
                 <div className="mt-2 flex gap-2">
                   <Button variant="primary" disabled={jobActive} onClick={run}>
                     Identify and estimate

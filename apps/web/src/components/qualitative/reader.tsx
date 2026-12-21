@@ -119,7 +119,8 @@ export function Reader({ projectId, documentId, codebook }: { projectId: string;
           ))}
         </p>
         {/* Only document text may be inside this element: offsets are measured from it. */}
-        <div ref={body} role="document" aria-label="Document text" className="max-h-[480px] overflow-auto whitespace-pre-wrap rounded border border-line p-3 text-[14px] leading-7 text-ink">
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- required to scroll by keyboard (WCAG 2.1.1) */}
+        <div ref={body} tabIndex={0} role="document" aria-label="Document text" className="max-h-[480px] overflow-auto whitespace-pre-wrap rounded border border-line p-3 text-[14px] leading-7 text-ink">
           {segments(text, shown).map((s, i) =>
             s.spans.length === 0 ? (
               <span key={i}>{s.text}</span>

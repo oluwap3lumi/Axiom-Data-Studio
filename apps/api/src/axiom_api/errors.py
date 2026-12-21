@@ -7,15 +7,17 @@ server-side with the request id and returned as a generic ``internal_error``.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from axiom_engine.errors import EngineError
+
+if TYPE_CHECKING:  # job processes import this module and have no use for FastAPI
+    from fastapi import FastAPI
 
 log = logging.getLogger("axiom.api")
 
@@ -63,6 +65,8 @@ def error_response(
 
 
 def install_handlers(app: FastAPI) -> None:
+    from fastapi.exceptions import RequestValidationError  # noqa: PLC0415
+
     @app.exception_handler(ApiError)
     async def _api_error(request: Request, exc: ApiError) -> JSONResponse:
         return error_response(request, exc.status, exc.code, exc.message, exc.details)

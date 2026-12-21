@@ -17,6 +17,7 @@
     "check:types": "node scripts/api-types.mjs check",
     "check:py": "node scripts/check-py.mjs",
     "demo:seed": "uv run python examples/synthetic/commercial.py --out examples/data --rows 1000 --seed 42",
+    "release": "uv run python scripts/release.py",
     "check:licenses": "node scripts/check-licenses.mjs"
   },
   "license": "Apache-2.0"

@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, test } from "@playwright/test";
+import { type APIRequestContext, expect, test } from "./axe";
 
 const H = { origin: "http://127.0.0.1:3012", "x-axiom-csrf": "1" };
 const SHOTS = process.env.AXIOM_E2E_SHOTS;

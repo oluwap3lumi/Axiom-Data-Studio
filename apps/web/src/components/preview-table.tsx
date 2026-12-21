@@ -3,7 +3,7 @@
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 
-import { Button, ErrorNotice, Loading } from "@/components/ui";
+import { Button, ErrorNotice, Loading, ScrollArea } from "@/components/ui";
 import { usePreview } from "@/lib/api/hooks";
 import { cellText, formatCount } from "@/lib/format";
 
@@ -81,7 +81,7 @@ export function PreviewTable({ versionId, basePath }: { versionId: string; baseP
           </Button>
         </span>
       </div>
-      <div className="max-h-[560px] overflow-auto rounded-md border border-line" aria-busy={preview.isFetching}>
+      <ScrollArea label="Data preview, scrollable" className="max-h-[560px] overflow-auto rounded-md border border-line" aria-busy={preview.isFetching}>
         <table className="data-table text-[12px]" aria-label="Data preview">
           <thead>
             {table.getHeaderGroups().map((group) => (
@@ -110,7 +110,7 @@ export function PreviewTable({ versionId, basePath }: { versionId: string; baseP
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
     </div>
   );
 }

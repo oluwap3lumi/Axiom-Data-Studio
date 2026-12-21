@@ -4,7 +4,78 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P6 approved by the owner. P7 in progress:** P7.1 (workflow compiler and export), P7.2 (reports, scheduling) and P7.3 (optional AI copilot) done; P7.4 (release packaging) follows.
+**P0–P6 approved by the owner. P7 is implemented (P7.1 to P7.4) and awaits owner approval.** P8 has not been started.
+
+## Session 11 — 2026-12-21 (P7.4: release, accessibility, performance, walkthroughs)
+
+Decision record: [ADR-012](adr/ADR-012-release-packaging.md). User documents: [INSTALL.md](INSTALL.md), [WALKTHROUGHS.md](WALKTHROUGHS.md). New development dependency: `axe-core` (MPL-2.0, tests only).
+
+- [x] **Release package.** `pnpm release` builds one zip: wheels, hash-locked requirements, built UI, launcher, documents, demo file, licences, and a manifest with the SHA-256 of every file. Nothing is published.
+- [x] **Launcher.** `axiom.cmd` / `axiom.sh` install on first start, start all services, open the browser and stop cleanly. Data is kept outside the program folder.
+- [x] **Installation, backup and restore documented and tested.** `scripts/release_smoke.py` runs them from the unpacked archive, in a folder whose name has spaces.
+- [x] **Accessibility review.** See below.
+- [x] **Performance review.** See below.
+- [x] **Walkthroughs.** Four tours on synthetic data. `walkthroughs.spec.ts` performs them and checks numbers computed outside Axiom.
+- [ ] **Native desktop build:** not done. It is optional in Build.md; reasons are in ADR-012.
+
+### Release evidence
+
+- Archive: 6.4 MB, 1,657 files. Smoke test passed on Windows: file hashes, first start (28 s, with Python packages already in uv's download cache), project, import, analysis, copilot off, backup, verify, restore, restart on the restored data (6.5 s) and clean stop.
+- Reproducibility: two builds of the same source on one machine differ in five files: four with random keys that Next.js generates, plus the manifest that lists their hashes. All other files are identical, so **the archive is not byte-identical**; see ADR-012.
+
+### Accessibility review (WCAG 2.2 A and AA, automated with axe-core 4.14.1, plus keyboard and zoom checks)
+
+Every page is scanned in light and dark themes, first with only a dataset imported. The last page of every E2E flow is scanned again, when it shows real results. Problems found and fixed:
+
+| Problem | Fix |
+|---|---|
+| Workflow steps could be connected only by dragging, and selected only by clicking | The inspector has a step list and an input menu for every port |
+| Checkboxes and some text buttons were smaller than 24 px | Minimum target height set for the whole app |
+| Scrolling tables and code blocks could not be reached with the keyboard | A shared scroll area that takes focus |
+| At 200% zoom several pages scrolled sideways | The side bar becomes a top bar on narrow windows; tables scroll in their own area |
+| Labels of connection points were ignored by screen readers | A valid role was added |
+
+Not covered: no test with a real screen reader or with disabled users. The workflow canvas keeps its two-dimensional layout when zoomed. Automated scans find only part of all accessibility problems.
+
+### Performance review (i7-10510U 4C/8T, 15.8 GiB, Windows 11, Python 3.11.17, Node 24.20.0, Chromium 159)
+
+- **Pages** (`scripts/benchmark_ui.mjs`; production build, 100,000-row dataset, 3 loads each, empty cache): median 0.24 to 0.62 s until the page is idle, with 152 to 371 KiB of JavaScript. The dataset profile is the slowest page. One of three loads of the Models page took 2.8 s; the cause was not found.
+- **Engine:** no regression. Import and exact profile take 0.81 s for 100,000 rows and 3.45 s for 1,000,000. All 12 statistics scenarios are within 10% of the P3 figures, or faster.
+- **Import to finished profile, through the API and runner:** 6.1 s for 100,000 rows and 9.5 s for 1,000,000. The P1 figures (1.5 s and 4.4 s) predate the separate process that now runs each job. Starting it costs 2 to 3 s per job. Job processes no longer load the web framework or migration tool, which cut the 100,000-row time from 7.0 to 6.1 s (one run each).
+- The P4 model-training benchmarks were not repeated; that code has not changed.
+
+### Defects found and fixed during P7.4
+
+- Job processes imported FastAPI and Alembic without using them (above). A test now prevents this.
+- The first walkthrough imported money as a float, so a total showed as 172310.44999999995. The product was right to show it; the guide now uses the decimal type.
+
+### Commands executed (final P7.4 run)
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .` / `ruff format --check .` / `mypy` (strict, 159 files) | pass |
+| `uv run pytest` (run as two parallel halves) | **512 passed** (98 + 414) |
+| `pnpm check:types` / `lint` / `typecheck` / `test` / `build` | in sync / pass / pass / 24 passed / pass |
+| `pnpm test:e2e` (production build) | **19 passed** (adds accessibility and walkthroughs) |
+| `pnpm check:licenses` | OK |
+
+CI for P7.3 (`bddb89d`, run 50759912401): all 5 jobs passed. The CI result for P7.4 is recorded in the next commit.
+
+### P7 gate (Build.md)
+
+| Criterion | Evidence |
+|---|---|
+| Re-import a portable workflow into a clean workspace | P7.1 entry |
+| Exported Python and notebook run, and outputs match | P7.1 entry |
+| Supported SQL matches the engine; unsupported nodes are flagged | P7.1 entry |
+| Schedule restart and idempotency | P7.2 entry |
+| Reports trace each claim to artifact and method | P7.2 entry |
+| AI cannot fabricate metrics, bypass permissions or expose secrets; works without a provider | P7.3 entry |
+
+### Known limitations (P7.4)
+
+- The archive is not signed. Linux is tested in CI only, and macOS is not tested.
+- The first start needs the internet, and uv and Node.js must be installed.
 
 ## Session 10 — 2026-12-21 (P7.3: optional AI copilot)
 

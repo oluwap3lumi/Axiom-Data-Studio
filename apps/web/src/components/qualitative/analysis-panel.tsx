@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
-import { Button, ErrorNotice, Loading, Panel } from "@/components/ui";
+import { Button, ErrorNotice, Loading, Panel, ScrollArea } from "@/components/ui";
 import { type Dataset, type QualAnalysis, type QualCodebook, type QualMixed, apiGet, apiPost } from "@/lib/api/client";
 
 const cls = "h-8 w-full rounded border border-line-strong bg-surface px-2 text-[13px] text-ink";
@@ -70,7 +70,7 @@ export function AnalysisPanel({ projectId, book, attributes, datasets }: { proje
                 <option value="overlap">overlapping passages</option>
               </select>
             </label>
-            <div className="overflow-x-auto">
+            <ScrollArea label="Co-occurrence, scrollable" className="overflow-x-auto">
               <table className="text-[12px]" aria-label="Co-occurrence matrix">
                 <thead>
                   <tr>
@@ -99,7 +99,7 @@ export function AnalysisPanel({ projectId, book, attributes, datasets }: { proje
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollArea>
             <p className="text-[12px] text-ink-3">
               Shaded diagonal: {unit === "document" ? "documents with the code" : "passages with the code"}. Based on {a.approved_annotations} approved passages in {a.documents} documents (latest versions).
             </p>
@@ -116,7 +116,8 @@ export function AnalysisPanel({ projectId, book, attributes, datasets }: { proje
           ))}
         </select>
         {a && a.levels.length > 0 && (
-          <div className="mt-2 overflow-x-auto">
+          <div className="mt-2">
+          <ScrollArea label="Codes by attribute, scrollable" className="overflow-x-auto">
             <table className="text-[12px]" aria-label="Codes by attribute">
               <thead>
                 <tr>
@@ -149,6 +150,7 @@ export function AnalysisPanel({ projectId, book, attributes, datasets }: { proje
                 ))}
               </tbody>
             </table>
+          </ScrollArea>
             <p className="mt-1 text-[12px] text-ink-3">Documents with the code, and their share of that group&apos;s documents. Descriptive only: interviewees are rarely a random sample.</p>
           </div>
         )}

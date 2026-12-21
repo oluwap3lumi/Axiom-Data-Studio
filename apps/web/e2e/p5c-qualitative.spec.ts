@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, test } from "@playwright/test";
+import { type APIRequestContext, expect, test } from "./axe";
 
 const H = { origin: "http://127.0.0.1:3012", "x-axiom-csrf": "1" };
 const ANSWERS = "rid,region,answer\n1,north,Lovely staff 😀 but the wait was long\n2,south,Fair price and no wait\n3,north,All good\n9,south,Too long a wait\n";

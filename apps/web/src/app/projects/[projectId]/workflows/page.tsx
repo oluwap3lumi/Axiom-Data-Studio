@@ -39,7 +39,7 @@ export default function WorkflowsPage() {
         subtitle="Typed, versioned analytical graphs. Runs execute immutable revisions with pinned dataset versions."
       />
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
-        <Panel title="All workflows" bodyClassName="">
+        <Panel title="All workflows" bodyClassName="overflow-x-auto">
           {workflows.isPending && <Loading />}
           {workflows.error && <div className="p-4"><ErrorNotice error={workflows.error} /></div>}
           {workflows.data?.items.length === 0 && <EmptyState title="No workflows yet">Create one, then add datasets and transformations on the canvas.</EmptyState>}

@@ -8,7 +8,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/shell";
-import { Button, ErrorNotice, Loading, Panel, Tag } from "@/components/ui";
+import { Button, ErrorNotice, Loading, Panel, ScrollArea, Tag } from "@/components/ui";
 import {
   type CopilotAction,
   type CopilotConversation,
@@ -67,7 +67,7 @@ function ActionCard({ action, onDecide, busy }: { action: CopilotAction; onDecid
       {failure && <p className="mt-1 text-danger">{failure}</p>}
       <details className="mt-2" open={pending}>
         <summary className="cursor-pointer text-[12px] text-ink-2">{action.kind === "share" ? (action.delivered ? "Exactly what was sent" : action.status === "rejected" ? "What was requested" : "Exactly what will be sent") : "Exact settings"}</summary>
-        <pre className={`${pre} mt-1`}>{JSON.stringify(action.kind === "share" ? action.payload : action.args, null, 2)}</pre>
+        <ScrollArea as="pre" label="Exact content" className={`${pre} mt-1`}>{JSON.stringify(action.kind === "share" ? action.payload : action.args, null, 2)}</ScrollArea>
       </details>
       {pending && (
         <div className="mt-2 flex gap-2">
@@ -90,10 +90,10 @@ function SentLog({ id }: { id: string }) {
   return (
     <div className="space-y-2">
       <p className="text-[12px] text-ink-2">The raw conversation as exchanged with {sent.data.destination}, before Axiom checks numbers.</p>
-      <pre aria-label="Raw messages" className={pre}>{JSON.stringify(sent.data.messages, null, 2)}</pre>
+      <ScrollArea as="pre" label="Raw messages" className={pre}>{JSON.stringify(sent.data.messages, null, 2)}</ScrollArea>
       <details>
         <summary className="cursor-pointer text-[12px] text-ink-2">Instructions and tools sent with every message</summary>
-        <pre className={`${pre} mt-1`}>{`${sent.data.system}\n\n${JSON.stringify(sent.data.tools, null, 2)}`}</pre>
+        <ScrollArea as="pre" label="Exact content" className={`${pre} mt-1`}>{`${sent.data.system}\n\n${JSON.stringify(sent.data.tools, null, 2)}`}</ScrollArea>
       </details>
     </div>
   );

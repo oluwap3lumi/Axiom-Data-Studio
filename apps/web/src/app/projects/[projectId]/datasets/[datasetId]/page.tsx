@@ -8,7 +8,7 @@ import { PreviewTable } from "@/components/preview-table";
 import { QualityPanel } from "@/components/quality-panel";
 import { ProfileView } from "@/components/profile-view";
 import { PageHeader } from "@/components/shell";
-import { Button, EmptyState, ErrorNotice, Loading, Notices, Panel, StateBadge, Tabs, Tag } from "@/components/ui";
+import { Button, EmptyState, ErrorNotice, Loading, Notices, Panel, ScrollArea, StateBadge, Tabs, Tag } from "@/components/ui";
 import { ApiError, type DatasetVersion, type Job, apiPost, downloadUrl } from "@/lib/api/client";
 import { PROFILE_POLLS, keys, useDataset, useJob, useLineage, useProfile, useProject, useRejects, useVersions } from "@/lib/api/hooks";
 import { formatBytes, formatCount, formatDateTime, shortDigest } from "@/lib/format";
@@ -131,7 +131,7 @@ function ProfileTab({ v }: { v: DatasetVersion }) {
 
 function SchemaTab({ v }: { v: DatasetVersion }) {
   return (
-    <Panel title="Schema" bodyClassName="">
+    <Panel title="Schema" bodyClassName="overflow-x-auto">
       <table className="data-table" aria-label="Schema">
         <thead>
           <tr>
@@ -159,7 +159,7 @@ function SchemaTab({ v }: { v: DatasetVersion }) {
       </table>
       <details className="border-t border-line p-3 text-[12px]">
         <summary className="cursor-pointer text-ink-2">Import options (as recorded)</summary>
-        <pre className="mt-2 overflow-auto font-mono text-[11px] text-ink-2">{JSON.stringify(v.import_options, null, 2)}</pre>
+        <ScrollArea as="pre" label="Import options" className="mt-2 overflow-auto font-mono text-[11px] text-ink-2">{JSON.stringify(v.import_options, null, 2)}</ScrollArea>
       </details>
     </Panel>
   );
@@ -253,7 +253,7 @@ function VersionsTab({ datasetId, current, onSelect }: { datasetId: string; curr
   if (versions.isPending) return <Loading />;
   if (versions.error) return <ErrorNotice error={versions.error} />;
   return (
-    <Panel title="Immutable version history" bodyClassName="">
+    <Panel title="Immutable version history" bodyClassName="overflow-x-auto">
       <table className="data-table" aria-label="Versions">
         <thead>
           <tr>

@@ -29,7 +29,8 @@ export default defineConfig({
   },
   webServer: {
     command: `node "${resolve(import.meta.dirname, "../../scripts/dev.mjs")}"${prod ? " --prod" : ""}`,
-    url: `http://127.0.0.1:${WEB_PORT}/projects`,
+    // The API's health through the UI proxy: ready only when both are up.
+    url: `http://127.0.0.1:${WEB_PORT}/api/axiom/health`,
     timeout: 180_000,
     reuseExistingServer: false,
     stdout: "pipe",
