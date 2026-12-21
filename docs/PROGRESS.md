@@ -59,7 +59,7 @@ Not covered: no test with a real screen reader or with disabled users. The workf
 | `pnpm test:e2e` (production build) | **19 passed** (adds accessibility and walkthroughs) |
 | `pnpm check:licenses` | OK |
 
-CI for P7.3 (`bddb89d`, run 50759912401): all 5 jobs passed. The CI result for P7.4 is recorded in the next commit.
+CI for P7.3 (`bddb89d`, run 50759912401): all 5 jobs passed. CI for P7.4 (`ace5c23`, run 50769576852): all 7 jobs passed, including the release package on Linux and Windows.
 
 ### P7 gate (Build.md)
 
