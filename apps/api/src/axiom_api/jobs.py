@@ -1,4 +1,4 @@
-"""Durable job queue in SQLite: lifecycle states, transitions, claim/lease/heartbeat.
+"""Durable job queue (SQLite or PostgreSQL): lifecycle states, transitions, claim/lease/heartbeat.
 
 Lifecycle (separate from any analytical *semantic* status)::
 
@@ -21,7 +21,7 @@ from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session
 
 from axiom_api.persistence.db import new_id, utcnow
-from axiom_api.persistence.models import Job, NodeRun, Run
+from axiom_api.persistence.models import Job, NodeRun, Project, Run
 
 
 class JobState(StrEnum):
@@ -93,6 +93,9 @@ def enqueue(
         # Enqueue order. Write transactions are serialised on both SQLite and PostgreSQL,
         # so max + 1 cannot be handed out twice (and the column is unique besides).
         queue_seq=(session.scalar(select(func.max(Job.queue_seq))) or 0) + 1,
+        # Only runners of the project's pool take the job (P8.3).
+        pool=session.scalar(select(Project.worker_pool).where(Project.id == project_id))
+        or "default",
     )
     session.add(run)
     session.flush()
@@ -102,16 +105,21 @@ def enqueue(
 
 
 def claim_next(
-    session: Session, *, owner: str, lease_seconds: int, kinds: list[str] | None = None
+    session: Session,
+    *,
+    owner: str,
+    lease_seconds: int,
+    kinds: list[str] | None = None,
+    pool: str = "default",
 ) -> Job | None:
-    """Atomically claim the oldest queued job.
+    """Atomically claim the oldest queued job of ``pool``.
 
     A single UPDATE ... WHERE id = (subquery) AND state='queued' RETURNING statement in a
     write transaction (serialised on SQLite and PostgreSQL alike), so two concurrent claimers
     can never both win the same job.
     """
     now = utcnow()
-    candidate = select(Job.id).where(Job.state == JobState.QUEUED)
+    candidate = select(Job.id).where(Job.state == JobState.QUEUED, Job.pool == pool)
     if kinds:
         candidate = candidate.where(Job.kind.in_(kinds))
     # Enqueue order; timestamps can tie at coarse clock resolution.

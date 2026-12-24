@@ -58,6 +58,8 @@ class Project(Base):
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
     updated_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
     archived_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
+    # P8.3: the worker pool whose runners execute this project's jobs.
+    worker_pool: Mapped[str] = mapped_column(String(64), nullable=False, default="default")
 
 
 class Run(Base):
@@ -87,6 +89,7 @@ class Job(Base):
     __table_args__ = (
         Index("ix_jobs_state_created", "state", "created_at"),
         Index("ix_jobs_queue_seq", "queue_seq", unique=True),
+        Index("ix_jobs_pool_state", "pool", "state"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -106,6 +109,7 @@ class Job(Base):
     error_message: Mapped[str | None] = mapped_column(Text)
     error_details: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     queue_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    pool: Mapped[str] = mapped_column(String(64), nullable=False, default="default")
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
     started_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
     finished_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
@@ -119,7 +123,7 @@ class Artifact(Base):
     kind: Mapped[str] = mapped_column(String(64), nullable=False)
     media_type: Mapped[str] = mapped_column(String(128), nullable=False)
     digest: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
-    locator: Mapped[str] = mapped_column(String(256), nullable=False)
+    locator: Mapped[str] = mapped_column(String(256), nullable=False, index=True)
     byte_size: Mapped[int] = mapped_column(Integer, nullable=False)
     schema_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     produced_by_run_id: Mapped[str | None] = mapped_column(ForeignKey("runs.id"))

@@ -1,6 +1,6 @@
 # Multi-user threat model (server mode, P8)
 
-Status: **P8.2 slice.** This covers sign-in, project roles and the audit log (P8.1), and shared storage with backups (P8.2). Server mode is not approved for internet deployment until the open items below are closed with evidence (Build.md P8: "Do not claim enterprise readiness without threat model, security testing, backup restore and load evidence"). Local mode is covered by `local-threat-model.md` and is unchanged.
+Status: **P8.3 slice.** This covers sign-in, project roles and the audit log (P8.1), shared storage with backups (P8.2), and worker pools with the job sandbox (P8.3). Server mode is not approved for internet deployment until the open items below are closed with evidence (Build.md P8: "Do not claim enterprise readiness without threat model, security testing, backup restore and load evidence"). Local mode is covered by `local-threat-model.md` and is unchanged.
 
 ## Deployment assumed
 
@@ -51,10 +51,28 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 | Lost updates or duplicate names when several hosts write | one advisory lock per write transaction (same guarantees as SQLite) | `test_two_instances_share_one_database_and_bucket`, the whole suite on PostgreSQL (CI `server-storage`) |
 | Restore overwriting a live deployment | restore only into an empty directory and an empty database; archive verified first; blobs before metadata | `test_local_workspace_moves_to_server_storage_and_back`, `test_backup_restore.py` on both storage setups |
 
+## Threats and controls (P8.3, worker pools and job sandbox)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| A bug in job code reads or changes another project's rows | job sessions add a project criterion to every entity; writes checked before flush; raw SQL and bulk inserts refused; user, member, audit and copilot tables invisible; every table must have a rule | `test_scoped_sessions_hide_and_protect_other_projects`, `test_every_table_has_a_scope_rule`, the whole suite (every handler runs with the scope) |
+| A bug in job code opens another project's artifact content | the job store opens only locators referenced by the project's artifacts or stored by the job | `test_scoped_store_opens_only_the_projects_content`; probe in real job processes |
+| A crafted file exploits a parser and the job reads secrets or other data on the host | Linux: Landlock allows only the runtime, the job's staging, the blob cache, the signing key (and SQLite files in local mode); directories containing the data home are never granted | `test_job_process_is_sandboxed_and_scoped` (service token, home listing, a file beside the home and writes into the home all refused) |
+| A compromised job starts programs (shells, downloaders) | Linux: no execute right anywhere; Windows: Job Object allows one process | same test, `start_program` on both platforms |
+| A compromised job opens network connections or listens | Linux (Landlock ABI ≥ 4): outgoing TCP only to the database and object store ports; no listening | same test, refused connection to another local port; allowed connection to PostgreSQL in the CI `server-storage` job |
+| A compromised job signals or kills the runner | Linux (ABI ≥ 6): signals scoped to the sandbox | recorded in `resource_usage.sandbox.signals` |
+| Secrets the job never needs are read from its environment or settings | job settings drop the OIDC client secret and service token; `axiom-runner` removes those and `ANTHROPIC_API_KEY` from its environment; jobs no longer load the service token file | code review; `test_job_process_is_sandboxed_and_scoped` |
+| Jobs of one group of projects affect another group | worker pools: a runner claims only its pool's jobs; operators move projects with an audited command | `test_runners_take_only_their_pools_jobs`, `test_moving_a_project_moves_its_queued_jobs`, `test_admin_pool_commands_are_audited` |
+| A sandbox silently not applied | each run records the mechanism; `AXIOM_JOB_SANDBOX=required` refuses to start without Landlock and fails jobs whose sandbox fails; CI requires it on Linux | `test_required_sandbox_refuses_to_start_where_unavailable`, `AXIOM_TEST_REQUIRE_SANDBOX=1` in CI |
+
 ## Open items (must be closed before an internet deployment)
 
 1. **Backup archives are not encrypted by Axiom** and contain all project data; keep them on encrypted media with restricted access. Database storage encryption is the database operator's job. Server-side encryption has been checked against a stub only.
-2. **Worker isolation (P8.3):** jobs of all projects run in one runner pool as one OS user and share a data directory. A bug in a job handler could read another project's files. Separate worker pools and OS-level sandboxing are planned.
+2. **Worker isolation limits (P8.3):**
+   - All pools share one database role and one bucket. A compromised job can read every project's metadata and artifact content with those credentials; the project scope runs inside the job and does not stop that. Per-pool database roles with row-level security and per-pool bucket credentials are not implemented.
+   - Pools are only as separate as the operator makes them: separate OS users (or hosts) and separate `AXIOM_HOME` per pool.
+   - Windows runners have no file or network sandbox, only the one-process limit. Internet deployments should run runners on Linux with `AXIOM_JOB_SANDBOX=required`.
+   - Landlock does not cover UDP (DNS) or `fork()`; set a cgroup `pids` limit for the runner service.
 3. **Rate limiting** of sign-in and API requests, and account lock-out, are not implemented; rely on the identity provider and reverse proxy for now.
 4. **Audit integrity against the operator:** the hash chain detects edits but an operator can rewrite the whole chain. Forwarding events to an external append-only store is not implemented.
 5. **Audit completeness:** events for allowed changes are written after the change commits; a crash in between loses the event (failures are logged).

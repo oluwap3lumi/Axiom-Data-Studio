@@ -16,7 +16,8 @@ What is *hard* (enforced by the operating system) vs *advisory*:
   memory is monitored, but nothing is enforced by the OS.
 
 In all cases the wall-clock timeout is enforced by the parent terminating the process.
-None of this is a security sandbox: jobs run as the same user with full filesystem access.
+These are resource limits, not a security sandbox; the P8.3 sandbox (file, program and
+network restrictions) is in :mod:`axiom_runner.sandbox`.
 """
 
 from __future__ import annotations
@@ -89,6 +90,7 @@ if WINDOWS:
         ]
 
     _JobObjectExtendedLimitInformation = 9
+    _LIMIT_ACTIVE_PROCESS = 0x00000008
     _LIMIT_JOB_MEMORY = 0x00000200
     _LIMIT_DIE_ON_UNHANDLED_EXCEPTION = 0x00000400
     _LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
@@ -125,7 +127,8 @@ if WINDOWS:
 class JobObject:
     """A Windows Job Object owning one job process tree."""
 
-    def __init__(self, memory_limit_bytes: int) -> None:
+    def __init__(self, memory_limit_bytes: int, *, single_process: bool = False) -> None:
+        """``single_process``: the job may not create child processes (P8.3 sandbox)."""
         if not WINDOWS:
             raise RuntimeError("Job Objects are Windows-only")
         handle = _k32.CreateJobObjectW(None, None)
@@ -137,6 +140,9 @@ class JobObject:
             _LIMIT_JOB_MEMORY | _LIMIT_KILL_ON_JOB_CLOSE | _LIMIT_DIE_ON_UNHANDLED_EXCEPTION
         )
         info.JobMemoryLimit = memory_limit_bytes
+        if single_process:
+            info.BasicLimitInformation.LimitFlags |= _LIMIT_ACTIVE_PROCESS
+            info.BasicLimitInformation.ActiveProcessLimit = 1
         if not _k32.SetInformationJobObject(
             handle, _JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info)
         ):

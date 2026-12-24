@@ -113,6 +113,20 @@ $env:AXIOM_TEST_S3_SECRET_ACCESS_KEY="axiom-test-only-secret-key"
 uv run pytest                                                     # each test: own database + prefix
 ```
 
+Job isolation between projects (P8.3, [ADR-015](docs/adr/ADR-015-worker-pools-job-sandbox.md)):
+
+- Job code only sees its own project's records and files, in every mode.
+- On Linux, each job process runs in a Landlock sandbox: it can't open files outside its runtime, staging space and the blob cache, can't start programs, and can only make outgoing TCP connections to the storage ports.
+- On Windows, a job can't start other processes, but its file and network access is not restricted.
+- `AXIOM_JOB_SANDBOX=required` makes the runner refuse to start without the full sandbox.
+- Projects can be put in separate worker pools. Run one runner per pool, ideally as its own OS user with its own `AXIOM_HOME`:
+
+```powershell
+uv run axiom-admin set-pool <project id> secure   # audited; moves the project's queued jobs
+uv run axiom-admin pools                          # pools, projects and queued jobs
+$env:AXIOM_WORKER_POOL="secure"; $env:AXIOM_JOB_SANDBOX="required"; uv run axiom-runner
+```
+
 ### Demo data (synthetic)
 
 ```powershell

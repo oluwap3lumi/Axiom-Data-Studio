@@ -9,6 +9,10 @@ Execution modes (``AXIOM_JOB_ISOLATION``):
 * ``inline`` — the handler runs in the runner process (used by fast unit tests). Timeout
   and cancellation are cooperative only; memory is not enforced. Recorded as such.
 
+Pools and scope (P8.3): a runner claims only jobs of its ``worker_pool``. Every job, in
+either mode, gets sessions and an artifact store limited to its project; isolated jobs also
+run inside the OS sandbox of :mod:`axiom_runner.sandbox`.
+
 Concurrency: up to ``max_concurrent_jobs`` jobs run at once (default 1, Build.md §3.2).
 A job is recorded ``cancelled`` only once its work has actually stopped (cooperatively or
 because the process was terminated).
@@ -26,23 +30,26 @@ import threading
 import time
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from axiom_api import jobs as jobq
 from axiom_api.persistence.db import session_scope
+from axiom_api.persistence.scope import ProjectScopedStore, scoped_sessions
 from axiom_api.services.maintenance import cleanup_stale_staging, find_orphan_blobs
 from axiom_api.state import AppState
 from axiom_engine.environment import environment_fingerprint, environment_hash
 from axiom_engine.errors import EngineError, OperationCancelledError
 from axiom_engine.execution.context import ExecutionContext
+from axiom_runner import sandbox
 from axiom_runner.child import ChildSpec, child_main
 from axiom_runner.handlers import HANDLERS, Handler, JobContext
 from axiom_runner.isolation import WINDOWS, JobObject, enforcement, self_peak_memory
 
 log = logging.getLogger("axiom.runner")
 MiB = 1024 * 1024
+PROJECT_SCOPE = "sessions and artifact store limited to the job's project"
 
 
 @dataclass(frozen=True)
@@ -82,6 +89,16 @@ class Runner:
         if self.isolated:
             module = importlib.import_module(settings.runner_handlers)
             self.kinds = sorted(module.HANDLERS)
+            if settings.job_sandbox == "required" and sandbox.capability() != "full":
+                raise RuntimeError(
+                    "AXIOM_JOB_SANDBOX=required, but this computer cannot sandbox jobs "
+                    "(needs Linux with Landlock, kernel 5.19 or later)"
+                )
+            if settings.job_sandbox != "off":
+                # Sandboxed jobs can read the model signing key but not create it.
+                from axiom_engine.ml.bundle import ModelSigner  # noqa: PLC0415
+
+                ModelSigner.for_workspace(state.store.root)
         else:
             self.kinds = sorted(self.inline_handlers)
 
@@ -122,7 +139,11 @@ class Runner:
         settings = self.state.settings
         with session_scope(self.state.sessions) as s:
             job = jobq.claim_next(
-                s, owner=self.owner, lease_seconds=settings.job_lease_seconds, kinds=self.kinds
+                s,
+                owner=self.owner,
+                lease_seconds=settings.job_lease_seconds,
+                kinds=self.kinds,
+                pool=settings.worker_pool,
             )
             if job is None:
                 return None
@@ -183,13 +204,20 @@ class Runner:
         heart.start()
         outcome = Outcome(state=jobq.JobState.FAILED)
         try:
+            sessions = scoped_sessions(self.state.sessions, project_id)
             ctx = JobContext(
                 job_id=job_id,
                 run_id=run_id,
                 project_id=project_id,
                 payload=payload,
-                sessions=self.state.sessions,
-                store=self.state.store,
+                sessions=sessions,
+                store=ProjectScopedStore(
+                    self.state.store.root,
+                    self.state.store.remote,
+                    sessions=sessions,
+                    project_id=project_id,
+                    staging_root=staging,
+                ),
                 exec_ctx=exec_ctx,
             )
             outcome = Outcome(state=jobq.JobState.SUCCEEDED, result=self.inline_handlers[kind](ctx))
@@ -222,6 +250,8 @@ class Runner:
         outcome.usage = {
             "isolation": "inline",
             "wall_s": round(time.monotonic() - started, 3),
+            "project_scope": PROJECT_SCOPE,
+            "sandbox": {"mode": "none (inline mode)"},
             "memory_enforcement": "none (inline mode)",
             "timeout_enforcement": "cooperative (inline mode)",
             "peak_memory_bytes": self_peak_memory(),
@@ -243,7 +273,8 @@ class Runner:
             kind=kind,
             payload=payload,
             staging=str(staging),
-            settings=settings,
+            # Secrets job code never needs stay in the runner.
+            settings=replace(settings, oidc_client_secret=None, service_token=None),
             memory_limit_bytes=limit_bytes,
             duckdb_memory_limit=duckdb_budget(settings.job_memory_mb, settings.duckdb_memory_limit),
             handlers_module=settings.runner_handlers,
@@ -260,7 +291,7 @@ class Runner:
         results_w.close()
         job_object: JobObject | None = None
         if WINDOWS:
-            job_object = JobObject(limit_bytes)
+            job_object = JobObject(limit_bytes, single_process=settings.job_sandbox != "off")
             job_object.assign(proc.pid or 0)
         message: dict[str, Any] | None = None
         cancel_sent_at: float | None = None
@@ -330,6 +361,9 @@ class Runner:
             "timeout_enforcement": "hard: parent terminates the job process",
             "exit_code": proc.exitcode,
             "terminated": killed_reason,
+            "project_scope": PROJECT_SCOPE,
+            "sandbox": (message or {}).get("sandbox")
+            or {"mode": settings.job_sandbox, "mechanism": "unknown (process ended early)"},
         }
         if peak is not None:
             usage |= {
@@ -416,9 +450,13 @@ class Runner:
         self.maintenance()
         settings = self.state.settings
         log.info(
-            "runner %s started (isolation=%s, slots=%d, timeout=%ss, memory=%dMiB, enforcement=%s)",
+            "runner %s started (pool=%s, isolation=%s, sandbox=%s/%s, slots=%d, timeout=%ss, "
+            "memory=%dMiB, enforcement=%s)",
             self.owner,
+            settings.worker_pool,
             settings.job_isolation,
+            settings.job_sandbox,
+            sandbox.capability(),
             settings.max_concurrent_jobs,
             settings.job_timeout_s,
             settings.job_memory_mb,

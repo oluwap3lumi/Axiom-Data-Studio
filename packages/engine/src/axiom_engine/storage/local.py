@@ -65,21 +65,26 @@ class BlobRemote(Protocol):
 
 
 class LocalArtifactStore:
-    def __init__(self, root: Path, remote: BlobRemote | None = None) -> None:
+    def __init__(
+        self, root: Path, remote: BlobRemote | None = None, *, staging_root: Path | None = None
+    ) -> None:
+        """``staging_root``: where scratch directories are made (default ``root/staging``);
+        a job process gets its own job directory here, so it never needs the shared one."""
         self.root = root.resolve()
         self.remote = remote
+        self.staging_root = (staging_root or self.root / "staging").resolve()
         (self.root / "blobs" / "sha256").mkdir(parents=True, exist_ok=True)
-        (self.root / "staging").mkdir(parents=True, exist_ok=True)
+        self.staging_root.mkdir(parents=True, exist_ok=True)
 
     # -- staging -----------------------------------------------------------------------
     def new_staging_dir(self) -> Path:
-        path = self.root / "staging" / uuid.uuid4().hex
+        path = self.staging_root / uuid.uuid4().hex
         path.mkdir(parents=True, exist_ok=False)
         return path
 
     def remove_staging_dir(self, path: Path) -> None:
         resolved = path.resolve()
-        staging_root = (self.root / "staging").resolve()
+        staging_root = self.staging_root
         if resolved.parent != staging_root:
             raise EngineError("unsafe_path", "Refusing to remove a path outside staging.")
         shutil.rmtree(resolved, ignore_errors=True)

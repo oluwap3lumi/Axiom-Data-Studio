@@ -6,12 +6,19 @@ it to a Job Object), executes the handler with cooperative cancellation, and rep
 outcome. If it is killed (timeout, memory, forced cancel) the parent records that instead.
 Database writes made by handlers are atomic per transaction; a kill mid-transaction rolls
 back, and blobs committed without metadata are reported (never deleted) by maintenance.
+
+P8.3: the child connects to storage, then applies the OS sandbox (``axiom_runner.sandbox``)
+before any job code runs, and hands the handler sessions and a store limited to the job's
+project (``axiom_api.persistence.scope``). It never loads the API service token.
 """
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import logging
+import os
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -19,10 +26,14 @@ from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import Connection as DbConnection
+
+from axiom_api.persistence.db import engine_for, make_session_factory
+from axiom_api.persistence.scope import ProjectScopedStore, scoped_sessions
 from axiom_api.settings import Settings
-from axiom_api.state import AppState
 from axiom_engine.errors import EngineError, OperationCancelledError
 from axiom_engine.execution.context import ExecutionContext, ResourceLimits
+from axiom_runner import sandbox
 from axiom_runner.isolation import apply_child_limits, self_peak_memory
 
 
@@ -58,8 +69,66 @@ def _is_out_of_memory(exc: BaseException) -> bool:
     return False
 
 
+def _storage(spec: ChildSpec) -> tuple[Any, ProjectScopedStore, DbConnection | None]:
+    """Project-scoped sessions and store; in SQLite mode also a connection kept open for the
+    whole job, so the database's -wal/-shm files exist when the sandbox grants them."""
+    settings = spec.settings
+    engine = engine_for(settings)
+    keeper: DbConnection | None = None
+    if settings.database_url is None:
+        keeper = engine.connect()
+        keeper.exec_driver_sql("SELECT count(*) FROM sqlite_master")
+        keeper.commit()
+    remote = None
+    if settings.object_store:
+        from axiom_api.objectstore import S3BlobRemote  # noqa: PLC0415 - server only
+
+        remote = S3BlobRemote(settings)
+    sessions = scoped_sessions(make_session_factory(engine), spec.project_id)
+    store = ProjectScopedStore(
+        settings.home,
+        remote,
+        sessions=sessions,
+        project_id=spec.project_id,
+        staging_root=Path(spec.staging),
+    )
+    return sessions, store, keeper
+
+
+def _sandbox(spec: ChildSpec) -> dict[str, Any]:
+    mode = spec.settings.job_sandbox
+    if mode == "off":
+        return {"mode": "off"}
+    s = spec.settings
+    policy = sandbox.policy_for(
+        home=s.home,
+        staging=Path(spec.staging),
+        database_url=s.database_url,
+        database_ca_file=s.database_ca_file,
+        s3_bucket=s.s3_bucket,
+        s3_endpoint=s.s3_endpoint,
+        s3_ca_file=s.s3_ca_file,
+        s3_keys=s.s3_access_key_id is not None,
+    )
+    try:
+        report = sandbox.apply(policy)
+    except sandbox.SandboxError as exc:
+        if mode == "required":
+            raise EngineError(
+                "sandbox_unavailable",
+                "The job sandbox could not be applied, so the job was not run.",
+                {"reason": str(exc)},
+            ) from exc
+        return {"mode": mode, "mechanism": "none", "reason": str(exc)}
+    return {"mode": mode, **report}
+
+
 def child_main(control: Connection, results: Connection, spec: ChildSpec) -> None:
     apply_child_limits(spec.memory_limit_bytes)
+    # Temporary files of Python, SQLite and libraries go to the job's own staging directory.
+    for name in ("TMPDIR", "TEMP", "TMP", "SQLITE_TMPDIR"):
+        os.environ[name] = spec.staging
+    tempfile.tempdir = spec.staging
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     log = logging.getLogger("axiom.runner.child")
     started = time.perf_counter()
@@ -78,16 +147,19 @@ def child_main(control: Connection, results: Connection, spec: ChildSpec) -> Non
 
     threading.Thread(target=listen, name="cancel-listener", daemon=True).start()
     message: dict[str, Any]
+    report: dict[str, Any] = {"mode": spec.settings.job_sandbox, "mechanism": "not reached"}
+    keeper: DbConnection | None = None
     try:
         handlers = importlib.import_module(spec.handlers_module)
-        state = AppState.build(spec.settings, migrate=False)
+        sessions, store, keeper = _storage(spec)
+        report = _sandbox(spec)
         job_context = handlers.JobContext(
             job_id=spec.job_id,
             run_id=spec.run_id,
             project_id=spec.project_id,
             payload=spec.payload,
-            sessions=state.sessions,
-            store=state.store,
+            sessions=sessions,
+            store=store,
             exec_ctx=exec_ctx,
         )
         result = handlers.HANDLERS[spec.kind](job_context)
@@ -113,6 +185,10 @@ def child_main(control: Connection, results: Connection, spec: ChildSpec) -> Non
                 "status": "failed",
                 "error": ("internal_error", "The job failed due to an unexpected error.", {}),
             }
+    if keeper is not None:
+        with contextlib.suppress(Exception):
+            keeper.close()
+    message["sandbox"] = report
     message["child_wall_s"] = round(time.perf_counter() - started, 3)
     message["child_peak_memory_bytes"] = self_peak_memory()
     try:

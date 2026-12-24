@@ -45,6 +45,9 @@ jobs:
       - name: mypy (strict)
         run: uv run --locked mypy
       - name: pytest
+        env:
+          # P8.3: on Linux the job sandbox (Landlock) must be enforced, not skipped.
+          AXIOM_TEST_REQUIRE_SANDBOX: ${{ runner.os == 'Linux' && '1' || '0' }}
         run: uv run --locked pytest
 
   web:
@@ -176,6 +179,7 @@ jobs:
       AXIOM_TEST_S3_BUCKET: axiom-test
       AXIOM_TEST_S3_ACCESS_KEY_ID: axiom-test-access
       AXIOM_TEST_S3_SECRET_ACCESS_KEY: axiom-test-only-secret-key
+      AXIOM_TEST_REQUIRE_SANDBOX: "1"  # P8.3: sandboxed jobs reach PostgreSQL and S3 ports
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

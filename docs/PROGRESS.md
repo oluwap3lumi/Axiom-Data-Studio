@@ -4,7 +4,49 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P7 approved by the owner. P8 (enterprise extension) is in progress:** P8.1 and P8.2 are implemented; P8.3–P8.5 have not started. Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+**P0–P7 approved by the owner. P8 (enterprise extension) is in progress:** P8.1, P8.2 and P8.3 are implemented; P8.4–P8.5 have not started. Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+
+## Session 14 — 2026-12-25 (P8.3: worker pools, project scope, job sandbox)
+
+Decision record: [ADR-015](adr/ADR-015-worker-pools-job-sandbox.md). Threat model updated (P8.3 table; open item 2 now lists the remaining limits). No new dependencies: Landlock is called through `ctypes`.
+
+- [x] **Worker pools**:
+  - `projects.worker_pool` and `jobs.pool` (migration `0014_worker_pools`).
+  - A runner with `AXIOM_WORKER_POOL` claims only its pool's jobs.
+  - `axiom-admin set-pool` moves a project and its queued jobs, and writes an audit event. `axiom-admin pools` lists pools.
+- [x] **Project scope for all job code**, inline and isolated (`axiom_api.persistence.scope`):
+  - Every ORM read gets a project criterion. Writes into other projects, raw SQL and bulk inserts are refused. Users, members, audit and copilot tables are invisible.
+  - The artifact store opens only the project's content (new index on `artifacts.locator`).
+  - Every table must have a rule, checked by a test.
+- [x] **OS sandbox of job processes** (`axiom_runner.sandbox`, `AXIOM_JOB_SANDBOX=auto|required|off`):
+  - Linux Landlock covers files (runtime, the job's staging, the blob cache, the signing key), program start (none allowed), TCP (storage ports only, no listening) and signals.
+  - On Windows, the Job Object allows a single process. Files and network are not restricted there, and the run record says so.
+  - What was applied is recorded in each run's `resource_usage`.
+- [x] **Fewer secrets in jobs**: job processes no longer load the service token. The OIDC secret and service token are removed from job settings, and `axiom-runner` drops unneeded secrets from its environment. Temporary files go to the job's staging directory.
+- [~] **Linux enforcement evidence comes from CI only.** A local Linux run in Docker could not install dependencies: the container's network ran at about 33 KB/s. Landlock is available in Docker here (ABI 7). CI sets `AXIOM_TEST_REQUIRE_SANDBOX=1` on Linux so the sandbox tests fail rather than skip; result recorded below.
+- [ ] **Not in P8.3**:
+  - Per-pool database roles with row-level security, and per-pool bucket credentials. A compromised job can still use the shared credentials.
+  - No file or network sandbox on Windows.
+  - Landlock covers neither UDP nor `fork()`.
+  - No API or UI for pools.
+
+### Commands executed and results
+
+Windows 11, Docker Desktop 29.9.2.
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .`; `uv run ruff format --check .` | passed; 299 files formatted |
+| `uv run mypy` | no issues in 172 source files |
+| `uv run pytest` (SQLite, three parallel parts) | 52 passed, 6 skipped (2 Keycloak, 4 server storage: these need the services); 89 passed; 440 passed |
+| The same suite with `AXIOM_TEST_DATABASE_URL` + `AXIOM_TEST_S3_*` (PostgreSQL 18.7 + SeaweedFS 4.59) | 56 passed, 2 skipped (Keycloak); 89 passed; 440 passed. 0 test databases left |
+| New tests (part of the above) | `test_project_scope.py` 3, `test_worker_pools.py` 6, `test_job_sandbox.py` 4 (Windows: process limit enforced, file access shown as not restricted, `required` refused), `tests/unit/test_sandbox_policy.py` 10 |
+| `pnpm check:types` | in sync (no API schema change) |
+| Browser E2E | not rerun locally (no web code changed); CI runs it on the push |
+
+### Next task
+
+P8.4: read-only database and API connectors with SSRF protection and secret handling.
 
 ## Session 13 — 2026-12-24 (P8.2: PostgreSQL metadata, object storage, backups)
 

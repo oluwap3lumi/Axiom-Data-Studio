@@ -29,6 +29,8 @@ def _list(name: str) -> tuple[str, ...]:
 
 
 AI_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+JOB_SANDBOX_MODES = ("auto", "required", "off")
+POOL_NAME = r"[a-z0-9][a-z0-9_-]{0,63}"
 
 
 def _choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
@@ -59,6 +61,12 @@ class Settings:
     max_concurrent_jobs: int = 1
     cancel_grace_s: float = 10.0
     runner_handlers: str = "axiom_runner.handlers"
+    # P8.3 OS sandbox of job processes (see axiom_runner.sandbox): "auto" applies what this
+    # computer supports and records it; "required" refuses to run jobs without the full
+    # sandbox (Linux with Landlock); "off" applies none (the project scope still applies).
+    job_sandbox: str = "auto"
+    # P8.3 worker pool this runner serves; each project belongs to one pool.
+    worker_pool: str = "default"
     scheduler_enabled: bool = True  # the runner's local scheduler thread
     scheduler_poll_seconds: float = 15.0
     # Optional AI copilot: "off" (default), "anthropic", or "stub" (tests; not an AI model).
@@ -138,6 +146,8 @@ class Settings:
             job_timeout_s=_int("AXIOM_JOB_TIMEOUT_S", 3600),
             job_memory_mb=_int("AXIOM_JOB_MEMORY_MB", 4096),
             max_concurrent_jobs=_int("AXIOM_MAX_CONCURRENT_JOBS", 1),
+            job_sandbox=_choice("AXIOM_JOB_SANDBOX", "auto", JOB_SANDBOX_MODES),
+            worker_pool=os.environ.get("AXIOM_WORKER_POOL") or "default",
             scheduler_enabled=os.environ.get("AXIOM_SCHEDULER", "on") != "off",
             ai_provider=_choice("AXIOM_AI_PROVIDER", "off", AI_PROVIDERS),
             ai_model=os.environ.get("AXIOM_AI_MODEL") or None,
@@ -174,6 +184,12 @@ class Settings:
     def validated(self) -> Settings:
         """Refuse configurations that would be unsafe or cannot work."""
         self._validate_storage()
+        import re  # noqa: PLC0415
+
+        if not re.fullmatch(POOL_NAME, self.worker_pool):
+            raise ValueError("AXIOM_WORKER_POOL must be 1-64 of a-z, 0-9, '_' or '-'")
+        if self.job_sandbox == "required" and self.job_isolation != "process":
+            raise ValueError("AXIOM_JOB_SANDBOX=required needs AXIOM_JOB_ISOLATION=process")
         if not self.server_mode:
             return self
         missing = [
