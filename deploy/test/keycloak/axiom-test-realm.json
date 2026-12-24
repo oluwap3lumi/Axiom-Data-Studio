@@ -1,0 +1,79 @@
+{
+  "realm": "axiom-test",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "accessTokenLifespan": 300,
+  "clients": [
+    {
+      "clientId": "axiom",
+      "name": "Axiom Data Studio (test)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "test-only-client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:3000/api/axiom/auth/callback",
+        "http://127.0.0.1:3013/api/axiom/auth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "ada",
+      "email": "ada@example.org",
+      "emailVerified": true,
+      "firstName": "Ada",
+      "lastName": "Test",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-only-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "grace",
+      "email": "grace@example.org",
+      "emailVerified": true,
+      "firstName": "Grace",
+      "lastName": "Test",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-only-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "unverified",
+      "email": "unverified@example.org",
+      "emailVerified": false,
+      "firstName": "Una",
+      "lastName": "Test",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-only-password",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

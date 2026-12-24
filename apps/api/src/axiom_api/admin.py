@@ -1,8 +1,9 @@
-"""``axiom-admin``: workspace administration (backup, verify, restore).
+"""``axiom-admin``: workspace administration (backup, verify, restore, audit check).
 
 uv run axiom-admin backup  backups/axiom-2026-12-01.zip   [--home .axiom]
 uv run axiom-admin verify  backups/axiom-2026-12-01.zip
 uv run axiom-admin restore backups/axiom-2026-12-01.zip --home D:/axiom-restored
+uv run axiom-admin audit-verify [--home .axiom]   # exit 1 if the audit hash chain is broken
 """
 
 from __future__ import annotations
@@ -28,7 +29,11 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("restore", help="restore an archive into an EMPTY directory")
     r.add_argument("archive")
     r.add_argument("--home", required=True)
+    a = sub.add_parser("audit-verify", help="check the audit log's hash chain (server mode)")
+    a.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
     args = p.parse_args(argv)
+    if args.cmd == "audit-verify":
+        return _audit_verify(Path(args.home) if args.home else Settings.from_env().home)
     try:
         if args.cmd == "backup":
             home = Path(args.home) if args.home else Settings.from_env().home
@@ -74,6 +79,29 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc.code}: {exc.message}", file=sys.stderr)
         return 2
     return 0
+
+
+def _audit_verify(home: Path) -> int:
+    from axiom_api.auth.audit import verify_chain  # noqa: PLC0415
+    from axiom_api.persistence.db import make_engine, make_session_factory  # noqa: PLC0415
+
+    database = home.resolve() / "metadata.sqlite"
+    if not database.is_file():
+        print(f"error: no_workspace: no metadata database in {home}", file=sys.stderr)
+        return 2
+    engine = make_engine(database)
+    try:
+        with make_session_factory(engine)() as session:
+            check = verify_chain(session)
+    finally:
+        engine.dispose()
+    print(
+        json.dumps(
+            {"ok": check.ok, "events": check.events, "first_bad_seq": check.first_bad_seq},
+            indent=2,
+        )
+    )
+    return 0 if check.ok else 1
 
 
 if __name__ == "__main__":

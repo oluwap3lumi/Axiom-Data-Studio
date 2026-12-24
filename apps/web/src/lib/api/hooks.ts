@@ -17,6 +17,7 @@ import {
   type Page,
   type Preview,
   type ProfileReport,
+  type Me,
   type Project,
   type LineageOut,
   type NodeRunOut,
@@ -285,5 +286,14 @@ export function useModelPredictions(modelId: string | null) {
     queryKey: ["model-predictions", modelId ?? "none"],
     enabled: Boolean(modelId),
     queryFn: ({ signal }) => apiGet<Page<ModelPredictionOut>>(`/models/${modelId}/predictions?limit=20`, { signal }),
+  });
+}
+
+/** Who is signed in (server mode), or the implicit local user. */
+export function useMe() {
+  return useQuery({
+    queryKey: ["me"],
+    queryFn: ({ signal }) => apiGet<Me>("/me", { signal }),
+    staleTime: 60_000,
   });
 }

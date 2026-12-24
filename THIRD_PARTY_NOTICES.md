@@ -15,6 +15,10 @@ Axiom Data Studio is licensed under the Apache License 2.0 (`LICENSE`). **No thi
 | DuckDB | MIT | analytical engine | |
 | FastAPI, Starlette, Pydantic, SQLAlchemy, Alembic, uvicorn | MIT / BSD-3-Clause | API, metadata | |
 | anthropic | Apache-2.0 | optional AI copilot (P7.3) | imported only when the copilot is turned on |
+| PyJWT | MIT | ID token verification in server mode (P8.1) | |
+| cryptography (with cffi, pycparser) | Apache-2.0 OR BSD-3-Clause (cffi MIT-0, pycparser BSD-3-Clause) | signature checks for PyJWT (P8.1) | wheels bundle OpenSSL (Apache-2.0) |
+| httpx | BSD-3-Clause | calls to the sign-in provider (P8.1) | |
+| Keycloak container image | Apache-2.0 | test identity provider (`deploy/test/compose.yaml`) | pulled for tests only; not distributed |
 | tzdata | Apache-2.0 | time zones for schedules (P7.2) | |
 | openpyxl, defusedxml | MIT, PSF | XLSX ingestion | |
 | SQLGlot | MIT | SQL workspace policy | |

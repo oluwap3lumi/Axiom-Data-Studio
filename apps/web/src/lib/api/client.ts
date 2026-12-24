@@ -94,6 +94,10 @@ export type AdvisorResponse = Schemas["AdvisorResponse"];
 export type Recommendation = Schemas["Recommendation"];
 export type PowerRequest = Schemas["PowerRequest"];
 export type PowerResult = Schemas["PowerResult"];
+export type Me = Schemas["MeOut"];
+export type Member = Schemas["MemberOut"];
+export type AuditEvent = Schemas["AuditEventOut"];
+export type Role = Member["role"];
 export type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 
 const BASE = "/api/axiom";
@@ -110,6 +114,16 @@ export class ApiError extends Error {
   }
 }
 
+/** Server mode: where the browser goes to sign in, coming back to ``returnTo`` afterwards. */
+export function signInUrl(returnTo: string): string {
+  return `${BASE}/auth/login?return_to=${encodeURIComponent(returnTo)}`;
+}
+
+function sendToSignIn(): void {
+  if (typeof window === "undefined" || window.location.pathname.startsWith("/sign-in")) return;
+  window.location.assign(signInUrl(window.location.pathname + window.location.search));
+}
+
 async function parse<T>(res: Response): Promise<T> {
   if (res.ok) return (await res.json()) as T;
   let body: { code?: string; message?: string; request_id?: string | null; details?: Record<string, unknown> } = {};
@@ -118,6 +132,7 @@ async function parse<T>(res: Response): Promise<T> {
   } catch {
     /* non-JSON error */
   }
+  if (res.status === 401 && body.code === "not_signed_in") sendToSignIn();
   throw new ApiError(
     res.status,
     body.code ?? "http_error",

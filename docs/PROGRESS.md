@@ -4,7 +4,47 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P6 approved by the owner. P7 is implemented (P7.1 to P7.4) and awaits owner approval.** P8 has not been started.
+**P0–P7 approved by the owner. P8 (enterprise extension) is in progress:** P8.1 is implemented; P8.2–P8.5 have not started. Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+
+## Session 12 — 2026-12-24 (P8.1: sign-in, project roles, audit log)
+
+Decision record: [ADR-013](adr/ADR-013-server-mode-auth-rbac-audit.md). Threat model: [security/multi-user-threat-model.md](security/multi-user-threat-model.md). New dependencies: PyJWT (MIT), cryptography (Apache-2.0 OR BSD-3-Clause) with cffi and pycparser, httpx made explicit. Test-only: Keycloak 26.8.4 container (Apache-2.0).
+
+- [x] **Server mode switch** `AXIOM_AUTH=oidc`, checked at start-up (public URL, issuer, client id, https unless loopback). Local mode unchanged (all earlier tests pass unmodified).
+- [x] **OIDC sign-in**: code flow with PKCE S256, nonce, state bound to the browser, ID token checks (JWKS, asymmetric algorithms only, iss/aud/azp/exp/nonce), allowed domains, verified addresses only. Migration `0012_users_rbac`.
+- [x] **Sessions**: hashed tokens, idle 60 min / max 12 h, sign-out, disabled users.
+- [x] **Project roles** viewer/editor/owner; members by verified e-mail; last owner protected; deny-by-default route rules with a schema-wide test; 404 for non-members; project names unique per creator in server mode; copilot conversations private.
+- [x] **Audit log** with SHA-256 hash chain; `axiom-admin audit-verify`; project audit page (owners) and admin endpoint.
+- [x] **BFF**: public host check, the sign-in callback as the only cross-site GET, only Axiom cookies forwarded, Set-Cookie and same-site/issuer redirects passed back; OIDC client secret kept from the web process.
+- [x] **UI**: sign-in page with reasons, redirect to sign-in on 401, account box with sign-out, read-only banner for viewers, Members & audit page.
+- [x] **Real provider**: `deploy/test/compose.yaml` (Keycloak, test realm); `tests/integration/test_keycloak.py`; browser test `apps/web/e2e-server/sign-in.spec.ts`; CI job `server-services` (Linux).
+- [ ] **Not in P8.1** (later slices or open items in the threat model): PostgreSQL/object storage, worker isolation between projects, rate limiting, provider single sign-out, user-management screen, deployment review, load tests.
+
+### Defects found by the new tests and fixed
+
+- The audit event for an allowed POST waited on the request's own database session, which still held SQLite's write lock after a handler read data back after committing ("database is locked"). The event is now handed to whichever finishes last: the middleware or the session teardown.
+- Project names were unique across the whole deployment, so a name conflict revealed other people's project names. They are now unique per creator in server mode.
+
+### Commands executed and results
+
+Windows 11, Docker Desktop 29.9.2, Keycloak 26.8.4 from `deploy/test/compose.yaml`.
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .`; `uv run ruff format --check .` | passed; 283 files formatted |
+| `uv run mypy` | no issues in 166 source files |
+| `uv run pytest tests/integration` and `uv run pytest tests --ignore=tests/integration` (in parallel) | 128 passed, 2 skipped (the Keycloak tests, which need the services); 414 passed |
+| `AXIOM_TEST_SERVICES=1 uv run pytest tests/integration/test_keycloak.py` | 2 passed (real Keycloak sign-in, roles, sign-out, wrong password, unverified address, code replay) |
+| `tests/integration/test_server_mode.py` | 30 passed (part of the 128) |
+| `pnpm check:types`, `lint`, `typecheck`, `test`, `check:licenses` | in sync; passed; passed; 30 passed (18 BFF policy, incl. 6 server mode); permissive 418, noted 7, exception 1 |
+| `pnpm build` | passed |
+| `AXIOM_E2E_PROD=1 pnpm test:e2e` (1 worker) | 19 passed (local mode unchanged) |
+| `pnpm test:e2e:server` | 2 passed: browser sign-in at Keycloak through the BFF, cookie flags, viewer banner, members and audit page, sign-out, isolation; axe found no violations on the members and sign-in pages |
+| CI | see below once pushed |
+
+### Next task
+
+P8.2: PostgreSQL metadata (keeping SQLite for local mode), an S3-compatible object store adapter (MinIO in `deploy/test/compose.yaml`), encryption and backup/restore evidence for server mode.
 
 ## Session 11 — 2026-12-21 (P7.4: release, accessibility, performance, walkthroughs)
 

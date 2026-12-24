@@ -6,7 +6,11 @@ import {
   CSRF_HEADER,
   FORWARD_REQUEST_HEADERS,
   FORWARD_RESPONSE_HEADERS,
+  type ServerConfig,
   evaluateRequest,
+  forwardedCookies,
+  safeLocation,
+  serverConfig,
   upstreamPath,
 } from "@/server/policy";
 import { apiBaseUrl, serviceToken } from "@/server/token";
@@ -20,18 +24,27 @@ function errorJson(status: number, code: string, message: string): Response {
   return Response.json({ code, message, request_id: null, details: {} }, { status });
 }
 
-async function proxy(request: NextRequest, ctx: Ctx): Promise<Response> {
-  const decision = evaluateRequest({
-    method: request.method,
-    host: request.headers.get("host"),
-    origin: request.headers.get("origin"),
-    secFetchSite: request.headers.get("sec-fetch-site"),
-    csrfHeader: request.headers.get(CSRF_HEADER),
-  });
-  if (!decision.ok) return errorJson(decision.status, decision.code, decision.message);
+let server: ServerConfig | null = null;
+function config(): ServerConfig {
+  server ??= serverConfig(process.env);
+  return server;
+}
 
+async function proxy(request: NextRequest, ctx: Ctx): Promise<Response> {
   const { path } = await ctx.params;
   const target = upstreamPath(path);
+  const decision = evaluateRequest(
+    {
+      method: request.method,
+      host: request.headers.get("host"),
+      origin: request.headers.get("origin"),
+      secFetchSite: request.headers.get("sec-fetch-site"),
+      csrfHeader: request.headers.get(CSRF_HEADER),
+      path: target,
+    },
+    config(),
+  );
+  if (!decision.ok) return errorJson(decision.status, decision.code, decision.message);
   if (!target) return errorJson(400, "invalid_path", "Invalid API path.");
 
   const url = new URL(target, apiBaseUrl());
@@ -41,6 +54,10 @@ async function proxy(request: NextRequest, ctx: Ctx): Promise<Response> {
   for (const name of FORWARD_REQUEST_HEADERS) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
+  }
+  if (config().publicUrl) {
+    const cookies = forwardedCookies(request.headers.get("cookie"));
+    if (cookies) headers.set("cookie", cookies);
   }
 
   let upstream: Response;
@@ -62,6 +79,11 @@ async function proxy(request: NextRequest, ctx: Ctx): Promise<Response> {
   for (const name of FORWARD_RESPONSE_HEADERS) {
     const value = upstream.headers.get(name);
     if (value) out.set(name, value);
+  }
+  if (config().publicUrl) {
+    for (const cookie of upstream.headers.getSetCookie()) out.append("set-cookie", cookie);
+    const location = safeLocation(upstream.headers.get("location"), config());
+    if (location) out.set("location", location);
   }
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }

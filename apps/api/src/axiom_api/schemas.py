@@ -70,6 +70,8 @@ class ProjectOut(BaseModel):
     created_at: dt.datetime
     updated_at: dt.datetime
     archived_at: dt.datetime | None
+    # Server mode: the signed-in user's role (viewer, editor or owner). Local mode: owner.
+    role: str = "owner"
 
 
 class JobOut(BaseModel):

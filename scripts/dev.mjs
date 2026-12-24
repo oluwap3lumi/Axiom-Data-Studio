@@ -48,8 +48,11 @@ const env = {
 };
 delete env.AXIOM_SERVICE_TOKEN; // the token file in AXIOM_HOME is authoritative
 
-// Only the API process may see AI provider credentials (optional copilot).
-const envWithoutAi = Object.fromEntries(Object.entries(env).filter(([k]) => !/^ANTHROPIC_/i.test(k)));
+// Only the API process may see AI provider credentials (optional copilot) and the sign-in
+// client secret (server mode).
+const envWithoutAi = Object.fromEntries(
+  Object.entries(env).filter(([k]) => !/^ANTHROPIC_/i.test(k) && k.toUpperCase() !== "AXIOM_OIDC_CLIENT_SECRET"),
+);
 
 function log(tag, msg) {
   process.stdout.write(`[${tag}] ${msg}\n`);

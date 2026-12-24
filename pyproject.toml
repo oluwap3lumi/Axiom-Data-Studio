@@ -67,7 +67,10 @@ known-first-party = ["axiom_engine", "axiom_cli", "axiom_api", "axiom_runner", "
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 timeout = 120
-markers = ["slow: long-running benchmark-style tests (excluded unless -m slow)"]
+markers = [
+  "slow: long-running benchmark-style tests (excluded unless -m slow)",
+  "services: need the Docker test services (deploy/test/compose.yaml) and AXIOM_TEST_SERVICES=1",
+]
 
 [tool.mypy]
 python_version = "3.11"

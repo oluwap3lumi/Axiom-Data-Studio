@@ -25,6 +25,14 @@ class AppState:
     store: LocalArtifactStore
     token: str
     ai_provider: Any = None  # copilot provider, created on first use only
+    oidc_client: Any = None  # server mode sign-in client, created on first use only
+
+    def oidc(self) -> Any:
+        if self.oidc_client is None:
+            from axiom_api.auth.oidc import OidcClient  # noqa: PLC0415 - server mode only
+
+            self.oidc_client = OidcClient(self.settings)
+        return self.oidc_client
 
     @property
     def limits(self) -> ResourceLimits:
@@ -62,8 +70,15 @@ READ_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 def get_session(request: Request) -> Iterator[Session]:
     """Per-request session: deferred for reads, BEGIN IMMEDIATE for mutations."""
-    factory = get_state(request).sessions
-    session = begin_session(factory, write=request.method not in READ_ONLY_METHODS)
+    state = get_state(request)
+    write = request.method not in READ_ONLY_METHODS
+    tracker = None
+    if write and state.settings.server_mode:
+        from axiom_api.auth.audit import handoff  # noqa: PLC0415
+
+        tracker = handoff(request.state)
+        tracker.session_opened()
+    session = begin_session(state.sessions, write=write)
     try:
         yield session
         session.commit()
@@ -72,3 +87,9 @@ def get_session(request: Request) -> Iterator[Session]:
         raise
     finally:
         session.close()
+        if tracker is not None:
+            event = tracker.session_closed()
+            if event is not None:
+                from axiom_api.auth.audit import record_safely  # noqa: PLC0415
+
+                record_safely(state.sessions, event)

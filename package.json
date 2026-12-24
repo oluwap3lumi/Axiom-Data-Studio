@@ -13,6 +13,7 @@
     "test": "node scripts/web.mjs test",
     "build": "node scripts/web.mjs build",
     "test:e2e": "node scripts/web.mjs test:e2e",
+    "test:e2e:server": "node scripts/web.mjs test:e2e:server",
     "gen:types": "node scripts/api-types.mjs write",
     "check:types": "node scripts/api-types.mjs check",
     "check:py": "node scripts/check-py.mjs",

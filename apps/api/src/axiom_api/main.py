@@ -9,19 +9,23 @@ from collections.abc import Awaitable, Callable
 
 import uvicorn
 from fastapi import Depends, FastAPI, Request, Response
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from axiom_api import __version__
+from axiom_api.auth import audit
 from axiom_api.errors import install_handlers
 from axiom_api.routes import (
     analysis,
     artifacts,
+    auth,
     copilot,
     datasets,
     decisions,
     exports,
     health,
     jobs,
+    members,
     models,
     projects,
     qualitative,
@@ -30,7 +34,7 @@ from axiom_api.routes import (
     sql,
     workflows,
 )
-from axiom_api.routes.deps import require_token
+from axiom_api.routes.deps import authorize, require_token
 from axiom_api.settings import LOOPBACK_HOSTS, Settings
 from axiom_api.state import AppState
 
@@ -61,11 +65,14 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         response = await call_next(request)
         response.headers["X-Request-ID"] = rid
         response.headers["Cache-Control"] = "no-store"
+        await _audit_success(request, response, rid)
         return response
 
     app.include_router(health.router, prefix=API_PREFIX)
-    auth = [Depends(require_token)]
+    guards = [Depends(require_token), Depends(authorize)]
     for module in (
+        auth,
+        members,
         projects,
         jobs,
         datasets,
@@ -81,8 +88,35 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         schedules,
         copilot,
     ):
-        app.include_router(module.router, prefix=API_PREFIX, dependencies=auth)
+        app.include_router(module.router, prefix=API_PREFIX, dependencies=guards)
     return app
+
+
+async def _audit_success(request: Request, response: Response, rid: str) -> None:
+    """Server mode: record every change and every download that was allowed."""
+    access = getattr(request.state, "access", None)
+    state = request.app.state.axiom
+    if access is None or access.principal.local or not state.settings.server_mode:
+        return
+    downloads = request.method == "GET" and not response.headers.get("content-type", "").startswith(
+        "application/json"
+    )
+    audit_read = access.key.endswith("/audit")
+    if request.method == "GET" and not (downloads or audit_read):
+        return
+    if access.key.startswith(("GET /auth/", "POST /auth/")):
+        return  # sign-in and sign-out record their own events
+    event = audit.Event(
+        action=access.key,
+        outcome="ok" if response.status_code < 400 else "failed",
+        status=response.status_code,
+        user_id=access.principal.user_id,
+        project_id=access.project_id,
+        target=dict(request.path_params),
+        request_id=rid,
+    )
+    if audit.handoff(request.state).submit(event):
+        await run_in_threadpool(audit.record_safely, state.sessions, event)
 
 
 def run() -> None:

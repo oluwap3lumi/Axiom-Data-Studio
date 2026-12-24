@@ -1,0 +1,28 @@
+# Test services for Axiom's server mode (P8). For tests and local trials only: every
+# password and secret here is a fixed, public test value. Never use this file in production.
+#
+#   docker compose -f deploy/test/compose.yaml up -d --wait
+#   AXIOM_TEST_SERVICES=1 uv run pytest -m services
+#   docker compose -f deploy/test/compose.yaml down
+#
+# Ports bind to 127.0.0.1 only.
+name: axiom-test
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start-dev", "--import-realm", "--health-enabled=true"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: test-only-admin
+      KC_HTTP_PORT: "8180"
+    ports:
+      - "127.0.0.1:8180:8180"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # The image has no curl; bash's /dev/tcp is enough to see the management port answer.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 40

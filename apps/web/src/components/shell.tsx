@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 
-import { useProject } from "@/lib/api/hooks";
+import { apiPost } from "@/lib/api/client";
+import { useMe, useProject } from "@/lib/api/hooks";
 
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(
@@ -59,7 +60,7 @@ function NavLink({ href, children, active }: { href: string; children: ReactNode
   );
 }
 
-function ProjectNav({ projectId, pathname }: { projectId: string; pathname: string }) {
+function ProjectNav({ projectId, pathname, serverMode }: { projectId: string; pathname: string; serverMode: boolean }) {
   const project = useProject(projectId);
   const catalog = `/projects/${projectId}`;
   return (
@@ -104,14 +105,63 @@ function ProjectNav({ projectId, pathname }: { projectId: string; pathname: stri
         <NavLink href={`${catalog}/copilot`} active={pathname.startsWith(`${catalog}/copilot`)}>
           Copilot
         </NavLink>
+        {project.data?.role === "owner" && serverMode && (
+          <NavLink href={`${catalog}/members`} active={pathname.startsWith(`${catalog}/members`)}>
+            Members &amp; audit
+          </NavLink>
+        )}
       </nav>
     </div>
+  );
+}
+
+function Account() {
+  const me = useMe();
+  const [busy, setBusy] = useState(false);
+  if (me.data?.mode !== "oidc") {
+    return <p className="text-[11px] leading-snug text-ink-3">Local workspace · loopback only</p>;
+  }
+  const signOut = async () => {
+    setBusy(true);
+    try {
+      await apiPost("/auth/logout", {});
+    } finally {
+      window.location.assign("/sign-in?signed_out=1");
+    }
+  };
+  return (
+    <div className="min-w-0 space-y-1">
+      <p className="truncate text-[12px] text-ink-2" title={me.data.user.email ?? undefined}>
+        Signed in as <span className="font-medium text-ink">{me.data.user.name || me.data.user.email}</span>
+      </p>
+      <button type="button" onClick={signOut} disabled={busy} className="rounded-md border border-line px-2 py-1 text-[12px] text-ink-2 hover:bg-surface-2">
+        Sign out
+      </button>
+    </div>
+  );
+}
+
+function ViewerBanner({ projectId }: { projectId: string }) {
+  const project = useProject(projectId);
+  if (project.data?.role !== "viewer") return null;
+  return (
+    <p role="status" className="mb-4 rounded-md border border-line bg-surface-2 px-3 py-2 text-[13px] text-ink-2">
+      You can view this project but not change it. Ask an owner for the editor role to make changes.
+    </p>
   );
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const params = useParams<{ projectId?: string }>();
+  const me = useMe();
+  if (pathname.startsWith("/sign-in")) {
+    return (
+      <main id="main" className="min-h-screen px-4 py-10">
+        {children}
+      </main>
+    );
+  }
   return (
     <div className="min-h-screen md:flex">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
@@ -133,13 +183,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             Projects
           </NavLink>
         </nav>
-        {params.projectId && <ProjectNav projectId={params.projectId} pathname={pathname} />}
+        {params.projectId && <ProjectNav projectId={params.projectId} pathname={pathname} serverMode={me.data?.mode === "oidc"} />}
         <div className="mt-2 flex items-center justify-between gap-2 px-3 md:mt-auto md:block md:space-y-2">
-          <p className="text-[11px] leading-snug text-ink-3">Local workspace · loopback only</p>
+          <Account />
           <ThemeToggle />
         </div>
       </aside>
       <main id="main" className="min-w-0 flex-1 px-4 py-5 md:px-6">
+        {params.projectId && <ViewerBanner projectId={params.projectId} />}
         {children}
       </main>
     </div>

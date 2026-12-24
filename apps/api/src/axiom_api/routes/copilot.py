@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from axiom_api.copilot import service
@@ -16,7 +16,7 @@ from axiom_api.copilot.providers import Provider, make_provider
 from axiom_api.copilot.tools import tool_definitions
 from axiom_api.errors import ApiError
 from axiom_api.persistence.models import CopilotAction, CopilotConversation, CopilotMessage
-from axiom_api.routes.deps import UUID_PATTERN
+from axiom_api.routes.deps import UUID_PATTERN, AccessDep
 from axiom_api.services.catalog import get_project
 from axiom_api.state import AppState, get_session, get_state
 
@@ -197,7 +197,11 @@ def _out(state: AppState, conv_id: str) -> ConversationOut:
     "/projects/{project_id}/copilot/conversations", response_model=ConversationOut, status_code=201
 )
 def create_conversation(
-    project_id: Id, body: ConversationCreate, session: SessionDep, state: StateDep
+    project_id: Id,
+    body: ConversationCreate,
+    session: SessionDep,
+    state: StateDep,
+    access: AccessDep,
 ) -> ConversationOut:
     get_project(session, project_id)
     provider = current_provider(state)
@@ -211,6 +215,7 @@ def create_conversation(
         model=provider.info.model,
         destination=provider.info.destination,
         share_results=body.share_results,
+        user_id=access.principal.user_id,
     )
     session.add(conv)
     session.commit()
@@ -220,12 +225,20 @@ def create_conversation(
 @router.get(
     "/projects/{project_id}/copilot/conversations", response_model=list[ConversationSummary]
 )
-def list_conversations(project_id: Id, session: SessionDep) -> list[ConversationSummary]:
+def list_conversations(
+    project_id: Id, session: SessionDep, access: AccessDep
+) -> list[ConversationSummary]:
     get_project(session, project_id)
     out = []
     for c in session.scalars(
         select(CopilotConversation)
-        .where(CopilotConversation.project_id == project_id)
+        .where(
+            CopilotConversation.project_id == project_id,
+            # Server mode: each person sees only their own conversations.
+            CopilotConversation.user_id == access.principal.user_id
+            if not access.principal.local
+            else true(),
+        )
         .order_by(CopilotConversation.created_at.desc())
         .limit(50)
     ).all():

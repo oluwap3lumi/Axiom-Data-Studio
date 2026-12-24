@@ -89,6 +89,19 @@ uv run axiom-admin restore backups/axiom.zip --home D:/axiom-restored   # empty 
 
 Jobs run in isolated processes with a hard timeout and memory budget (Windows Job Objects, Linux `RLIMIT_AS`); see [ADR-006](docs/adr/ADR-006-execution-hardening-backup.md) for what is enforced versus advisory.
 
+### Server mode with sign-in (in development, P8)
+
+Local mode needs no sign-in and stays the default. Server mode (`AXIOM_AUTH=oidc`) lets several people use one Axiom with their organisation's OpenID Connect sign-in, project roles (viewer, editor, owner) and an audit log; settings are listed in `.env.example`, design in [ADR-013](docs/adr/ADR-013-server-mode-auth-rbac-audit.md). It is **not yet ready for an internet deployment**: see the open items in the [multi-user threat model](docs/security/multi-user-threat-model.md).
+
+Trying it needs Docker for the test identity provider (Keycloak, test users `ada` and `grace`, password `test-only-password`):
+
+```powershell
+docker compose -f deploy/test/compose.yaml up -d --wait
+$env:AXIOM_TEST_SERVICES="1"; uv run pytest -m services        # tests against real Keycloak
+uv run axiom-admin audit-verify                                   # check the audit hash chain
+docker compose -f deploy/test/compose.yaml down
+```
+
 ### Demo data (synthetic)
 
 ```powershell
@@ -136,7 +149,7 @@ Decisions: [ADR-001 architecture](docs/adr/ADR-001-architecture.md), [ADR-002 up
 
 ## Security notes
 
-Services bind to `127.0.0.1` only. The API requires a locally generated token (stored in `AXIOM_HOME/secrets/`), held only by the server-side BFF; browser mutations require same-origin + CSRF header. This is a single-user local mode, not a multi-user security boundary. Imported data never leaves your machine.
+Services bind to `127.0.0.1` only. The API requires a locally generated token (stored in `AXIOM_HOME/secrets/`), held only by the server-side BFF; browser mutations require same-origin + CSRF header. Local mode is single-user, not a multi-user security boundary. Imported data never leaves your machine. Server mode has its own [threat model](docs/security/multi-user-threat-model.md).
 
 ## License
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (P8, in development)
+
+- **Server mode, first part (not yet for internet deployment):** sign-in through an OpenID Connect provider, project roles (viewer, editor, owner), private copilot conversations, and an audit log with a hash chain (`axiom-admin audit-verify`). Local mode is unchanged. See ADR-013 and `docs/security/multi-user-threat-model.md`.
+
 ## 0.1.0 (unreleased)
 
 First packaged version, for a single user on one computer.
