@@ -43,6 +43,7 @@ Windows 11, Docker Desktop 29.9.2.
 | New tests (part of the above) | `test_project_scope.py` 3, `test_worker_pools.py` 6, `test_job_sandbox.py` 4 (Windows: process limit enforced, file access shown as not restricted, `required` refused), `tests/unit/test_sandbox_policy.py` 10 |
 | `pnpm check:types` | in sync (no API schema change) |
 | Browser E2E | not rerun locally (no web code changed); CI runs it on the push |
+| CI run 51683955541 (commit cc2fb34) | 7 of 9 jobs passed. On both Linux Python jobs every sandbox test passed: the probe was refused files, programs and other ports; production jobs ran sandboxed on SQLite and on PostgreSQL + S3. Two older cancellation tests failed because their test handlers write a marker file outside the sandbox, which Landlock refused (578 and 582 passed). Fixed by running those two tests with `job_sandbox="off"`; no product change. |
 
 ### Next task
 

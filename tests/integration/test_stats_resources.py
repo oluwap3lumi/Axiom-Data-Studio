@@ -50,6 +50,8 @@ def test_long_bootstrap_is_cancelled_by_force(
         cancel_grace_s=1.0,
         job_memory_mb=2048,
         runner_handlers="tests.runner_marker_handlers",
+        # The marker file lies outside the job sandbox; this test is about cancellation.
+        job_sandbox="off",
     )
     runner = Runner(iso)
     vid = _dataset(client, runner, tmp_path, 20_000)

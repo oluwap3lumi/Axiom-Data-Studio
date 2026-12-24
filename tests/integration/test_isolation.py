@@ -118,6 +118,9 @@ def test_forced_cancellation_after_grace(iso_state: AppState) -> None:
 
 
 def test_cooperative_cancellation(iso_state: AppState, tmp_path: Path) -> None:
+    # The marker lies outside the job sandbox (which would refuse it); this test is about
+    # cancellation, so it runs without the sandbox (sandbox tests: test_job_sandbox.py).
+    iso_state = AppState.build(replace(iso_state.settings, job_sandbox="off"))
     marker = tmp_path / "started"
     job_id = _enqueue(iso_state, "test.sleep", {"seconds": 120, "started_marker": str(marker)})
     t = threading.Thread(target=Runner(iso_state).run_once)
