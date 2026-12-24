@@ -51,6 +51,7 @@ Windows 11, Docker Desktop 29.9.2, services from `deploy/test/compose.yaml` (Pos
 | `tests/integration/test_server_storage.py` (part of the 45) | 4 passed: workspace moved SQLite → PostgreSQL + S3 → SQLite with identical API results; two hosts sharing one database and bucket (cross-host job, 6-way name race: one 201, five 409); tampered object refused; wrong credentials stop start-up |
 | `pnpm check:licenses`; `pnpm check:types` | permissive 426, noted 7, exception 1 (python 77, npm 357); in sync |
 | Browser E2E | not rerun locally (no web code changed in this slice); CI runs it on the push |
+| CI run 51659455211 (commit 6d8cdfe) | all 9 jobs passed, including the new `server-storage` job (whole Python suite on PostgreSQL + S3, Linux) and Web + E2E on Linux and Windows |
 
 ### Next task
 
