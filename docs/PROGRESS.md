@@ -40,7 +40,7 @@ Windows 11, Docker Desktop 29.9.2, Keycloak 26.8.4 from `deploy/test/compose.yam
 | `pnpm build` | passed |
 | `AXIOM_E2E_PROD=1 pnpm test:e2e` (1 worker) | 19 passed (local mode unchanged) |
 | `pnpm test:e2e:server` | 2 passed: browser sign-in at Keycloak through the BFF, cookie flags, viewer banner, members and audit page, sign-out, isolation; axe found no violations on the members and sign-in pages |
-| CI | see below once pushed |
+| CI run 51630675362 (commit ab88d0a) | all 8 jobs passed, including the new `server-services` job (Keycloak pytest + browser sign-in) on Linux |
 
 ### Next task
 
