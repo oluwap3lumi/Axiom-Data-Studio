@@ -19,6 +19,7 @@ from axiom_api.settings import Settings
 from axiom_api.state import AppState
 from axiom_engine.errors import EngineError
 from axiom_runner.worker import Runner
+from tests import server_storage
 from tests.conftest import FIXTURES, TOKEN, drain
 from tests.integration.test_api_workflows import ORDER_TYPES, _document, _import, _project
 
@@ -67,13 +68,20 @@ def _snapshot(client: TestClient, ids: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _target(settings: Settings, home: Path) -> Settings:
+    """Restore target: a new directory (and, with server storage, a new empty database)."""
+    return server_storage.apply(
+        replace(settings, home=home, service_token=TOKEN), empty_database=True
+    )
+
+
 def test_backup_restore_round_trip(
     client: TestClient, runner: Runner, settings: Settings, tmp_path: Path
 ) -> None:
     ids = _populate(client, runner)
     before = _snapshot(client, ids)
     archive = tmp_path / "backup.zip"
-    report = create_backup(settings.home, archive)  # while the app is live
+    report = create_backup(settings, archive)  # while the app is live
     assert report.counts["dataset_versions"] == 2 and report.counts["workflow_revisions"] == 1
     assert report.schema_revision == head_revision()
     with zipfile.ZipFile(archive) as zf:
@@ -82,9 +90,8 @@ def test_backup_restore_round_trip(
         "secrets" in n or "service_token" in n for n in names
     )
 
-    restored_home = tmp_path / "restored"
-    restore_backup(archive, restored_home)
-    restored = replace(settings, home=restored_home, service_token=TOKEN)
+    restored = _target(settings, tmp_path / "restored")
+    restore_backup(archive, restored)
     state = AppState.build(restored)
     with TestClient(
         create_app(restored, state), headers={"Authorization": f"Bearer {TOKEN}"}
@@ -99,7 +106,7 @@ def test_verify_detects_tampering_and_restore_refuses_unsafe(
 ) -> None:
     _populate(client, runner)
     archive = tmp_path / "b.zip"
-    create_backup(settings.home, archive)
+    create_backup(settings, archive)
     assert verify_backup(archive)["format"] == "axiom-backup"
 
     tampered = tmp_path / "tampered.zip"
@@ -115,7 +122,7 @@ def test_verify_detects_tampering_and_restore_refuses_unsafe(
         verify_backup(tampered)
     assert err.value.code == "backup_corrupt"
     with pytest.raises(EngineError):
-        restore_backup(tampered, tmp_path / "never")
+        restore_backup(tampered, _target(settings, tmp_path / "never"))
     assert not (tmp_path / "never" / "metadata.sqlite").exists()
 
     evil = tmp_path / "evil.zip"
@@ -133,15 +140,26 @@ def test_verify_detects_tampering_and_restore_refuses_unsafe(
     occupied.mkdir()
     (occupied / "keep.txt").write_text("existing", encoding="utf-8")
     with pytest.raises(EngineError) as err:
-        restore_backup(archive, occupied)
+        restore_backup(archive, _target(settings, occupied))
     assert err.value.code == "restore_target_not_empty"
     assert (occupied / "keep.txt").read_text(encoding="utf-8") == "existing"
 
 
-def test_admin_cli(client: TestClient, runner: Runner, settings: Settings, tmp_path: Path) -> None:
+def test_admin_cli(
+    client: TestClient,
+    runner: Runner,
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _populate(client, runner)
     archive = tmp_path / "cli.zip"
+    for name, value in server_storage.env_for(settings).items():
+        monkeypatch.setenv(name, value)
     assert admin(["backup", str(archive), "--home", str(settings.home)]) == 0
     assert admin(["verify", str(archive)]) == 0
+    target = _target(settings, tmp_path / "r")
+    for name, value in server_storage.env_for(target).items():
+        monkeypatch.setenv(name, value)
     assert admin(["restore", str(archive), "--home", str(tmp_path / "r")]) == 0
     assert admin(["restore", str(archive), "--home", str(tmp_path / "r")]) == 2  # not empty now

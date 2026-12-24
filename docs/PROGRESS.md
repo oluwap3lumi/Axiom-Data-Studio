@@ -4,7 +4,57 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P7 approved by the owner. P8 (enterprise extension) is in progress:** P8.1 is implemented; P8.2–P8.5 have not started. Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+**P0–P7 approved by the owner. P8 (enterprise extension) is in progress:** P8.1 and P8.2 are implemented; P8.3–P8.5 have not started. Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+
+## Session 13 — 2026-12-24 (P8.2: PostgreSQL metadata, object storage, backups)
+
+Decision record: [ADR-014](adr/ADR-014-server-storage-postgres-s3-backups.md). Threat model updated (P8.2 table; open item 1 now covers backup encryption). New dependencies: pg8000 (BSD-3-Clause) with scramp and asn1crypto; boto3/botocore/s3transfer (Apache-2.0) with jmespath. Test-only: `postgres:18.7` (PostgreSQL License) and `chrislusf/seaweedfs:4.59` (Apache-2.0) containers. MinIO was not used: its community edition was archived in 2026 and no longer publishes images.
+
+- [x] **PostgreSQL metadata** via `AXIOM_DATABASE_URL`. Write transactions are serialised by one advisory lock, the same contract as SQLite `BEGIN IMMEDIATE`. TLS with verification is required for any host other than this computer. SQLite remains the default.
+- [x] **Portable schema**:
+  - The two circular foreign keys get their constraint after both tables exist on PostgreSQL. SQLite migrations are unchanged.
+  - Migration `0013_job_queue_seq` replaces the queue's use of SQLite `rowid`.
+- [x] **S3-compatible object storage** via `AXIOM_S3_*`.
+  - Uploads are confirmed before the commit returns.
+  - Downloads are checked against the sha256 address before entering the local cache.
+  - Each upload carries a `ChecksumSHA256` that the server checks.
+  - Optional server-side encryption must be confirmed.
+  - Errors carry no secrets.
+  - The orphan report reads the bucket.
+- [x] **Backups**: one archive format for both setups.
+  - Export from PostgreSQL is one REPEATABLE READ snapshot.
+  - Restore needs an empty directory and an empty database, uploads blobs before metadata, and runs under the write lock.
+  - The same path moves a local workspace onto server storage and back.
+- [x] **Whole suite on server storage**: each test gets its own cloned database and key prefix (`tests/server_storage.py`), plus `tests/integration/test_server_storage.py` and `tests/unit/test_server_storage_config.py`. New CI job `server-storage` (Linux).
+- [ ] **Not in P8.2**:
+  - Backup archives are not encrypted by Axiom.
+  - Server-side encryption has been checked against a stub, not a real encrypting provider. SeaweedFS's default setup refuses SSE requests.
+  - PostgreSQL downgrade scripts are untested.
+  - Sharing the model signing key between hosts is manual.
+  - Worker isolation (P8.3).
+
+### Defects found by the new tests and fixed
+
+- Migrations 0002 and 0004 created a foreign key to a table that did not exist yet. SQLite accepts this; PostgreSQL refuses it.
+- The job queue ordered by SQLite's hidden `rowid`, which PostgreSQL does not have.
+
+### Commands executed and results
+
+Windows 11, Docker Desktop 29.9.2, services from `deploy/test/compose.yaml` (PostgreSQL 18.7, SeaweedFS 4.59).
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .`; `uv run ruff format --check .` | passed; 289 files formatted |
+| `uv run mypy` | no issues in 168 source files |
+| `uv run pytest tests/integration` and `uv run pytest tests --ignore=tests/integration` (SQLite, in parallel) | 128 passed, 6 skipped (2 Keycloak, 4 server storage: these need the services); 430 passed |
+| The same suite with `AXIOM_TEST_DATABASE_URL` + `AXIOM_TEST_S3_*` (PostgreSQL + S3, three parallel parts) | 45 passed; 87 passed, 2 skipped (Keycloak); 430 passed. Every per-test database was dropped afterwards (0 left) |
+| `tests/integration/test_server_storage.py` (part of the 45) | 4 passed: workspace moved SQLite → PostgreSQL + S3 → SQLite with identical API results; two hosts sharing one database and bucket (cross-host job, 6-way name race: one 201, five 409); tampered object refused; wrong credentials stop start-up |
+| `pnpm check:licenses`; `pnpm check:types` | permissive 426, noted 7, exception 1 (python 77, npm 357); in sync |
+| Browser E2E | not rerun locally (no web code changed in this slice); CI runs it on the push |
+
+### Next task
+
+P8.3: isolated worker pools and sandboxing for jobs of different projects.
 
 ## Session 12 — 2026-12-24 (P8.1: sign-in, project roles, audit log)
 

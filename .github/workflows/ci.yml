@@ -118,8 +118,8 @@ jobs:
         run: uv run --locked python scripts/release_smoke.py dist/axiom-data-studio-0.1.0.zip
 
   server-services:
-    # P8 server mode against real services (Keycloak now; PostgreSQL and object storage
-    # later). Linux only: the same compose file developers run with Docker Desktop.
+    # P8 server mode against real services: Keycloak sign-in (pytest + browser).
+    # Linux only: the same compose file developers run with Docker Desktop.
     name: Server mode services · ubuntu-latest
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -160,6 +160,38 @@ jobs:
       - name: Service logs on failure
         if: failure()
         run: docker compose -f deploy/test/compose.yaml logs --no-color --tail 200
+      - name: Stop test services
+        if: always()
+        run: docker compose -f deploy/test/compose.yaml down -v
+
+  server-storage:
+    # P8.2: the whole Python suite on PostgreSQL metadata + S3-compatible object storage
+    # (every test gets its own database and key prefix), plus the server storage tests.
+    name: Server storage (PostgreSQL + S3) · ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AXIOM_TEST_DATABASE_URL: postgresql://axiom:test-only-password@127.0.0.1:55432/axiom
+      AXIOM_TEST_S3_ENDPOINT: http://127.0.0.1:58333
+      AXIOM_TEST_S3_BUCKET: axiom-test
+      AXIOM_TEST_S3_ACCESS_KEY_ID: axiom-test-access
+      AXIOM_TEST_S3_SECRET_ACCESS_KEY: axiom-test-only-secret-key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Start PostgreSQL and object storage
+        run: docker compose -f deploy/test/compose.yaml up -d --wait postgres s3
+      - name: pytest (all tests on server storage)
+        run: uv run --locked pytest -rs
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose -f deploy/test/compose.yaml logs --no-color --tail 200 postgres s3
       - name: Stop test services
         if: always()
         run: docker compose -f deploy/test/compose.yaml down -v

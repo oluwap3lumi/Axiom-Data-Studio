@@ -10,7 +10,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.requests import Request  # not FastAPI: each job process imports this module
 
-from axiom_api.persistence.db import begin_session, make_engine, make_session_factory
+from axiom_api.persistence.db import begin_session, engine_for, make_session_factory
 from axiom_api.security import ensure_service_token
 from axiom_api.settings import Settings
 from axiom_engine.execution.context import ResourceLimits
@@ -43,7 +43,14 @@ class AppState:
     @classmethod
     def build(cls, settings: Settings, *, migrate: bool = True) -> AppState:
         settings.home.mkdir(parents=True, exist_ok=True)
-        engine = make_engine(settings.database_path)
+        engine = engine_for(settings)
+        remote = None
+        if settings.object_store:
+            from axiom_api.objectstore import S3BlobRemote  # noqa: PLC0415 - server only
+
+            remote = S3BlobRemote(settings)
+            if migrate:  # API and runner start-up: refuse to start on a broken bucket
+                remote.check()
         if migrate:
             # Slow to import, and job processes never migrate.
             from axiom_api.persistence.migrate import upgrade  # noqa: PLC0415
@@ -53,7 +60,7 @@ class AppState:
             settings=settings,
             engine=engine,
             sessions=make_session_factory(engine),
-            store=LocalArtifactStore(settings.home),
+            store=LocalArtifactStore(settings.home, remote),
             token=ensure_service_token(settings),
         )
 

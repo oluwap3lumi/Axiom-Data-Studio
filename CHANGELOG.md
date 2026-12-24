@@ -3,6 +3,7 @@
 ## Unreleased (P8, in development)
 
 - **Server mode, first part (not yet for internet deployment):** sign-in through an OpenID Connect provider, project roles (viewer, editor, owner), private copilot conversations, and an audit log with a hash chain (`axiom-admin audit-verify`). Local mode is unchanged. See ADR-013 and `docs/security/multi-user-threat-model.md`.
+- **Shared storage for server deployments:** metadata in PostgreSQL (`AXIOM_DATABASE_URL`, TLS required off this computer) and artifact content in S3-compatible object storage (`AXIOM_S3_*`, checked on every download, optional server-side encryption). Backups work the same on both setups, and a local workspace moves onto server storage by backing up and restoring. Database migration `0013` adds an explicit job queue order. See ADR-014.
 
 ## 0.1.0 (unreleased)
 

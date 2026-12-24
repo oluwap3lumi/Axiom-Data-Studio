@@ -1,6 +1,6 @@
 # Multi-user threat model (server mode, P8)
 
-Status: **P8.1 slice.** This covers sign-in, project roles and the audit log. Server mode is not approved for internet deployment until the open items below are closed with evidence (Build.md P8: "Do not claim enterprise readiness without threat model, security testing, backup restore and load evidence"). Local mode is covered by `local-threat-model.md` and is unchanged.
+Status: **P8.2 slice.** This covers sign-in, project roles and the audit log (P8.1), and shared storage with backups (P8.2). Server mode is not approved for internet deployment until the open items below are closed with evidence (Build.md P8: "Do not claim enterprise readiness without threat model, security testing, backup restore and load evidence"). Local mode is covered by `local-threat-model.md` and is unchanged.
 
 ## Deployment assumed
 
@@ -40,9 +40,20 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 | Denying actions after the fact | hash-chained audit of sign-ins, refusals, changes, downloads and audit reads; `axiom-admin audit-verify` | `test_audit_log_records_changes_denials_and_downloads_without_secrets` (incl. editing and deleting an event) |
 | Secrets or data in the audit log | ids and route names only; no bodies, values, cookies or tokens | same test checks tokens and data values are absent |
 
+## Threats and controls (P8.2, shared storage)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| Tampered or corrupted object in the bucket served as data | content-addressed keys; downloads hashed and compared with the address before entering the cache; upload checked by the server (`ChecksumSHA256`) and by size + recorded sha256 | `test_object_tampered_in_the_bucket_is_refused`, `test_tampered_or_mismatched_objects_are_refused` |
+| Metadata or credentials read on the network | PostgreSQL to any non-local host only over verified TLS (≥1.2); S3 endpoint https unless local; URL options that weaken TLS refused | `test_remote_postgres_requires_verified_tls`, `test_unsafe_or_incomplete_storage_settings_are_refused` |
+| Artifact content readable on the storage provider's disks | `AXIOM_S3_SSE` requests server-side encryption on every upload; an unconfirmed upload fails | `test_requested_encryption_must_be_confirmed` (stub client; not tried against a real encrypting provider) |
+| Storage credentials leaking into errors or logs | errors carry a code and the provider's error name only; secrets kept out of `repr` | `test_object_store_errors_are_safe`, `test_wrong_object_store_credentials_stop_start_up` |
+| Lost updates or duplicate names when several hosts write | one advisory lock per write transaction (same guarantees as SQLite) | `test_two_instances_share_one_database_and_bucket`, the whole suite on PostgreSQL (CI `server-storage`) |
+| Restore overwriting a live deployment | restore only into an empty directory and an empty database; archive verified first; blobs before metadata | `test_local_workspace_moves_to_server_storage_and_back`, `test_backup_restore.py` on both storage setups |
+
 ## Open items (must be closed before an internet deployment)
 
-1. **Storage and backups at scale (P8.2):** PostgreSQL metadata, object storage, encryption at rest, backup and restore evidence.
+1. **Backup archives are not encrypted by Axiom** and contain all project data; keep them on encrypted media with restricted access. Database storage encryption is the database operator's job. Server-side encryption has been checked against a stub only.
 2. **Worker isolation (P8.3):** jobs of all projects run in one runner pool as one OS user and share a data directory. A bug in a job handler could read another project's files. Separate worker pools and OS-level sandboxing are planned.
 3. **Rate limiting** of sign-in and API requests, and account lock-out, are not implemented; rely on the identity provider and reverse proxy for now.
 4. **Audit integrity against the operator:** the hash chain detects edits but an operator can rewrite the whole chain. Forwarding events to an external append-only store is not implemented.

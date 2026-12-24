@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from axiom_api.backup import create_backup, restore_backup, verify_backup
@@ -26,18 +27,19 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
     v = sub.add_parser("verify", help="check an archive's manifest and checksums")
     v.add_argument("archive")
-    r = sub.add_parser("restore", help="restore an archive into an EMPTY directory")
+    r = sub.add_parser(
+        "restore", help="restore into an EMPTY directory (and EMPTY database in server mode)"
+    )
     r.add_argument("archive")
     r.add_argument("--home", required=True)
     a = sub.add_parser("audit-verify", help="check the audit log's hash chain (server mode)")
     a.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
     args = p.parse_args(argv)
     if args.cmd == "audit-verify":
-        return _audit_verify(Path(args.home) if args.home else Settings.from_env().home)
+        return _audit_verify(_settings(args.home))
     try:
         if args.cmd == "backup":
-            home = Path(args.home) if args.home else Settings.from_env().home
-            rep = create_backup(home.resolve(), Path(args.archive))
+            rep = create_backup(_settings(args.home), Path(args.archive))
             print(
                 json.dumps(
                     {
@@ -64,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
         else:
-            m = restore_backup(Path(args.archive), Path(args.home).resolve())
+            m = restore_backup(Path(args.archive), _settings(args.home))
             print(
                 json.dumps(
                     {
@@ -81,15 +83,20 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _audit_verify(home: Path) -> int:
-    from axiom_api.auth.audit import verify_chain  # noqa: PLC0415
-    from axiom_api.persistence.db import make_engine, make_session_factory  # noqa: PLC0415
+def _settings(home: str | None) -> Settings:
+    """AXIOM_* settings, with the workspace directory overridden by ``--home``."""
+    settings = Settings.from_env()
+    return replace(settings, home=Path(home).resolve()) if home else settings
 
-    database = home.resolve() / "metadata.sqlite"
-    if not database.is_file():
-        print(f"error: no_workspace: no metadata database in {home}", file=sys.stderr)
+
+def _audit_verify(settings: Settings) -> int:
+    from axiom_api.auth.audit import verify_chain  # noqa: PLC0415
+    from axiom_api.persistence.db import engine_for, make_session_factory  # noqa: PLC0415
+
+    if not settings.database_url and not settings.database_path.is_file():
+        print(f"error: no_workspace: no metadata database in {settings.home}", file=sys.stderr)
         return 2
-    engine = make_engine(database)
+    engine = engine_for(settings)
     try:
         with make_session_factory(engine)() as session:
             check = verify_chain(session)

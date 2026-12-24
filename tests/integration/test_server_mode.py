@@ -35,6 +35,7 @@ from axiom_api.routes.auth import safe_return_to
 from axiom_api.settings import Settings
 from axiom_api.state import AppState
 from axiom_runner.worker import Runner
+from tests import server_storage
 from tests.conftest import FIXTURES, TOKEN, drain
 from tests.fake_oidc import CLIENT_ID, ISSUER, FakeIdp
 from tests.integration.test_api_decisions import TEMPLATE
@@ -587,8 +588,10 @@ def test_admins_and_project_creation_policy(
 
 
 def test_audit_log_records_changes_denials_and_downloads_without_secrets(
-    app_client: TestClient, idp: FakeIdp, sstate: AppState
+    app_client: TestClient, idp: FakeIdp, sstate: AppState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    for name, value in server_storage.env_for(sstate.settings).items():
+        monkeypatch.setenv(name, value)  # the CLI below reads storage settings from AXIOM_*
     runner = Runner(sstate)
     alice, mallory = sign_in(app_client, idp, "alice"), sign_in(app_client, idp, "mallory")
     pid = _ok(alice.post(f"{V1}/projects", json={"name": "Audited"}), 201)["id"]

@@ -17,6 +17,11 @@ dependencies = [
   "anthropic>=2.23,<3",
   "pyjwt[crypto]>=2.10,<3",
   "httpx>=0.28,<1",
+  # Server mode (P8.2): PostgreSQL metadata (pure-Python driver, BSD-3-Clause; chosen over
+  # the LGPL psycopg drivers) and S3-compatible object storage (Apache-2.0). Imported only
+  # when AXIOM_DATABASE_URL / AXIOM_S3_BUCKET are set.
+  "pg8000>=1.31,<2",
+  "boto3>=1.35,<2",
 ]
 
 [project.scripts]

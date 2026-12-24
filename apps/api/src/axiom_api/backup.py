@@ -1,8 +1,11 @@
 """Workspace backup and restore (``axiom-admin backup|verify|restore``).
 
 Backup:
-* metadata is copied with SQLite's online backup API into a consistent snapshot (safe while
-  the app runs; never a raw copy of the live WAL database);
+* metadata is copied into a consistent snapshot, safe while the app runs: SQLite's online
+  backup API (never a raw copy of the live WAL database), or, for PostgreSQL, every table read
+  in one REPEATABLE READ, READ ONLY transaction into a SQLite file of the same schema. The
+  archive format is the same either way, which is also how a local workspace moves to a
+  server deployment (back up locally, restore with ``AXIOM_DATABASE_URL`` set);
 * every blob referenced by an artifact *in that snapshot* is added (blobs are immutable,
   content-addressed and verified against their sha256 name while archiving);
 * a manifest records the schema revision, entity counts and a sha256 for every file;
@@ -11,9 +14,10 @@ Backup:
   bundles only load where the original signing key is present (copy
   ``secrets/model_signing_key`` deliberately, as a secret); otherwise retrain them.
 
-Restore (into an empty directory only): validates member paths and the manifest, verifies
-every checksum, checks SQLite integrity, upgrades the schema if the backup is older, checks
-that every referenced blob exists, then moves files into place. A new service token is
+Restore (into an empty directory, and an empty PostgreSQL database in server mode): validates
+member paths and the manifest, verifies every checksum, checks SQLite integrity, upgrades the
+schema if the backup is older, checks that every referenced blob exists, stores the blobs
+(uploading them when an object store is configured), then writes metadata. A new service token is
 generated on first start.
 """
 
@@ -31,10 +35,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import Connection, Engine, Table, create_engine, inspect, select, update
+
 from axiom_api import __version__
-from axiom_api.persistence.db import make_engine
-from axiom_api.persistence.migrate import current_revision, upgrade
+from axiom_api.objectstore import remote_for
+from axiom_api.persistence.db import WRITE_LOCK_KEY, engine_for, make_engine
+from axiom_api.persistence.migrate import current_revision, head_revision, upgrade
+from axiom_api.persistence.models import Base
+from axiom_api.settings import Settings
 from axiom_engine.errors import EngineError
+from axiom_engine.storage.local import LocalArtifactStore
 
 FORMAT = "axiom-backup"
 FORMAT_VERSION = 1
@@ -72,6 +82,7 @@ COUNT_TABLES = (
     "copilot_actions",
 )
 _CHUNK = 1024 * 1024
+_BATCH = 1000
 
 
 @dataclass(frozen=True)
@@ -105,20 +116,105 @@ def _counts(db: Path) -> dict[str, int]:
         con.close()
 
 
-def create_backup(home: Path, out: Path) -> BackupReport:
-    db_path = home / DB_NAME
-    if not db_path.exists():
+def _snapshot_sqlite(db_path: Path, snapshot: Path) -> None:
+    src = sqlite3.connect(db_path, timeout=30)
+    dst = sqlite3.connect(snapshot)
+    try:
+        src.backup(dst)  # consistent point-in-time copy, safe under concurrent writers
+    finally:
+        dst.close()
+        src.close()
+
+
+def _plain_sqlite(path: Path) -> Engine:
+    """A SQLite engine for an archive's metadata file (no WAL: one self-contained file)."""
+    return create_engine(f"sqlite:///{path.as_posix()}")
+
+
+def copy_metadata(src: Connection, dst: Connection) -> dict[str, int]:
+    """Copy every table of the current schema, parents before children.
+
+    References to rows that may not be copied yet (a run retrying another run, a dataset's
+    latest version, ...) are inserted empty and filled in once every table is copied, so
+    foreign keys hold at every step.
+    """
+    tables = Base.metadata.sorted_tables
+    position = {t.name: i for i, t in enumerate(tables)}
+    copied: dict[str, int] = {}
+    pending: list[tuple[Table, list[str], list[dict[str, Any]]]] = []
+    for i, table in enumerate(tables):
+        later = sorted(
+            {fk.parent.name for fk in table.foreign_keys if position[fk.column.table.name] >= i}
+        )
+        pk = [c.name for c in table.primary_key.columns]
+        links: list[dict[str, Any]] = []
+        n = 0
+        result = src.execution_options(yield_per=_BATCH).execute(select(table))
+        for part in result.partitions():
+            rows = [dict(r._mapping) for r in part]
+            for row in rows:
+                if any(row.get(c) is not None for c in later):
+                    links.append({**{k: row[k] for k in pk}, **{c: row[c] for c in later}})
+                    for c in later:
+                        row[c] = None
+            dst.execute(table.insert(), rows)
+            n += len(rows)
+        if links:
+            pending.append((table, pk, links))
+        copied[table.name] = n
+    for table, pk, links in pending:
+        for link in links:
+            values = {c: v for c, v in link.items() if c not in pk}
+            dst.execute(update(table).where(*[table.c[k] == link[k] for k in pk]).values(values))
+    return copied
+
+
+def _export_postgres(engine: Engine, snapshot: Path) -> None:
+    """Copy PostgreSQL metadata into a SQLite file, from one consistent snapshot."""
+    head = head_revision()
+    out = _plain_sqlite(snapshot)
+    try:
+        upgrade(out)
+        with (
+            engine.connect().execution_options(isolation_level="REPEATABLE READ") as src,
+            out.begin() as dst,
+            src.begin(),
+        ):
+            src.exec_driver_sql("SET TRANSACTION READ ONLY")
+            found = src.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
+            if found != head:
+                raise EngineError(
+                    "backup_schema_mismatch",
+                    "The database schema is not at this version's revision; run axiom-migrate.",
+                )
+            copy_metadata(src, dst)
+    finally:
+        out.dispose()
+
+
+def create_backup(settings: Settings, out: Path) -> BackupReport:
+    """Back up metadata and every referenced blob into one verified archive.
+
+    Works the same for a local workspace (SQLite + blobs on disk) and a server deployment
+    (PostgreSQL + object storage); the archive format is identical, so a backup of either
+    can be restored into either.
+    """
+    home = settings.home
+    postgres = bool(settings.database_url)
+    if not postgres and not (home / DB_NAME).exists():
         raise EngineError("no_workspace", "No Axiom metadata database found in the workspace.")
+    store = LocalArtifactStore(home, remote_for(settings))
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         snapshot = Path(tmp) / DB_NAME
-        src = sqlite3.connect(db_path, timeout=30)
-        dst = sqlite3.connect(snapshot)
-        try:
-            src.backup(dst)  # consistent point-in-time copy, safe under concurrent writers
-        finally:
-            dst.close()
-            src.close()
+        if postgres:
+            engine = engine_for(settings)
+            try:
+                _export_postgres(engine, snapshot)
+            finally:
+                engine.dispose()
+        else:
+            _snapshot_sqlite(home / DB_NAME, snapshot)
         con = sqlite3.connect(snapshot)
         try:
             locators = sorted({r[0] for r in con.execute("SELECT DISTINCT locator FROM artifacts")})
@@ -133,11 +229,18 @@ def create_backup(home: Path, out: Path) -> BackupReport:
             zf.write(snapshot, DB_NAME, compress_type=zipfile.ZIP_DEFLATED)
             for loc in locators:
                 m = BLOB_RE.match(loc)
-                blob = home / loc
-                if not m or not blob.is_file():
+                if not m:
+                    raise EngineError("backup_blob_missing", f"Invalid artifact locator: {loc}")
+                try:
+                    blob = store.resolve(loc)  # server mode: downloaded and checked
+                except EngineError as exc:
+                    if exc.code == "artifact_corrupt":
+                        raise EngineError(
+                            "backup_blob_corrupt", f"Artifact content failed checksum: {loc}"
+                        ) from exc
                     raise EngineError(
                         "backup_blob_missing", f"Referenced artifact content is missing: {loc}"
-                    )
+                    ) from exc
                 digest = _sha256(blob)
                 if digest != m.group(1) + m.group(2):
                     raise EngineError(
@@ -150,6 +253,7 @@ def create_backup(home: Path, out: Path) -> BackupReport:
                 "format_version": FORMAT_VERSION,
                 "created_at": dt.datetime.now(dt.UTC).isoformat(),
                 "axiom_version": __version__,
+                "source": "postgresql" if postgres else "sqlite",
                 "schema_revision": revision[0] if revision else None,
                 "counts": _counts(snapshot),
                 "files": files,
@@ -204,41 +308,70 @@ def verify_backup(archive: Path) -> dict[str, Any]:
     return manifest
 
 
-def restore_backup(archive: Path, home: Path) -> dict[str, Any]:
+def restore_backup(archive: Path, settings: Settings) -> dict[str, Any]:
+    """Restore into an empty workspace directory (and, in server mode, an empty database).
+
+    Order: verify the archive, check the metadata file, store every blob (uploaded to the
+    object store when one is configured), and only then write metadata, so restored metadata
+    never points at missing content.
+    """
+    home = settings.home
     if home.exists() and any(home.iterdir()):
         raise EngineError("restore_target_not_empty", "Restore only into an empty directory.")
-    manifest = verify_backup(archive)
-    home.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(dir=home, prefix=".restore-"))
+    postgres = bool(settings.database_url)
+    engine = engine_for(settings) if postgres else None
     try:
-        with zipfile.ZipFile(archive) as zf:
-            for meta in manifest["files"]:
-                target = staging / meta["path"]
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(meta["path"]) as src, target.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, _CHUNK)
-        con = sqlite3.connect(staging / DB_NAME)
-        try:
-            if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                raise EngineError(
-                    "backup_corrupt", "The metadata database failed its integrity check."
-                )
-            locators = {r[0] for r in con.execute("SELECT DISTINCT locator FROM artifacts")}
-        finally:
-            con.close()
-        missing = [loc for loc in locators if not (staging / loc).is_file()]
-        if missing:
+        if engine is not None and inspect(engine).get_table_names():
             raise EngineError(
-                "backup_incomplete", f"{len(missing)} referenced artifact(s) are missing."
+                "restore_target_not_empty", "Restore only into an empty metadata database."
             )
-        for item in staging.iterdir():
-            item.replace(home / item.name)
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
-    engine = make_engine(home / DB_NAME)
-    try:
-        upgrade(engine)  # bring an older backup up to the current schema
+        manifest = verify_backup(archive)
+        home.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(dir=home, prefix=".restore-"))
+        try:
+            with zipfile.ZipFile(archive) as zf:
+                for meta in manifest["files"]:
+                    target = staging / meta["path"]
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(meta["path"]) as src, target.open("wb") as dst:
+                        shutil.copyfileobj(src, dst, _CHUNK)
+            con = sqlite3.connect(staging / DB_NAME)
+            try:
+                if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise EngineError(
+                        "backup_corrupt", "The metadata database failed its integrity check."
+                    )
+                locators = {r[0] for r in con.execute("SELECT DISTINCT locator FROM artifacts")}
+            finally:
+                con.close()
+            missing = [loc for loc in locators if not (staging / loc).is_file()]
+            if missing:
+                raise EngineError(
+                    "backup_incomplete", f"{len(missing)} referenced artifact(s) are missing."
+                )
+            if engine is None:
+                for item in staging.iterdir():
+                    item.replace(home / item.name)
+                engine = make_engine(home / DB_NAME)
+                upgrade(engine)  # bring an older backup up to the current schema
+            else:
+                store = LocalArtifactStore(home, remote_for(settings))
+                for meta in manifest["files"]:
+                    if meta["path"] != DB_NAME:
+                        store.commit_file(staging / meta["path"])
+                snapshot = _plain_sqlite(staging / DB_NAME)
+                try:
+                    upgrade(snapshot)  # older backups first reach the current schema
+                    upgrade(engine)
+                    with snapshot.connect() as src, engine.begin() as dst:
+                        dst.exec_driver_sql(f"SELECT pg_advisory_xact_lock({WRITE_LOCK_KEY})")
+                        copy_metadata(src, dst)
+                finally:
+                    snapshot.dispose()
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
         revision = current_revision(engine)
     finally:
-        engine.dispose()
+        if engine is not None:
+            engine.dispose()
     return {**manifest, "restored_schema_revision": revision}

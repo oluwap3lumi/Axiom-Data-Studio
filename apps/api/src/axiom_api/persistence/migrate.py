@@ -10,7 +10,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine
 
-from axiom_api.persistence.db import make_engine
+from axiom_api.persistence.db import engine_for
 from axiom_api.security import ensure_service_token
 from axiom_api.settings import Settings
 
@@ -41,7 +41,7 @@ def current_revision(engine: Engine) -> str | None:
 
 def main() -> None:
     settings = Settings.from_env()
-    engine = make_engine(settings.database_path)
+    engine = engine_for(settings)
     upgrade(engine)
     ensure_service_token(settings)  # provisioned before API/BFF start (no first-run race)
     print(f"metadata schema at revision {current_revision(engine)}")

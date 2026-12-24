@@ -84,6 +84,24 @@ class Settings:
     project_creators: str = "everyone"  # "everyone" | "admins"
     session_idle_minutes: int = 60
     session_max_hours: int = 12
+    # P8.2 shared storage for server deployments. Unset: SQLite and blobs under ``home``.
+    # PostgreSQL metadata (postgresql://user:password@host:port/db); TLS with certificate
+    # verification is required unless the host is this computer.
+    database_url: str | None = field(default=None, repr=False)
+    database_ca_file: str | None = None
+    # S3-compatible object storage for artifact content; ``home`` then keeps only a verified
+    # local cache, staging space and secrets.
+    s3_bucket: str = ""
+    s3_prefix: str = ""  # key prefix inside the bucket, e.g. "axiom/"
+    s3_endpoint: str = ""  # empty: AWS S3; otherwise e.g. https://storage.example.org
+    s3_region: str = ""
+    s3_access_key_id: str | None = field(default=None, repr=False)
+    s3_secret_access_key: str | None = field(default=None, repr=False)
+    s3_ca_file: str | None = None
+    # Server-side encryption requested on every upload and checked afterwards:
+    # "" (bucket default), "AES256" (SSE-S3) or "aws:kms" (with s3_kms_key_id).
+    s3_sse: str = ""
+    s3_kms_key_id: str = ""
 
     @property
     def server_mode(self) -> bool:
@@ -92,6 +110,10 @@ class Settings:
     @property
     def secure_cookies(self) -> bool:
         return self.public_url.startswith("https://")
+
+    @property
+    def object_store(self) -> bool:
+        return bool(self.s3_bucket)
 
     @property
     def database_path(self) -> Path:
@@ -136,10 +158,22 @@ class Settings:
             project_creators=_choice("AXIOM_PROJECT_CREATORS", "everyone", ("everyone", "admins")),
             session_idle_minutes=_int("AXIOM_SESSION_IDLE_MINUTES", 60),
             session_max_hours=_int("AXIOM_SESSION_MAX_HOURS", 12),
+            database_url=os.environ.get("AXIOM_DATABASE_URL") or None,
+            database_ca_file=os.environ.get("AXIOM_DATABASE_CA_FILE") or None,
+            s3_bucket=os.environ.get("AXIOM_S3_BUCKET", ""),
+            s3_prefix=os.environ.get("AXIOM_S3_PREFIX", ""),
+            s3_endpoint=(os.environ.get("AXIOM_S3_ENDPOINT") or "").rstrip("/"),
+            s3_region=os.environ.get("AXIOM_S3_REGION", ""),
+            s3_access_key_id=os.environ.get("AXIOM_S3_ACCESS_KEY_ID") or None,
+            s3_secret_access_key=os.environ.get("AXIOM_S3_SECRET_ACCESS_KEY") or None,
+            s3_ca_file=os.environ.get("AXIOM_S3_CA_FILE") or None,
+            s3_sse=_choice("AXIOM_S3_SSE", "", ("", "AES256", "aws:kms")),
+            s3_kms_key_id=os.environ.get("AXIOM_S3_KMS_KEY_ID", ""),
         ).validated()
 
     def validated(self) -> Settings:
-        """Refuse server-mode configurations that would be unsafe or cannot work."""
+        """Refuse configurations that would be unsafe or cannot work."""
+        self._validate_storage()
         if not self.server_mode:
             return self
         missing = [
@@ -164,3 +198,33 @@ class Settings:
             if parts.scheme != "https" and not (parts.scheme == "http" and loopback):
                 raise ValueError(f"{name} must use https (http is allowed only on this computer)")
         return self
+
+    def _validate_storage(self) -> None:
+        import re  # noqa: PLC0415
+        from urllib.parse import urlsplit  # noqa: PLC0415
+
+        if self.database_url is not None and not self.database_url.startswith(
+            ("postgresql://", "postgresql+pg8000://")
+        ):
+            raise ValueError("AXIOM_DATABASE_URL must be a postgresql:// address")
+        if not self.s3_bucket:
+            if self.s3_endpoint or self.s3_prefix:
+                raise ValueError("AXIOM_S3_ENDPOINT and AXIOM_S3_PREFIX need AXIOM_S3_BUCKET")
+            return
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", self.s3_bucket):
+            raise ValueError("AXIOM_S3_BUCKET is not a valid bucket name")
+        if self.s3_prefix and not re.fullmatch(r"([A-Za-z0-9_-]+/)+", self.s3_prefix):
+            raise ValueError("AXIOM_S3_PREFIX must look like 'name/' or 'a/b/'")
+        if self.s3_endpoint:
+            parts = urlsplit(self.s3_endpoint)
+            loopback = parts.hostname in LOOPBACK_HOSTS
+            if parts.scheme != "https" and not (parts.scheme == "http" and loopback):
+                raise ValueError(
+                    "AXIOM_S3_ENDPOINT must use https (http is allowed only on this computer)"
+                )
+            if parts.path not in ("", "/") or parts.query or parts.username:
+                raise ValueError("AXIOM_S3_ENDPOINT must be a bare https://host[:port] address")
+        if (self.s3_access_key_id is None) != (self.s3_secret_access_key is None):
+            raise ValueError("Set both AXIOM_S3_ACCESS_KEY_ID and AXIOM_S3_SECRET_ACCESS_KEY")
+        if self.s3_sse == "aws:kms" and not self.s3_kms_key_id:
+            raise ValueError("AXIOM_S3_SSE=aws:kms needs AXIOM_S3_KMS_KEY_ID")

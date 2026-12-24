@@ -102,6 +102,17 @@ uv run axiom-admin audit-verify                                   # check the au
 docker compose -f deploy/test/compose.yaml down
 ```
 
+Several hosts can share one deployment by keeping metadata in PostgreSQL (`AXIOM_DATABASE_URL`) and artifact content in S3-compatible object storage (`AXIOM_S3_BUCKET` and related settings in `.env.example`); design in [ADR-014](docs/adr/ADR-014-server-storage-postgres-s3-backups.md). `axiom-admin backup` and `restore` work the same way there, and moving a local workspace onto server storage is a backup followed by a restore with those settings. To run the whole Python test suite on PostgreSQL and S3 (the compose file also starts both):
+
+```powershell
+docker compose -f deploy/test/compose.yaml up -d --wait postgres s3
+$env:AXIOM_TEST_DATABASE_URL="postgresql://axiom:test-only-password@127.0.0.1:55432/axiom"
+$env:AXIOM_TEST_S3_ENDPOINT="http://127.0.0.1:58333"; $env:AXIOM_TEST_S3_BUCKET="axiom-test"
+$env:AXIOM_TEST_S3_ACCESS_KEY_ID="axiom-test-access"
+$env:AXIOM_TEST_S3_SECRET_ACCESS_KEY="axiom-test-only-secret-key"
+uv run pytest                                                     # each test: own database + prefix
+```
+
 ### Demo data (synthetic)
 
 ```powershell

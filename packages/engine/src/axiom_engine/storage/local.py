@@ -7,6 +7,11 @@ Layout under the workspace root (``AXIOM_HOME``)::
 
 Only generated identifiers ever become path components; user-supplied file names are never
 used as paths. Locators stored in metadata are *relative* and validated on resolution.
+
+With a ``remote`` (server mode: S3-compatible object storage) the remote is the durable copy
+and ``blobs/`` is a cache: ``commit_file`` returns only after the upload is confirmed, and
+``resolve`` downloads a missing blob into staging, checks it against the sha256 in its name and
+only then moves it into the cache. Engine code keeps working with local, verified paths.
 """
 
 from __future__ import annotations
@@ -17,9 +22,10 @@ import re
 import shutil
 import stat
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from axiom_engine.errors import EngineError
 
@@ -44,9 +50,24 @@ def sha256_file(path: Path) -> tuple[str, int]:
     return h.hexdigest(), size
 
 
+class BlobRemote(Protocol):
+    """Durable blob storage behind the local cache (implemented for S3 in axiom_api)."""
+
+    def has(self, locator: str, hex_digest: str, byte_size: int) -> bool:
+        """True if stored with this content; raises if stored with different content."""
+
+    def put(self, locator: str, path: Path, hex_digest: str, byte_size: int) -> None: ...
+
+    def fetch(self, locator: str, dest: Path) -> None: ...
+
+    def list_blobs(self) -> Iterator[tuple[str, int]]:
+        """Every stored (locator, byte size)."""
+
+
 class LocalArtifactStore:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, remote: BlobRemote | None = None) -> None:
         self.root = root.resolve()
+        self.remote = remote
         (self.root / "blobs" / "sha256").mkdir(parents=True, exist_ok=True)
         (self.root / "staging").mkdir(parents=True, exist_ok=True)
 
@@ -90,17 +111,29 @@ class LocalArtifactStore:
         """Move a staged file into the blob store atomically. Idempotent per content."""
         hex_digest, size = sha256_file(src)
         locator = f"blobs/sha256/{hex_digest[:2]}/{hex_digest[2:]}"
+        if self.remote is not None and not self.remote.has(locator, hex_digest, size):
+            self.remote.put(locator, src, hex_digest, size)
+        self._place(src, locator, hex_digest, size)
+        return StoredBlob(digest=f"sha256:{hex_digest}", locator=locator, byte_size=size)
+
+    def _place(self, src: Path, locator: str, hex_digest: str, size: int) -> None:
+        """Move a verified file into ``blobs/`` (or drop it if an identical copy exists)."""
         dest = self.root / locator
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if dest.exists():
-            existing_hex, existing_size = sha256_file(dest)
-            if existing_hex != hex_digest or existing_size != size:
-                raise EngineError("artifact_corrupt", "Existing blob failed checksum validation.")
-            src.unlink()
-        else:
-            os.replace(src, dest)
-            dest.chmod(stat.S_IREAD | stat.S_IRGRP | stat.S_IROTH)
-        return StoredBlob(digest=f"sha256:{hex_digest}", locator=locator, byte_size=size)
+        if not dest.exists():
+            try:
+                os.replace(src, dest)
+            except PermissionError:
+                # Windows: another process placed the (read-only) blob first.
+                if not dest.exists():
+                    raise
+            else:
+                dest.chmod(stat.S_IREAD | stat.S_IRGRP | stat.S_IROTH)
+                return
+        existing_hex, existing_size = sha256_file(dest)
+        if existing_hex != hex_digest or existing_size != size:
+            raise EngineError("artifact_corrupt", "Existing blob failed checksum validation.")
+        src.unlink(missing_ok=True)
 
     def resolve(self, locator: str) -> Path:
         """Resolve a stored relative locator to a path, rejecting anything unexpected."""
@@ -113,8 +146,28 @@ class LocalArtifactStore:
         if not resolved.is_relative_to(self.root):
             raise EngineError("unsafe_path", "Artifact path escapes the workspace.")
         if not resolved.is_file():
-            raise EngineError("artifact_missing", "Artifact content is missing from the store.")
+            if self.remote is None:
+                raise EngineError("artifact_missing", "Artifact content is missing from the store.")
+            self._download(locator)
         return resolved
+
+    def _download(self, locator: str) -> None:
+        m = _LOCATOR_RE.match(locator)
+        if m is None or self.remote is None:
+            raise EngineError("invalid_locator", "Artifact locator is not valid.")
+        expected = m.group(1) + m.group(2)
+        staging = self.new_staging_dir()
+        try:
+            target = staging / "download.bin"
+            self.remote.fetch(locator, target)
+            hex_digest, size = sha256_file(target)
+            if hex_digest != expected:
+                raise EngineError(
+                    "artifact_corrupt", "Downloaded artifact content failed checksum validation."
+                )
+            self._place(target, locator, hex_digest, size)
+        finally:
+            self.remove_staging_dir(staging)
 
     def verify(self, locator: str, digest: str) -> bool:
         hex_digest, _ = sha256_file(self.resolve(locator))

@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "axiom-test",
+      "credentials": [
+        {"accessKey": "axiom-test-access", "secretKey": "axiom-test-only-secret-key"}
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

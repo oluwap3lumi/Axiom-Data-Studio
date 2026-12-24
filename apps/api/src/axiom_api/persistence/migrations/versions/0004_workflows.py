@@ -16,6 +16,13 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # Circular reference with workflow_revisions: see 0002_datasets (P8.2, PostgreSQL).
+    sqlite = op.get_bind().dialect.name == "sqlite"
+    latest_fk = (
+        [sa.ForeignKey("workflow_revisions.id", name="fk_workflows_latest_revision")]
+        if sqlite
+        else []
+    )
     op.create_table(
         "workflows",
         sa.Column("id", sa.String(36), primary_key=True),
@@ -24,11 +31,7 @@ def upgrade() -> None:
         sa.Column("name_key", sa.String(120), nullable=False),
         sa.Column("description", sa.Text),
         sa.Column("draft_json", sa.JSON, nullable=False),
-        sa.Column(
-            "latest_revision_id",
-            sa.String(36),
-            sa.ForeignKey("workflow_revisions.id", name="fk_workflows_latest_revision"),
-        ),
+        sa.Column("latest_revision_id", sa.String(36), *latest_fk),
         sa.Column("created_at", sa.DateTime, nullable=False),
         sa.Column("updated_at", sa.DateTime, nullable=False),
         sa.Column("archived_at", sa.DateTime),
@@ -47,6 +50,14 @@ def upgrade() -> None:
         sa.UniqueConstraint("workflow_id", "version_number"),
     )
     op.create_index("ix_workflow_revisions_workflow_id", "workflow_revisions", ["workflow_id"])
+    if not sqlite:
+        op.create_foreign_key(
+            "fk_workflows_latest_revision",
+            "workflows",
+            "workflow_revisions",
+            ["latest_revision_id"],
+            ["id"],
+        )
     with op.batch_alter_table("runs") as batch:
         batch.add_column(sa.Column("revision_id", sa.String(36), nullable=True))
         batch.create_foreign_key("fk_runs_revision", "workflow_revisions", ["revision_id"], ["id"])
@@ -104,6 +115,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().dialect.name != "sqlite":
+        op.drop_constraint("fk_workflows_latest_revision", "workflows", type_="foreignkey")
     op.drop_table("node_cache")
     op.drop_table("lineage_edges")
     op.drop_table("node_runs")

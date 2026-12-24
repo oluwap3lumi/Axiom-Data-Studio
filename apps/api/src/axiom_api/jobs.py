@@ -17,7 +17,7 @@ import datetime as dt
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import and_, literal_column, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session
 
 from axiom_api.persistence.db import new_id, utcnow
@@ -90,6 +90,9 @@ def enqueue(
         payload=payload,
         cancel_requested=False,
         retry_of=retry_of_job.id if retry_of_job else None,
+        # Enqueue order. Write transactions are serialised on both SQLite and PostgreSQL,
+        # so max + 1 cannot be handed out twice (and the column is unique besides).
+        queue_seq=(session.scalar(select(func.max(Job.queue_seq))) or 0) + 1,
     )
     session.add(run)
     session.flush()
@@ -103,15 +106,16 @@ def claim_next(
 ) -> Job | None:
     """Atomically claim the oldest queued job.
 
-    A single UPDATE ... WHERE id = (subquery) AND state='queued' RETURNING statement is
-    atomic in SQLite, so two concurrent claimers can never both win the same job.
+    A single UPDATE ... WHERE id = (subquery) AND state='queued' RETURNING statement in a
+    write transaction (serialised on SQLite and PostgreSQL alike), so two concurrent claimers
+    can never both win the same job.
     """
     now = utcnow()
     candidate = select(Job.id).where(Job.state == JobState.QUEUED)
     if kinds:
         candidate = candidate.where(Job.kind.in_(kinds))
-    # rowid = insertion order; timestamps can tie at coarse clock resolution.
-    oldest = candidate.order_by(literal_column("jobs.rowid")).limit(1).scalar_subquery()
+    # Enqueue order; timestamps can tie at coarse clock resolution.
+    oldest = candidate.order_by(Job.queue_seq).limit(1).scalar_subquery()
     stmt = (
         update(Job)
         .where(and_(Job.id == oldest, Job.state == JobState.QUEUED))

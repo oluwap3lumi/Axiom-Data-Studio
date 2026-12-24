@@ -69,7 +69,7 @@ addopts = "-ra --strict-markers"
 timeout = 120
 markers = [
   "slow: long-running benchmark-style tests (excluded unless -m slow)",
-  "services: need the Docker test services (deploy/test/compose.yaml) and AXIOM_TEST_SERVICES=1",
+  "services: need the Docker test services (deploy/test/compose.yaml): AXIOM_TEST_SERVICES=1 for Keycloak, AXIOM_TEST_DATABASE_URL + AXIOM_TEST_S3_* for storage",
 ]
 
 [tool.mypy]
@@ -82,7 +82,10 @@ plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 # Scientific libraries without bundled type information; call sites are wrapped and tested.
-module = ["scipy.*", "pandas.*", "statsmodels.*", "sklearn.*", "networkx.*"]
+module = [
+  "scipy.*", "pandas.*", "statsmodels.*", "sklearn.*", "networkx.*", "boto3.*", "botocore.*",
+  "pg8000.*",
+]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

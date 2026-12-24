@@ -11,13 +11,24 @@ from axiom_api.main import create_app
 from axiom_api.settings import Settings
 from axiom_api.state import AppState
 from axiom_runner.worker import Runner
+from tests import server_storage
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TOKEN = "test-token-" + "x" * 40
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _server_storage_cleanup() -> Iterator[None]:
+    yield
+    server_storage.cleanup()
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
+    return server_storage.apply(_local_settings(tmp_path))
+
+
+def _local_settings(tmp_path: Path) -> Settings:
     return Settings(
         home=tmp_path / "axiom_home",
         allowed_hosts=("testserver", "127.0.0.1", "localhost"),
@@ -31,8 +42,10 @@ def settings(tmp_path: Path) -> Settings:
 
 
 @pytest.fixture
-def state(settings: Settings) -> AppState:
-    return AppState.build(settings)
+def state(settings: Settings) -> Iterator[AppState]:
+    built = AppState.build(settings)
+    yield built
+    built.engine.dispose()
 
 
 @pytest.fixture
@@ -69,6 +82,6 @@ def make_settings(tmp_path: Path):  # type: ignore[no-untyped-def]
             allowed_hosts=("testserver",),
             service_token=TOKEN,
         )
-        return replace(base, **kw)  # type: ignore[arg-type]
+        return server_storage.apply(replace(base, **kw))  # type: ignore[arg-type]
 
     return _make
