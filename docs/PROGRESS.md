@@ -23,7 +23,7 @@ Decision record: [ADR-015](adr/ADR-015-worker-pools-job-sandbox.md). Threat mode
   - On Windows, the Job Object allows a single process. Files and network are not restricted there, and the run record says so.
   - What was applied is recorded in each run's `resource_usage`.
 - [x] **Fewer secrets in jobs**: job processes no longer load the service token. The OIDC secret and service token are removed from job settings, and `axiom-runner` drops unneeded secrets from its environment. Temporary files go to the job's staging directory.
-- [~] **Linux enforcement evidence comes from CI only.** A local Linux run in Docker could not install dependencies: the container's network ran at about 33 KB/s. Landlock is available in Docker here (ABI 7). CI sets `AXIOM_TEST_REQUIRE_SANDBOX=1` on Linux so the sandbox tests fail rather than skip; result recorded below.
+- [x] **Linux enforcement verified in CI** (not locally). A local Linux run in Docker could not install dependencies: the container's network ran at about 33 KB/s. Landlock is available in Docker here (ABI 7). CI sets `AXIOM_TEST_REQUIRE_SANDBOX=1` on Linux so the sandbox tests fail rather than skip; result recorded below.
 - [ ] **Not in P8.3**:
   - Per-pool database roles with row-level security, and per-pool bucket credentials. A compromised job can still use the shared credentials.
   - No file or network sandbox on Windows.
@@ -44,6 +44,7 @@ Windows 11, Docker Desktop 29.9.2.
 | `pnpm check:types` | in sync (no API schema change) |
 | Browser E2E | not rerun locally (no web code changed); CI runs it on the push |
 | CI run 51683955541 (commit cc2fb34) | 7 of 9 jobs passed. On both Linux Python jobs every sandbox test passed: the probe was refused files, programs and other ports; production jobs ran sandboxed on SQLite and on PostgreSQL + S3. Two older cancellation tests failed because their test handlers write a marker file outside the sandbox, which Landlock refused (578 and 582 passed). Fixed by running those two tests with `job_sandbox="off"`; no product change. |
+| CI run 51685677215 (commit 936a5aa) | **all 9 jobs passed**. Python on Linux: 580 passed, 7 skipped. Server storage on Linux (PostgreSQL + S3): 584 passed, 3 skipped. In both, `test_job_sandbox.py` ran with `AXIOM_TEST_REQUIRE_SANDBOX=1`, and its only skip is the test meant for computers without Landlock. Python on Windows, Web + E2E on both systems, both release packages, server-mode services and supply chain also passed. |
 
 ### Next task
 
