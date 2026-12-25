@@ -127,6 +127,28 @@ uv run axiom-admin pools                          # pools, projects and queued j
 $env:AXIOM_WORKER_POOL="secure"; $env:AXIOM_JOB_SANDBOX="required"; uv run axiom-runner
 ```
 
+### Database and API connections (P8.4)
+
+The **Connections** page loads data from PostgreSQL, SQL Server or a JSON REST API into datasets, without uploading files. Design: [ADR-016](docs/adr/ADR-016-read-only-connectors-secrets.md).
+
+- Each load creates a new dataset version. A load that finds no changes creates none, so running it twice is harmless.
+- **Full** loads take everything. **Incremental** loads read rows from the last watermark (for example `updated_at`) on and merge them by key. They do not see rows deleted in the source; run a full load to drop those.
+- Column changes: new columns are accepted by default; removed or retyped columns fail the load with a report. The "strict" setting fails on any change.
+- Passwords and tokens are stored encrypted. Axiom never shows them again; only the runner reads them, for the job that needs them.
+  - The key is `AXIOM_SECRETS_KEY`, or a key file created in `AXIOM_HOME/secrets/connector_key`.
+  - Keep a copy of the key apart from your backups. Without it, stored secrets cannot be read and must be entered again.
+- Use a database login that may only read. Axiom runs only catalogue queries and generated `SELECT`s, and PostgreSQL sessions are read-only. SQL Server does not enforce read-only sessions, so the login is the control there.
+- Only project owners can add secrets and connections. Editors can check connections and run loads.
+- REST sources: HTTPS GET with JSON answers; redirects are never followed; pagination by link header, cursor, page or offset.
+- Server mode refuses private, loopback and cloud-metadata addresses unless `AXIOM_CONNECTOR_ALLOWED_HOSTS` lists them. Local mode allows private addresses but never cloud metadata or Axiom's own services.
+
+The connector tests need two more test containers. The SQL Server image is Microsoft's Developer edition, used for tests only under its licence terms:
+
+```powershell
+docker compose -f deploy/test/compose.yaml up -d --wait source-postgres sqlserver
+$env:AXIOM_TEST_SERVICES="1"; uv run pytest tests/integration/test_connectors_sql.py
+```
+
 ### Demo data (synthetic)
 
 ```powershell

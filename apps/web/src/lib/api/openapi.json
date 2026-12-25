@@ -8149,6 +8149,704 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/secrets": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "Create Secret",
+        "operationId": "create_secret_api_v1_projects__project_id__secrets_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "List Secrets",
+        "operationId": "list_secrets_api_v1_projects__project_id__secrets_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SecretOut"
+                  },
+                  "title": "Response List Secrets Api V1 Projects  Project Id  Secrets Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/secrets/{secret_id}/rotate": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "Rotate Secret",
+        "operationId": "rotate_secret_api_v1_secrets__secret_id__rotate_post",
+        "parameters": [
+          {
+            "name": "secret_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Secret Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretValueIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/connections": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "Create Connection",
+        "operationId": "create_connection_api_v1_projects__project_id__connections_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "List Connections",
+        "operationId": "list_connections_api_v1_projects__project_id__connections_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConnectionOut"
+                  },
+                  "title": "Response List Connections Api V1 Projects  Project Id  Connections Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{connection_id}": {
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "Get Connection",
+        "operationId": "get_connection_api_v1_connections__connection_id__get",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{connection_id}/check": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "Check Connection",
+        "operationId": "check_connection_api_v1_connections__connection_id__check_post",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{connection_id}/dataset-sources": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "Create Dataset Source",
+        "operationId": "create_dataset_source_api_v1_connections__connection_id__dataset_sources_post",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatasetSourceIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/dataset-sources": {
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "List Dataset Sources",
+        "operationId": "list_dataset_sources_api_v1_projects__project_id__dataset_sources_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetSourceOut"
+                  },
+                  "title": "Response List Dataset Sources Api V1 Projects  Project Id  Dataset Sources Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dataset-sources/{source_id}": {
+      "get": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "Get Dataset Source",
+        "operationId": "get_dataset_source_api_v1_dataset_sources__source_id__get",
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSourceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dataset-sources/{source_id}/runs": {
+      "post": {
+        "tags": [
+          "connectors"
+        ],
+        "summary": "Run Dataset Source",
+        "description": "Queue a load. While one is queued or running for this source, that job is returned\ninstead of a second one (two loads of one source would race on its watermark).",
+        "operationId": "run_dataset_source_api_v1_dataset_sources__source_id__runs_post",
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/copilot/status": {
       "get": {
         "tags": [
@@ -10630,6 +11328,176 @@
         "title": "ColumnSpec",
         "description": "User-confirmed mapping for one source column (positional)."
       },
+      "ConnectionIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "config": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostgresConfig"
+              },
+              {
+                "$ref": "#/components/schemas/SqlServerConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RestConfig"
+              }
+            ],
+            "title": "Config",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "postgresql": "#/components/schemas/PostgresConfig",
+                "rest": "#/components/schemas/RestConfig",
+                "sqlserver": "#/components/schemas/SqlServerConfig"
+              }
+            }
+          },
+          "secret_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "config"
+        ],
+        "title": "ConnectionIn"
+      },
+      "ConnectionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "config": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostgresConfig"
+              },
+              {
+                "$ref": "#/components/schemas/SqlServerConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RestConfig"
+              }
+            ],
+            "title": "Config",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "postgresql": "#/components/schemas/PostgresConfig",
+                "rest": "#/components/schemas/RestConfig",
+                "sqlserver": "#/components/schemas/SqlServerConfig"
+              }
+            }
+          },
+          "secret_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret Id"
+          },
+          "secret_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret Name"
+          },
+          "health_status": {
+            "type": "string",
+            "title": "Health Status",
+            "description": "unchecked, ok or failed"
+          },
+          "health_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Checked At"
+          },
+          "health_detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Detail"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "name",
+          "kind",
+          "config",
+          "secret_id",
+          "secret_name",
+          "health_status",
+          "health_checked_at",
+          "health_detail",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ConnectionOut"
+      },
       "Constraint": {
         "properties": {
           "name": {
@@ -11415,6 +12283,37 @@
         ],
         "title": "CsvEncoding"
       },
+      "CursorPages": {
+        "properties": {
+          "style": {
+            "type": "string",
+            "const": "cursor",
+            "title": "Style"
+          },
+          "cursor_path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Cursor Path"
+          },
+          "cursor_param": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.\\-\\[\\]]{1,64}$",
+            "title": "Cursor Param"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "style",
+          "cursor_path",
+          "cursor_param"
+        ],
+        "title": "CursorPages"
+      },
       "DatasetOut": {
         "properties": {
           "id": {
@@ -11535,6 +12434,168 @@
         ],
         "title": "DatasetSchema",
         "description": "Ordered column list. Names are unique case-insensitively (DuckDB semantics)."
+      },
+      "DatasetSourceIn": {
+        "properties": {
+          "dataset_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Dataset Name"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TableSource"
+              },
+              {
+                "$ref": "#/components/schemas/RestSource"
+              }
+            ],
+            "title": "Source",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "rest": "#/components/schemas/RestSource",
+                "table": "#/components/schemas/TableSource"
+              }
+            }
+          },
+          "load": {
+            "$ref": "#/components/schemas/LoadSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dataset_name",
+          "source"
+        ],
+        "title": "DatasetSourceIn"
+      },
+      "DatasetSourceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "connection_id": {
+            "type": "string",
+            "title": "Connection Id"
+          },
+          "connection_name": {
+            "type": "string",
+            "title": "Connection Name"
+          },
+          "dataset_name": {
+            "type": "string",
+            "title": "Dataset Name"
+          },
+          "dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Id"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TableSource"
+              },
+              {
+                "$ref": "#/components/schemas/RestSource"
+              }
+            ],
+            "title": "Source",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "rest": "#/components/schemas/RestSource",
+                "table": "#/components/schemas/TableSource"
+              }
+            }
+          },
+          "load": {
+            "$ref": "#/components/schemas/LoadSpec"
+          },
+          "last_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Version Id"
+          },
+          "watermark": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watermark"
+          },
+          "last_load_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Load At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "active_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "connection_id",
+          "connection_name",
+          "dataset_name",
+          "dataset_id",
+          "source",
+          "load",
+          "last_version_id",
+          "watermark",
+          "last_load_at",
+          "created_at",
+          "active_job_id"
+        ],
+        "title": "DatasetSourceOut"
       },
       "DatasetVersionOut": {
         "properties": {
@@ -13603,6 +14664,69 @@
         ],
         "title": "LineageOut"
       },
+      "LinkPages": {
+        "properties": {
+          "style": {
+            "type": "string",
+            "const": "link",
+            "title": "Style"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "style"
+        ],
+        "title": "LinkPages",
+        "description": "RFC 8288 ``Link: <…>; rel=\"next\"`` headers (same host only)."
+      },
+      "LoadSpec": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "full",
+              "incremental"
+            ],
+            "title": "Mode",
+            "default": "full"
+          },
+          "key_columns": {
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\x00-\\x1f]{1,128}$"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Key Columns"
+          },
+          "watermark_column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[^\\x00-\\x1f]{1,128}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watermark Column"
+          },
+          "drift_policy": {
+            "type": "string",
+            "enum": [
+              "additive",
+              "strict"
+            ],
+            "title": "Drift Policy",
+            "default": "additive"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LoadSpec",
+        "description": "How each load turns source rows into a new dataset version.\n\n* ``full``: the version holds exactly what the source returned.\n* ``incremental``: rows with a watermark at or after the last load's maximum are read\n  and merged into the previous version by ``key_columns`` (the newer row wins). Rows\n  deleted in the source are **not** removed (no change data capture).\n* Schema drift (``additive``, the default): new columns are accepted (older rows get\n  nulls); removed or retyped columns fail the load. ``strict``: any change fails."
+      },
       "LogicalType": {
         "type": "string",
         "enum": [
@@ -15105,6 +16229,21 @@
         ],
         "title": "MonteCarloResult"
       },
+      "NoPages": {
+        "properties": {
+          "style": {
+            "type": "string",
+            "const": "none",
+            "title": "Style"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "style"
+        ],
+        "title": "NoPages"
+      },
       "NodeOutputOut": {
         "properties": {
           "port": {
@@ -15762,6 +16901,40 @@
         ],
         "title": "OccurrenceOut"
       },
+      "OffsetPages": {
+        "properties": {
+          "style": {
+            "type": "string",
+            "const": "offset",
+            "title": "Style"
+          },
+          "offset_param": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.\\-\\[\\]]{1,64}$",
+            "title": "Offset Param"
+          },
+          "limit_param": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.\\-\\[\\]]{1,64}$",
+            "title": "Limit Param"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 100
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "style",
+          "offset_param",
+          "limit_param"
+        ],
+        "title": "OffsetPages"
+      },
       "OnRowError": {
         "type": "string",
         "enum": [
@@ -15823,6 +16996,52 @@
           "variables"
         ],
         "title": "OptimizationModel"
+      },
+      "PageNumbers": {
+        "properties": {
+          "style": {
+            "type": "string",
+            "const": "page",
+            "title": "Style"
+          },
+          "page_param": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.\\-\\[\\]]{1,64}$",
+            "title": "Page Param"
+          },
+          "first_page": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "First Page",
+            "default": 1
+          },
+          "size_param": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.\\-\\[\\]]{1,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Param"
+          },
+          "size": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Size",
+            "default": 100
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "style",
+          "page_param"
+        ],
+        "title": "PageNumbers"
       },
       "Page_AdminUser_": {
         "properties": {
@@ -16364,6 +17583,56 @@
           "exported_at"
         ],
         "title": "PortableManifest"
+      },
+      "PostgresConfig": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "default": 5432
+          },
+          "database": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Database"
+          },
+          "user": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "User"
+          },
+          "tls": {
+            "type": "string",
+            "enum": [
+              "verify",
+              "off"
+            ],
+            "title": "Tls",
+            "default": "verify"
+          },
+          "kind": {
+            "type": "string",
+            "const": "postgresql",
+            "title": "Kind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "host",
+          "database",
+          "user",
+          "kind"
+        ],
+        "title": "PostgresConfig"
       },
       "PowerCurvePoint": {
         "properties": {
@@ -17785,6 +19054,127 @@
         ],
         "title": "ReportOut"
       },
+      "RestConfig": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "rest",
+            "title": "Kind"
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Base Url",
+            "description": "https://host[:port][/base/path]"
+          },
+          "auth_header": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,64}$",
+            "title": "Auth Header",
+            "default": "Authorization"
+          },
+          "auth_scheme": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{0,32}$",
+            "title": "Auth Scheme",
+            "default": "Bearer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "base_url"
+        ],
+        "title": "RestConfig"
+      },
+      "RestSource": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "rest",
+            "title": "Kind"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Path",
+            "description": "appended to the base URL",
+            "default": ""
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "maxProperties": 20,
+            "title": "Params"
+          },
+          "records_path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Records Path"
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NoPages"
+              },
+              {
+                "$ref": "#/components/schemas/LinkPages"
+              },
+              {
+                "$ref": "#/components/schemas/CursorPages"
+              },
+              {
+                "$ref": "#/components/schemas/PageNumbers"
+              },
+              {
+                "$ref": "#/components/schemas/OffsetPages"
+              }
+            ],
+            "title": "Pagination",
+            "discriminator": {
+              "propertyName": "style",
+              "mapping": {
+                "cursor": "#/components/schemas/CursorPages",
+                "link": "#/components/schemas/LinkPages",
+                "none": "#/components/schemas/NoPages",
+                "offset": "#/components/schemas/OffsetPages",
+                "page": "#/components/schemas/PageNumbers"
+              }
+            }
+          },
+          "max_pages": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Pages",
+            "default": 100
+          },
+          "since_param": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.\\-\\[\\]]{1,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since Param"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "RestSource"
+      },
       "ResultTable": {
         "properties": {
           "name": {
@@ -18567,6 +19957,90 @@
           "occurrences"
         ],
         "title": "ScheduleOut"
+      },
+      "SecretIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 16384,
+            "minLength": 1,
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "SecretIn"
+      },
+      "SecretOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "used_by": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Used By",
+            "description": "Names of connections that use this secret."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "name",
+          "created_at",
+          "updated_at",
+          "used_by"
+        ],
+        "title": "SecretOut",
+        "description": "A stored secret. The value is never returned."
+      },
+      "SecretValueIn": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "maxLength": 16384,
+            "minLength": 1,
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "title": "SecretValueIn"
       },
       "SemanticStatus": {
         "type": "string",
@@ -19357,6 +20831,56 @@
         ],
         "title": "SqlExportOut"
       },
+      "SqlServerConfig": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "default": 1433
+          },
+          "database": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Database"
+          },
+          "user": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "User"
+          },
+          "tls": {
+            "type": "string",
+            "enum": [
+              "verify",
+              "off"
+            ],
+            "title": "Tls",
+            "default": "verify"
+          },
+          "kind": {
+            "type": "string",
+            "const": "sqlserver",
+            "title": "Kind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "host",
+          "database",
+          "user",
+          "kind"
+        ],
+        "title": "SqlServerConfig"
+      },
       "StatEnvelope": {
         "properties": {
           "schema_version": {
@@ -19712,6 +21236,50 @@
           "values"
         ],
         "title": "SweepRequest"
+      },
+      "TableSource": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "table",
+            "title": "Kind"
+          },
+          "schema_name": {
+            "type": "string",
+            "pattern": "^[^\\x00-\\x1f]{1,128}$",
+            "title": "Schema Name"
+          },
+          "table": {
+            "type": "string",
+            "pattern": "^[^\\x00-\\x1f]{1,128}$",
+            "title": "Table"
+          },
+          "columns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\x00-\\x1f]{1,128}$"
+                },
+                "type": "array",
+                "maxItems": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns",
+            "description": "default: every column"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "schema_name",
+          "table"
+        ],
+        "title": "TableSource"
       },
       "TemplateInfo": {
         "properties": {

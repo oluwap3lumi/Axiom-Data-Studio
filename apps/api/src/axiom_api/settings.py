@@ -110,6 +110,16 @@ class Settings:
     # "" (bucket default), "AES256" (SSE-S3) or "aws:kms" (with s3_kms_key_id).
     s3_sse: str = ""
     s3_kms_key_id: str = ""
+    # P8.4 connectors. Secrets (passwords, tokens) are encrypted with this key (32 bytes,
+    # base64); unset: a key file under home/secrets is created on first use.
+    secrets_key: str | None = field(default=None, repr=False)
+    # Server mode: connectors reach only public addresses unless the host, address or network
+    # is listed here (comma-separated, e.g. "db.internal,10.20.0.0/16").
+    connector_allowed_hosts: tuple[str, ...] = ()
+    connector_ca_file: str | None = None  # extra trusted CAs (PEM) for connector TLS
+    connector_timeout_s: int = 60  # connect, statement and request timeout
+    connector_max_rows: int = 5_000_000  # per load
+    connector_max_bytes: int = 1024 * MiB  # per load (REST: response bytes)
 
     @property
     def server_mode(self) -> bool:
@@ -179,6 +189,12 @@ class Settings:
             s3_ca_file=os.environ.get("AXIOM_S3_CA_FILE") or None,
             s3_sse=_choice("AXIOM_S3_SSE", "", ("", "AES256", "aws:kms")),
             s3_kms_key_id=os.environ.get("AXIOM_S3_KMS_KEY_ID", ""),
+            secrets_key=os.environ.get("AXIOM_SECRETS_KEY") or None,
+            connector_allowed_hosts=_list("AXIOM_CONNECTOR_ALLOWED_HOSTS"),
+            connector_ca_file=os.environ.get("AXIOM_CONNECTOR_CA_FILE") or None,
+            connector_timeout_s=_int("AXIOM_CONNECTOR_TIMEOUT_S", 60),
+            connector_max_rows=_int("AXIOM_CONNECTOR_MAX_ROWS", 5_000_000),
+            connector_max_bytes=_int("AXIOM_CONNECTOR_MAX_BYTES", 1024 * MiB),
         ).validated()
 
     def validated(self) -> Settings:

@@ -1960,6 +1960,165 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Secrets */
+        get: operations["list_secrets_api_v1_projects__project_id__secrets_get"];
+        put?: never;
+        /** Create Secret */
+        post: operations["create_secret_api_v1_projects__project_id__secrets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/secrets/{secret_id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate Secret */
+        post: operations["rotate_secret_api_v1_secrets__secret_id__rotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Connections */
+        get: operations["list_connections_api_v1_projects__project_id__connections_get"];
+        put?: never;
+        /** Create Connection */
+        post: operations["create_connection_api_v1_projects__project_id__connections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Connection */
+        get: operations["get_connection_api_v1_connections__connection_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{connection_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Connection */
+        post: operations["check_connection_api_v1_connections__connection_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{connection_id}/dataset-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Dataset Source */
+        post: operations["create_dataset_source_api_v1_connections__connection_id__dataset_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/dataset-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Dataset Sources */
+        get: operations["list_dataset_sources_api_v1_projects__project_id__dataset_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dataset-sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Dataset Source */
+        get: operations["get_dataset_source_api_v1_dataset_sources__source_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dataset-sources/{source_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Dataset Source
+         * @description Queue a load. While one is queued or running for this source, that job is returned
+         *     instead of a second one (two loads of one source would race on its watermark).
+         */
+        post: operations["run_dataset_source_api_v1_dataset_sources__source_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/copilot/status": {
         parameters: {
             query?: never;
@@ -2806,6 +2965,53 @@ export interface components {
              */
             include: boolean;
         };
+        /** ConnectionIn */
+        ConnectionIn: {
+            /** Name */
+            name: string;
+            /** Config */
+            config: components["schemas"]["PostgresConfig"] | components["schemas"]["SqlServerConfig"] | components["schemas"]["RestConfig"];
+            /** Secret Id */
+            secret_id?: string | null;
+        };
+        /** ConnectionOut */
+        ConnectionOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Config */
+            config: components["schemas"]["PostgresConfig"] | components["schemas"]["SqlServerConfig"] | components["schemas"]["RestConfig"];
+            /** Secret Id */
+            secret_id: string | null;
+            /** Secret Name */
+            secret_name: string | null;
+            /**
+             * Health Status
+             * @description unchecked, ok or failed
+             */
+            health_status: string;
+            /** Health Checked At */
+            health_checked_at: string | null;
+            /** Health Detail */
+            health_detail: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** Constraint */
         Constraint: {
             /** Name */
@@ -3118,6 +3324,18 @@ export interface components {
          * @enum {string}
          */
         CsvEncoding: "utf-8" | "utf-16" | "latin-1";
+        /** CursorPages */
+        CursorPages: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            style: "cursor";
+            /** Cursor Path */
+            cursor_path: string[];
+            /** Cursor Param */
+            cursor_param: string;
+        };
         /** DatasetOut */
         DatasetOut: {
             /** Id */
@@ -3170,6 +3388,47 @@ export interface components {
             schema_version: number;
             /** Columns */
             columns: components["schemas"]["ColumnSchema"][];
+        };
+        /** DatasetSourceIn */
+        DatasetSourceIn: {
+            /** Dataset Name */
+            dataset_name: string;
+            /** Source */
+            source: components["schemas"]["TableSource"] | components["schemas"]["RestSource"];
+            load?: components["schemas"]["LoadSpec"];
+        };
+        /** DatasetSourceOut */
+        DatasetSourceOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Connection Id */
+            connection_id: string;
+            /** Connection Name */
+            connection_name: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /** Dataset Id */
+            dataset_id: string | null;
+            /** Source */
+            source: components["schemas"]["TableSource"] | components["schemas"]["RestSource"];
+            load: components["schemas"]["LoadSpec"];
+            /** Last Version Id */
+            last_version_id: string | null;
+            /** Watermark */
+            watermark: {
+                [key: string]: unknown;
+            } | null;
+            /** Last Load At */
+            last_load_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Active Job Id */
+            active_job_id: string | null;
         };
         /** DatasetVersionOut */
         DatasetVersionOut: {
@@ -3870,6 +4129,46 @@ export interface components {
             truncated: boolean;
         };
         /**
+         * LinkPages
+         * @description RFC 8288 ``Link: <…>; rel="next"`` headers (same host only).
+         */
+        LinkPages: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            style: "link";
+        };
+        /**
+         * LoadSpec
+         * @description How each load turns source rows into a new dataset version.
+         *
+         *     * ``full``: the version holds exactly what the source returned.
+         *     * ``incremental``: rows with a watermark at or after the last load's maximum are read
+         *       and merged into the previous version by ``key_columns`` (the newer row wins). Rows
+         *       deleted in the source are **not** removed (no change data capture).
+         *     * Schema drift (``additive``, the default): new columns are accepted (older rows get
+         *       nulls); removed or retyped columns fail the load. ``strict``: any change fails.
+         */
+        LoadSpec: {
+            /**
+             * Mode
+             * @default full
+             * @enum {string}
+             */
+            mode: "full" | "incremental";
+            /** Key Columns */
+            key_columns?: string[];
+            /** Watermark Column */
+            watermark_column?: string | null;
+            /**
+             * Drift Policy
+             * @default additive
+             * @enum {string}
+             */
+            drift_policy: "additive" | "strict";
+        };
+        /**
          * LogicalType
          * @description Axiom logical column types (independent of any storage engine).
          * @enum {string}
@@ -4411,6 +4710,14 @@ export interface components {
             /** Notes */
             notes?: string[];
         };
+        /** NoPages */
+        NoPages: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            style: "none";
+        };
         /** NodeOutputOut */
         NodeOutputOut: {
             /** Port */
@@ -4650,6 +4957,23 @@ export interface components {
              */
             created_at: string;
         };
+        /** OffsetPages */
+        OffsetPages: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            style: "offset";
+            /** Offset Param */
+            offset_param: string;
+            /** Limit Param */
+            limit_param: string;
+            /**
+             * Limit
+             * @default 100
+             */
+            limit: number;
+        };
         /**
          * OnRowError
          * @description What to do when a row cannot be parsed or cast to the declared schema.
@@ -4675,6 +4999,28 @@ export interface components {
              * @description Stated by the modeller
              */
             assumptions?: string[];
+        };
+        /** PageNumbers */
+        PageNumbers: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            style: "page";
+            /** Page Param */
+            page_param: string;
+            /**
+             * First Page
+             * @default 1
+             */
+            first_page: number;
+            /** Size Param */
+            size_param?: string | null;
+            /**
+             * Size
+             * @default 100
+             */
+            size: number;
         };
         /** Page[AdminUser] */
         Page_AdminUser_: {
@@ -4890,6 +5236,31 @@ export interface components {
              * Format: date-time
              */
             exported_at: string;
+        };
+        /** PostgresConfig */
+        PostgresConfig: {
+            /** Host */
+            host: string;
+            /**
+             * Port
+             * @default 5432
+             */
+            port: number;
+            /** Database */
+            database: string;
+            /** User */
+            user: string;
+            /**
+             * Tls
+             * @default verify
+             * @enum {string}
+             */
+            tls: "verify" | "off";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "postgresql";
         };
         /** PowerCurvePoint */
         PowerCurvePoint: {
@@ -5436,6 +5807,58 @@ export interface components {
             /** Renders */
             renders: components["schemas"]["RenderOut"][];
         };
+        /** RestConfig */
+        RestConfig: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rest";
+            /**
+             * Base Url
+             * @description https://host[:port][/base/path]
+             */
+            base_url: string;
+            /**
+             * Auth Header
+             * @default Authorization
+             */
+            auth_header: string;
+            /**
+             * Auth Scheme
+             * @default Bearer
+             */
+            auth_scheme: string;
+        };
+        /** RestSource */
+        RestSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rest";
+            /**
+             * Path
+             * @description appended to the base URL
+             * @default
+             */
+            path: string;
+            /** Params */
+            params?: {
+                [key: string]: string;
+            };
+            /** Records Path */
+            records_path?: string[];
+            /** Pagination */
+            pagination?: components["schemas"]["NoPages"] | components["schemas"]["LinkPages"] | components["schemas"]["CursorPages"] | components["schemas"]["PageNumbers"] | components["schemas"]["OffsetPages"];
+            /**
+             * Max Pages
+             * @default 100
+             */
+            max_pages: number;
+            /** Since Param */
+            since_param?: string | null;
+        };
         /** ResultTable */
         ResultTable: {
             /** Name */
@@ -5750,6 +6173,45 @@ export interface components {
              */
             note: string;
         };
+        /** SecretIn */
+        SecretIn: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: string;
+        };
+        /**
+         * SecretOut
+         * @description A stored secret. The value is never returned.
+         */
+        SecretOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Used By
+             * @description Names of connections that use this secret.
+             */
+            used_by: string[];
+        };
+        /** SecretValueIn */
+        SecretValueIn: {
+            /** Value */
+            value: string;
+        };
         /**
          * SemanticStatus
          * @description Outcome of the *method*, separate from job lifecycle state.
@@ -6051,6 +6513,31 @@ export interface components {
              */
             inputs: string[];
         };
+        /** SqlServerConfig */
+        SqlServerConfig: {
+            /** Host */
+            host: string;
+            /**
+             * Port
+             * @default 1433
+             */
+            port: number;
+            /** Database */
+            database: string;
+            /** User */
+            user: string;
+            /**
+             * Tls
+             * @default verify
+             * @enum {string}
+             */
+            tls: "verify" | "off";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "sqlserver";
+        };
         /** StatEnvelope */
         StatEnvelope: {
             /**
@@ -6154,6 +6641,23 @@ export interface components {
             axis: components["schemas"]["Change"];
             /** Values */
             values: number[];
+        };
+        /** TableSource */
+        TableSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "table";
+            /** Schema Name */
+            schema_name: string;
+            /** Table */
+            table: string;
+            /**
+             * Columns
+             * @description default: every column
+             */
+            columns?: string[] | null;
         };
         /** TemplateInfo */
         TemplateInfo: {
@@ -10764,6 +11268,385 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_secrets_api_v1_projects__project_id__secrets_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_secret_api_v1_projects__project_id__secrets_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rotate_secret_api_v1_secrets__secret_id__rotate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                secret_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretValueIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_connections_api_v1_projects__project_id__connections_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_connection_api_v1_projects__project_id__connections_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_connection_api_v1_connections__connection_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_connection_api_v1_connections__connection_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_dataset_source_api_v1_connections__connection_id__dataset_sources_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatasetSourceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetSourceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_dataset_sources_api_v1_projects__project_id__dataset_sources_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetSourceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dataset_source_api_v1_dataset_sources__source_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetSourceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_dataset_source_api_v1_dataset_sources__source_id__runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
                 };
             };
             /** @description Validation Error */

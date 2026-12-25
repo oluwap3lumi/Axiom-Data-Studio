@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     TypeDecorator,
@@ -740,3 +741,66 @@ class AuditEvent(Base):
     request_id: Mapped[str | None] = mapped_column(String(32))
     prev_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+# --- P8.4 connectors -----------------------------------------------------------------------
+
+
+class ConnectorSecret(Base):
+    """An encrypted password or token (``axiom_api.secrets_store``). Never returned by the API."""
+
+    __tablename__ = "connector_secrets"
+    __table_args__ = (UniqueConstraint("project_id", "name_key"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    name_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    key_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_by: Mapped[str | None] = mapped_column(String(36))
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class Connection(Base):
+    """Where to read from: a database or a REST API, plus the secret to sign in with."""
+
+    __tablename__ = "connections"
+    __table_args__ = (UniqueConstraint("project_id", "name_key"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    name_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    secret_id: Mapped[str | None] = mapped_column(ForeignKey("connector_secrets.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+    # Health: the outcome of the latest check (or load).
+    health_status: Mapped[str] = mapped_column(String(16), nullable=False, default="unchecked")
+    health_checked_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
+    health_detail: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class DatasetSource(Base):
+    """A dataset fed by a connection: what to read, how to load it, and the load state."""
+
+    __tablename__ = "dataset_sources"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    connection_id: Mapped[str] = mapped_column(
+        ForeignKey("connections.id"), nullable=False, index=True
+    )
+    # The dataset is created by the first successful load, under this name.
+    dataset_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    dataset_id: Mapped[str | None] = mapped_column(ForeignKey("datasets.id"), unique=True)
+    source: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    load: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    # After each successful load: the version it produced and the watermark reached.
+    last_version_id: Mapped[str | None] = mapped_column(ForeignKey("dataset_versions.id"))
+    watermark: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    last_load_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)

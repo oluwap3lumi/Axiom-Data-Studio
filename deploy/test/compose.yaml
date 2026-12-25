@@ -58,3 +58,36 @@ services:
       interval: 3s
       timeout: 5s
       retries: 40
+
+  # P8.4 connector sources. A database Axiom reads from, separate from its metadata database
+  # (connectors never connect to Axiom's own services). Tests create their tables and a
+  # read-only login themselves.
+  source-postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: source_admin
+      POSTGRES_PASSWORD: test-only-source-password
+      POSTGRES_DB: source
+    ports:
+      - "127.0.0.1:55433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U source_admin -d source"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  # Microsoft SQL Server Developer edition: test-only (its licence terms are accepted for
+  # testing by the project owner; the image is never shipped or used outside tests).
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-24.04
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: Test-only-Passw0rd
+    ports:
+      - "127.0.0.1:51433:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Test-only-Passw0rd -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 10s
+      retries: 60

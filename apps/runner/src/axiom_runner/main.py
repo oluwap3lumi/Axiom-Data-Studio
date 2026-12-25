@@ -11,9 +11,15 @@ from axiom_api.settings import Settings
 from axiom_api.state import AppState
 from axiom_runner.worker import Runner
 
-# Secrets the runner and its jobs never use. Job processes inherit the runner's environment,
-# so these are removed once the settings are read (P8.3).
-UNNEEDED_SECRETS = ("AXIOM_OIDC_CLIENT_SECRET", "AXIOM_SERVICE_TOKEN", "ANTHROPIC_API_KEY")
+# Secrets job processes never use. They inherit the runner's environment, so these are
+# removed once the settings are read (P8.3). The connector key stays in the runner's settings
+# only: the runner decrypts the one secret a connector job needs (P8.4).
+UNNEEDED_SECRETS = (
+    "AXIOM_OIDC_CLIENT_SECRET",
+    "AXIOM_SERVICE_TOKEN",
+    "ANTHROPIC_API_KEY",
+    "AXIOM_SECRETS_KEY",
+)
 
 
 def main() -> None:

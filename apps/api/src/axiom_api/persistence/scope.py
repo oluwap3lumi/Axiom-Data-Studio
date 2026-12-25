@@ -36,10 +36,13 @@ from axiom_api.persistence.models import (
     AuditEvent,
     AuthRequest,
     Base,
+    Connection,
+    ConnectorSecret,
     CopilotAction,
     CopilotConversation,
     CopilotMessage,
     Dataset,
+    DatasetSource,
     DatasetVersion,
     DecisionBrief,
     DecisionModel,
@@ -78,7 +81,9 @@ from axiom_engine.storage.local import BlobRemote, LocalArtifactStore, StoredBlo
 DIRECT: tuple[type[Base], ...] = (
     AnalysisResult,
     Artifact,
+    Connection,
     Dataset,
+    DatasetSource,
     DecisionBrief,
     DecisionModel,
     DecisionRun,
@@ -109,10 +114,12 @@ VIA: dict[type[Base], tuple[str, type[Base]]] = {
     NodeRun: ("run_id", Run),
     LineageEdge: ("run_id", Run),
 }
-# Never needed by jobs: invisible and read-only.
+# Never needed by jobs: invisible and read-only. Connector secrets are here too: the runner
+# decrypts the one secret a connector job needs and hands it to that job.
 DENIED: tuple[type[Base], ...] = (
     AuditEvent,
     AuthRequest,
+    ConnectorSecret,
     CopilotAction,
     CopilotConversation,
     CopilotMessage,

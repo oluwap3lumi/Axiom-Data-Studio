@@ -99,6 +99,9 @@ function ProjectNav({ projectId, pathname, serverMode }: { projectId: string; pa
         <NavLink href={`${catalog}/schedules`} active={pathname.startsWith(`${catalog}/schedules`)}>
           Schedules
         </NavLink>
+        <NavLink href={`${catalog}/connections`} active={pathname.startsWith(`${catalog}/connections`)}>
+          Connections
+        </NavLink>
         <NavLink href={`${catalog}/sql`} active={pathname.startsWith(`${catalog}/sql`)}>
           SQL
         </NavLink>

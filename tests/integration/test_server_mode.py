@@ -328,6 +328,19 @@ def test_roles_viewer_editor_owner_and_the_last_owner(app_client: TestClient, id
         == 403
     )
     assert bob.get(f"{V1}/projects/{pid}/audit").status_code == 403
+    # A connection decides which host receives a secret: owners only (P8.4).
+    secret = alice.post(f"{V1}/projects/{pid}/secrets", json={"name": "s", "value": "v"})
+    sid = _ok(secret, 201)["id"]
+    assert "v" not in {k for k in secret.json()}  # never echoed back
+    rest = {"kind": "rest", "base_url": "https://example.com"}
+    for path, body in (
+        (f"/projects/{pid}/secrets", {"name": "mine", "value": "x"}),
+        (f"/secrets/{sid}/rotate", {"value": "x"}),
+        (f"/projects/{pid}/connections", {"name": "c", "config": rest, "secret_id": sid}),
+    ):
+        refused = bob.post(f"{V1}{path}", json=body)
+        assert refused.status_code == 403, path
+    assert [s["name"] for s in _ok(bob.get(f"{V1}/projects/{pid}/secrets"))] == ["s"]
 
     alice_id = next(m["user_id"] for m in members if m["email"] == "alice@example.org")
     last = alice.post(
@@ -393,8 +406,28 @@ def _resources(alice: As, runner: Runner, pid: str, sstate: AppState) -> dict[st
         content=b"a,b\n1,2\n",
         headers={"Content-Type": "application/octet-stream", "X-Axiom-Filename": "t.csv"},
     ).json()
+    secret = _ok(alice.post(f"{V1}/projects/{pid}/secrets", json={"name": "k", "value": "v"}), 201)
+    # A public address literal: checked without a DNS lookup or a connection.
+    rest = {"kind": "rest", "base_url": "https://93.184.215.14/v1"}
+    conn = _ok(
+        alice.post(
+            f"{V1}/projects/{pid}/connections",
+            json={"name": "c", "config": rest, "secret_id": secret["id"]},
+        ),
+        201,
+    )
+    source = _ok(
+        alice.post(
+            f"{V1}/connections/{conn['id']}/dataset-sources",
+            json={"dataset_name": "From API", "source": {"kind": "rest"}},
+        ),
+        201,
+    )
     ids = {
         "projects": pid,
+        "secrets": secret["id"],
+        "connections": conn["id"],
+        "dataset-sources": source["id"],
         "datasets": ds["id"],
         "dataset-versions": vid,
         "jobs": job["id"],

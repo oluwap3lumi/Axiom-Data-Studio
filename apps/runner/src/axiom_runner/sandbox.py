@@ -145,8 +145,11 @@ def policy_for(
     s3_endpoint: str,
     s3_ca_file: str | None,
     s3_keys: bool,
+    extra_ports: tuple[int, ...] = (),
+    extra_read: tuple[str, ...] = (),
 ) -> Policy:
-    """The paths and ports a job needs, and nothing else."""
+    """The paths and ports a job needs, and nothing else. ``extra_ports``/``extra_read``
+    are a connector job's source port and CA file (P8.4)."""
     home = home.resolve()
     runtime = {sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix}
     runtime |= {p for p in sys.path if p and os.path.isabs(p)}
@@ -167,7 +170,7 @@ def policy_for(
     ]
     read: list[str] = []
     dropped: list[str] = []
-    for raw in (*sorted(runtime), *system, database_ca_file, s3_ca_file):
+    for raw in (*sorted(runtime), *system, database_ca_file, s3_ca_file, *extra_read):
         if not raw or not os.path.exists(raw):
             continue
         path = Path(raw).resolve()
@@ -198,6 +201,7 @@ def policy_for(
             ports.add(443)
         if not s3_keys:
             ports.add(80)  # instance metadata service for role credentials
+    ports |= {p for p in extra_ports if 0 < p < 65536}
     return Policy(
         read=tuple(dict.fromkeys(read)),
         write=(str(staging.resolve()), str((home / "blobs").resolve())),

@@ -84,7 +84,7 @@ plugins = ["pydantic.mypy"]
 # Scientific libraries without bundled type information; call sites are wrapped and tested.
 module = [
   "scipy.*", "pandas.*", "statsmodels.*", "sklearn.*", "networkx.*", "boto3.*", "botocore.*",
-  "pg8000.*",
+  "pg8000.*", "pytds.*", "OpenSSL.*",
 ]
 ignore_missing_imports = true
 

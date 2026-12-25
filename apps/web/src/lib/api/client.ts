@@ -98,6 +98,9 @@ export type Me = Schemas["MeOut"];
 export type Member = Schemas["MemberOut"];
 export type AuditEvent = Schemas["AuditEventOut"];
 export type Role = Member["role"];
+export type SecretOut = Schemas["SecretOut"];
+export type ConnectionOut = Schemas["ConnectionOut"];
+export type DatasetSourceOut = Schemas["DatasetSourceOut"];
 export type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 
 const BASE = "/api/axiom";

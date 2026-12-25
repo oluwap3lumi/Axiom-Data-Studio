@@ -60,6 +60,8 @@ class Claim:
     kind: str
     payload: dict[str, Any]
     staging: Path
+    secret: str | None = field(default=None, repr=False)
+    extra_ports: tuple[int, ...] = ()
 
 
 @dataclass
@@ -71,6 +73,44 @@ class Outcome:
     details: dict[str, Any] | None = None
     lease_lost: bool = False
     usage: dict[str, Any] = field(default_factory=dict)
+
+
+def connector_access(
+    state: AppState, project_id: str, kind: str, payload: Mapping[str, Any]
+) -> tuple[str | None, tuple[int, ...]]:
+    """For connector jobs: the decrypted connection secret and the source's TCP port.
+
+    Read from the job's project only (a payload naming another project's connection fails),
+    and the port comes from the stored connection, never from the payload. The secret stays
+    in memory: it is handed to the job, not written to its payload, result or logs."""
+    if not kind.startswith("connector."):
+        return None, ()
+    from axiom_api import secrets_store  # noqa: PLC0415
+    from axiom_api.connectors import connection_port  # noqa: PLC0415
+    from axiom_api.persistence.models import Connection, ConnectorSecret, DatasetSource  # noqa: PLC0415
+
+    sessions = scoped_sessions(state.sessions, project_id)
+    with session_scope(sessions, write=False) as s:
+        connection_id = payload.get("connection_id")
+        if connection_id is None and payload.get("dataset_source_id") is not None:
+            src = s.get(DatasetSource, str(payload["dataset_source_id"]))
+            connection_id = src.connection_id if src is not None else None
+        conn = s.get(Connection, str(connection_id)) if connection_id is not None else None
+        if conn is None:
+            raise EngineError("connection_missing", "The connection no longer exists.")
+        port = connection_port(conn.config)
+        if conn.secret_id is None:
+            return None, (port,)
+        secret_id = conn.secret_id
+    # Secrets are outside the project scope on purpose (job code never reads them); the
+    # runner reads this one row and checks it belongs to the job's project.
+    with session_scope(state.sessions, write=False) as s:
+        row = s.get(ConnectorSecret, secret_id)
+        if row is None or row.project_id != project_id:
+            raise EngineError("secret_missing", "The connection's secret no longer exists.")
+        blob, stored_key = bytes(row.ciphertext), row.key_id
+    key = secrets_store.load_key(state.settings, create=False)
+    return secrets_store.decrypt(key, secret_id, project_id, blob, stored_key), (port,)
 
 
 def duckdb_budget(job_memory_mb: int, configured: str) -> str:
@@ -151,10 +191,17 @@ class Runner:
             kind, payload = job.kind, dict(job.payload)
         log.info("claimed job=%s kind=%s", job_id, kind)
         staging = self.state.store.new_staging_dir()
-        claim = Claim(job_id, run_id, project_id, kind, payload, staging)
         env = environment_fingerprint()
         try:
-            outcome = self._run_process(claim) if self.isolated else self._run_inline(claim)
+            try:
+                secret, ports = connector_access(self.state, project_id, kind, payload)
+            except EngineError as exc:
+                outcome = Outcome(
+                    jobq.JobState.FAILED, code=exc.code, message=exc.message, details=exc.details
+                )
+            else:
+                claim = Claim(job_id, run_id, project_id, kind, payload, staging, secret, ports)
+                outcome = self._run_process(claim) if self.isolated else self._run_inline(claim)
         finally:
             self.state.store.remove_staging_dir(staging)  # temporary artifacts never linger
         if outcome.lease_lost:
@@ -219,6 +266,8 @@ class Runner:
                     staging_root=staging,
                 ),
                 exec_ctx=exec_ctx,
+                secret=claim.secret,
+                settings=settings,
             )
             outcome = Outcome(state=jobq.JobState.SUCCEEDED, result=self.inline_handlers[kind](ctx))
         except OperationCancelledError:
@@ -274,10 +323,14 @@ class Runner:
             payload=payload,
             staging=str(staging),
             # Secrets job code never needs stay in the runner.
-            settings=replace(settings, oidc_client_secret=None, service_token=None),
+            settings=replace(
+                settings, oidc_client_secret=None, service_token=None, secrets_key=None
+            ),
             memory_limit_bytes=limit_bytes,
             duckdb_memory_limit=duckdb_budget(settings.job_memory_mb, settings.duckdb_memory_limit),
             handlers_module=settings.runner_handlers,
+            secret=claim.secret,
+            extra_ports=claim.extra_ports,
         )
         ctx = mp.get_context("spawn")
         control_r, control_w = ctx.Pipe(duplex=False)

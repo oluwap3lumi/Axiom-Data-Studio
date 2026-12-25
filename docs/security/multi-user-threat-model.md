@@ -1,6 +1,6 @@
 # Multi-user threat model (server mode, P8)
 
-Status: **P8.3 slice.** This covers sign-in, project roles and the audit log (P8.1), shared storage with backups (P8.2), and worker pools with the job sandbox (P8.3). Server mode is not approved for internet deployment until the open items below are closed with evidence (Build.md P8: "Do not claim enterprise readiness without threat model, security testing, backup restore and load evidence"). Local mode is covered by `local-threat-model.md` and is unchanged.
+Status: **P8.4 slice.** This covers sign-in, project roles and the audit log (P8.1), shared storage with backups (P8.2), worker pools with the job sandbox (P8.3), and read-only connectors with stored secrets (P8.4). Server mode is not approved for internet deployment until the open items below are closed with evidence (Build.md P8: "Do not claim enterprise readiness without threat model, security testing, backup restore and load evidence"). Local mode is covered by `local-threat-model.md` and is unchanged.
 
 ## Deployment assumed
 
@@ -65,6 +65,21 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 | Jobs of one group of projects affect another group | worker pools: a runner claims only its pool's jobs; operators move projects with an audited command | `test_runners_take_only_their_pools_jobs`, `test_moving_a_project_moves_its_queued_jobs`, `test_admin_pool_commands_are_audited` |
 | A sandbox silently not applied | each run records the mechanism; `AXIOM_JOB_SANDBOX=required` refuses to start without Landlock and fails jobs whose sandbox fails; CI requires it on Linux | `test_required_sandbox_refuses_to_start_where_unavailable`, `AXIOM_TEST_REQUIRE_SANDBOX=1` in CI |
 
+## Threats and controls (P8.4, connectors and secrets)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| A connection is pointed at internal services or cloud metadata (SSRF) | every resolved address checked; server mode refuses non-global addresses unless allow-listed; link-local refused in every mode; Axiom's own database, object store and API refused; IPv4-mapped IPv6 judged as IPv4; checked at creation and at every connection | `test_server_mode_refuses_private_and_metadata_addresses`, `test_allow_list_by_name_and_network`, `test_local_mode_allows_private_but_never_metadata_or_axiom_itself`, `test_connection_targets_are_checked_when_created` |
+| DNS answers change between check and connect (rebinding) | Axiom connects to the checked address itself and hands the socket to the driver; REST URLs name the checked address, with the host name only in Host, SNI and the certificate check | mixed-answer case in the unit test; `test_tls_is_verified_against_the_host_name_while_pinned_to_the_address` |
+| A REST API redirects or links elsewhere | redirects never followed; every page must keep the base URL's origin; no proxy variables | `test_pagination_styles_and_refusals` |
+| A source floods Axiom | per-answer byte cap, page cap, row cap, timeouts | same test; `test_key_and_limit_checks` |
+| Stored secrets read from the database or a backup | AES-256-GCM with a key outside the database; each ciphertext bound to its id and project; values never returned by the API | `test_secret_round_trip_binds_id_project_and_key`, `test_rest_source_loads_versions_idempotently` (secret absent from every answer and job record) |
+| Job code (or a compromised job) reads other secrets | secrets table invisible to jobs; the runner decrypts only the job's connection secret after checking its project; key removed from the runner's environment and job settings | `test_every_table_has_a_scope_rule`; `test_load_in_the_sandboxed_job_process` |
+| An editor sends a project's secret to a host they control | creating connections and secrets needs the owner role; every change is audited | RBAC route sweep in `test_server_mode.py` |
+| A connector writes to the source | only catalogue queries and generated SELECTs of quoted names; PostgreSQL sessions read-only | `test_postgres_sessions_are_read_only` |
+| Credentials leak in errors | driver errors mapped to fixed codes and messages; host and error numbers only | `test_errors_never_carry_the_password`, health-check test with a wrong password |
+| A changed source silently changes meaning | drift report on every load; removed or retyped columns fail; strict policy available | `test_drift_policies`, `test_schema_drift_fails_the_load` |
+
 ## Open items (must be closed before an internet deployment)
 
 1. **Backup archives are not encrypted by Axiom** and contain all project data; keep them on encrypted media with restricted access. Database storage encryption is the database operator's job. Server-side encryption has been checked against a stub only.
@@ -73,9 +88,15 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
    - Pools are only as separate as the operator makes them: separate OS users (or hosts) and separate `AXIOM_HOME` per pool.
    - Windows runners have no file or network sandbox, only the one-process limit. Internet deployments should run runners on Linux with `AXIOM_JOB_SANDBOX=required`.
    - Landlock does not cover UDP (DNS) or `fork()`; set a cgroup `pids` limit for the runner service.
-3. **Rate limiting** of sign-in and API requests, and account lock-out, are not implemented; rely on the identity provider and reverse proxy for now.
-4. **Audit integrity against the operator:** the hash chain detects edits but an operator can rewrite the whole chain. Forwarding events to an external append-only store is not implemented.
-5. **Audit completeness:** events for allowed changes are written after the change commits; a crash in between loses the event (failures are logged).
-6. **Single sign-out** at the provider and back-channel logout are not implemented.
-7. **HSTS and TLS settings** are the reverse proxy's job and are not checked by Axiom; the deployment review (P8.5) will document them.
-8. **Load and abuse testing** (many users, large audit logs) has not been done (P8.5).
+3. **Connector limits (P8.4):**
+   - SQL Server does not enforce read-only sessions; the read-only login is the control.
+   - DNS lookups use UDP, which Landlock does not restrict; the address check happens in Python before connecting.
+   - A connector job can reach any host on the source's port. Landlock filters ports, not addresses; the address check runs inside the job.
+   - The secrets key protects stored secrets only while it is kept apart from the database and backups.
+   - No change data capture: incremental loads do not see deleted rows.
+4. **Rate limiting** of sign-in and API requests, and account lock-out, are not implemented; rely on the identity provider and reverse proxy for now.
+5. **Audit integrity against the operator:** the hash chain detects edits but an operator can rewrite the whole chain. Forwarding events to an external append-only store is not implemented.
+6. **Audit completeness:** events for allowed changes are written after the change commits; a crash in between loses the event (failures are logged).
+7. **Single sign-out** at the provider and back-channel logout are not implemented.
+8. **HSTS and TLS settings** are the reverse proxy's job and are not checked by Axiom; the deployment review (P8.5) will document them.
+9. **Load and abuse testing** (many users, large audit logs) has not been done (P8.5).

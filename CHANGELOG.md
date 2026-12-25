@@ -10,6 +10,14 @@
   - Settings: `AXIOM_JOB_SANDBOX` (`auto`, `required` or `off`).
   - Worker pools: runners started with `AXIOM_WORKER_POOL` take only their pool's jobs; `axiom-admin pools` lists them and `axiom-admin set-pool` moves a project.
   - Database migration `0014`. See ADR-015.
+- **Read-only database and API connections** (Connections page):
+  - Load PostgreSQL and SQL Server tables or JSON REST APIs into datasets. Each load makes a new version; a load with no changes makes none.
+  - Full or incremental loads (by a watermark column, merged by key). Incremental loads do not see deleted rows.
+  - Column changes are reported; removed or retyped columns fail the load.
+  - Passwords and tokens are stored encrypted (`AXIOM_SECRETS_KEY` or a key file) and never shown again. Only project owners add secrets and connections.
+  - Outbound address checks: server mode refuses private, loopback and cloud-metadata addresses unless `AXIOM_CONNECTOR_ALLOWED_HOSTS` lists them; Axiom's own services are always refused. REST redirects are never followed.
+  - Health checks per connection. New dependencies: python-tds (MIT), pyOpenSSL (Apache-2.0).
+  - Database migration `0015`. See ADR-016.
 
 ## 0.1.0 (unreleased)
 

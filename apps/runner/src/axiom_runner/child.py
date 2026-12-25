@@ -21,7 +21,7 @@ import os
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
@@ -49,6 +49,9 @@ class ChildSpec:
     memory_limit_bytes: int
     duckdb_memory_limit: str
     handlers_module: str
+    # Connector jobs (P8.4): the decrypted connection secret and the source's TCP port.
+    secret: str | None = field(default=None, repr=False)
+    extra_ports: tuple[int, ...] = ()
 
 
 _OOM_MARKERS = ("failed to map segment", "cannot allocate memory", "out of memory")
@@ -109,6 +112,8 @@ def _sandbox(spec: ChildSpec) -> dict[str, Any]:
         s3_endpoint=s.s3_endpoint,
         s3_ca_file=s.s3_ca_file,
         s3_keys=s.s3_access_key_id is not None,
+        extra_ports=spec.extra_ports,
+        extra_read=(s.connector_ca_file,) if spec.extra_ports and s.connector_ca_file else (),
     )
     try:
         report = sandbox.apply(policy)
@@ -161,6 +166,8 @@ def child_main(control: Connection, results: Connection, spec: ChildSpec) -> Non
             sessions=sessions,
             store=store,
             exec_ctx=exec_ctx,
+            secret=spec.secret,
+            settings=spec.settings,
         )
         result = handlers.HANDLERS[spec.kind](job_context)
         message = {"status": "succeeded", "result": result}

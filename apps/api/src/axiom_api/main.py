@@ -19,6 +19,7 @@ from axiom_api.routes import (
     analysis,
     artifacts,
     auth,
+    connectors,
     copilot,
     datasets,
     decisions,
@@ -86,6 +87,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         exports,
         reports,
         schedules,
+        connectors,
         copilot,
     ):
         app.include_router(module.router, prefix=API_PREFIX, dependencies=guards)

@@ -140,6 +140,9 @@ RESOLVERS: dict[str, Resolver] = {
     "reports": _REPORT,
     "report-renders": _via(m.ReportRender, "report_id", _REPORT),
     "schedules": _direct(m.Schedule),
+    "secrets": _direct(m.ConnectorSecret),
+    "connections": _direct(m.Connection),
+    "dataset-sources": _direct(m.DatasetSource),
     "conversations": _conversation,
     "actions": _via(m.CopilotAction, "conversation_id", _conversation),
 }
@@ -180,6 +183,10 @@ OWNER_ROUTES = {
     "POST /projects/{project_id}/members",
     "POST /projects/{project_id}/members/remove",
     "GET /projects/{project_id}/audit",
+    # A connection decides which host receives a secret (P8.4).
+    "POST /projects/{project_id}/secrets",
+    "POST /secrets/{secret_id}/rotate",
+    "POST /projects/{project_id}/connections",
 }
 
 _PARAM = re.compile(r"/([\w-]+)/\{(\w+)\}")

@@ -2,7 +2,7 @@ import { type APIRequestContext, axeViolations, expect, sidewaysOverflow, test }
 
 const H = { origin: "http://127.0.0.1:3012", "x-axiom-csrf": "1" };
 const CSV = ["region,units,price", ...Array.from({ length: 40 }, (_, i) => `${i % 2 ? "south" : "north"},${10 + (i % 7)},${(5 + (i % 5) / 2).toFixed(2)}`)].join("\n") + "\n";
-const SECTIONS = ["", "/sql", "/workflows", "/lab", "/models", "/causal", "/mechanistic", "/qualitative", "/decisions", "/reports", "/schedules", "/copilot"];
+const SECTIONS = ["", "/sql", "/workflows", "/lab", "/models", "/causal", "/mechanistic", "/qualitative", "/decisions", "/reports", "/schedules", "/connections", "/copilot"];
 
 async function api<T>(req: APIRequestContext, path: string, body: unknown): Promise<T> {
   const res = await req.post(`/api/axiom${path}`, { data: body, headers: H });

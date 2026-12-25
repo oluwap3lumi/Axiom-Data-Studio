@@ -4,7 +4,43 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P7 approved by the owner. P8 (enterprise extension) is in progress:** P8.1, P8.2 and P8.3 are implemented; P8.4–P8.5 have not started. Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+**P0–P7 approved by the owner. P8 (enterprise extension) is in progress:** P8.1–P8.4 are implemented; P8.5 has not started. Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+
+## Session 15 — 2026-12-25 (P8.4: read-only connectors, secrets, outbound address checks)
+
+Decision record: [ADR-016](adr/ADR-016-read-only-connectors-secrets.md). Threat model updated (P8.4 table; open item 3 lists connector limits). Owner decisions: PostgreSQL + SQL Server, Axiom's own loader (no dlt), secrets encrypted in the database, a generic read-only REST source, watermark-based incremental loads (no log-based change data capture), and acceptance of the SQL Server Developer edition licence for testing only. New dependencies: python-tds 1.17.1 (MIT) and pyOpenSSL 26.5.1 (Apache-2.0). Test-only images: `postgres:18.7` (service `source-postgres`) and `mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-24.04`.
+
+- [x] **Connections** to PostgreSQL (pg8000), SQL Server (python-tds) and JSON REST APIs; tables `connector_secrets`, `connections`, `dataset_sources` (migration `0015_connectors`); job kinds `connector.check` and `connector.load`; API under `/projects/{id}/secrets|connections|dataset-sources`, `/connections/{id}/check`, `/dataset-sources/{id}/runs`.
+- [x] **Read-only**: only catalogue queries and generated SELECTs of quoted names; PostgreSQL sessions read-only (tested even with an admin login). SQL Server read-only is advisory (documented).
+- [x] **Outbound address checks**: every resolved address checked; Axiom connects to the checked address itself (socket handed to the driver; REST pinned with Host/SNI/certificate on the name); link-local and Axiom's own services always refused; server mode refuses non-global addresses unless `AXIOM_CONNECTOR_ALLOWED_HOSTS` lists them. REST: GET only, JSON only, no redirects, same origin per page, byte/page/row caps.
+- [x] **Secrets**: AES-256-GCM bound to secret id and project; key from `AXIOM_SECRETS_KEY` or `AXIOM_HOME/secrets/connector_key`; never returned; invisible to job code; the runner decrypts the one secret a job needs and removes the key from its environment. Creating secrets and connections needs the owner role.
+- [x] **Loads**: deterministic Parquet extract (UTC, one thread, sorted) imported through the existing Parquet path into a new version with lineage and a profile job; an unchanged extract creates no version; one active load per source.
+- [x] **Incremental** by watermark (`>=`, merge by key, newer row wins); **schema drift** (additive default, strict option; removed/retyped columns fail); unsupported column types skipped with a warning; **health** updated by every check and load.
+- [x] **Sandbox**: connector jobs may also reach the source's port (from the stored connection, not the payload).
+- [x] **Connections page** in the UI (secrets, connections with health and Check, dataset sources with Load now); accessibility scan covers it.
+- [x] Loader insert switched from row-wise `executemany` (50k rows: 98 s) to column-wise `unnest` (1.6 s), measured locally.
+- [ ] **Not in P8.4**: log-based change data capture, custom SQL sources, OAuth flows, TLS-verified connections against the test databases (the containers have no certificates; TLS verification is tested on the REST path with a generated CA), a Windows network sandbox.
+
+### Commands executed and results
+
+Windows 11, Docker Desktop.
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .`; `uv run ruff format --check .` | passed; 313 files formatted |
+| `uv run mypy` | no issues in 182 source files |
+| `uv run pytest` (SQLite, three parallel parts) | 89 passed, 11 skipped (services); 57 passed, 6 skipped; 450 passed |
+| The same with `AXIOM_TEST_DATABASE_URL` + `AXIOM_TEST_S3_*` + `AXIOM_TEST_SERVICES=1` (Keycloak deselected) | 100 passed; 61 passed; 450 passed. The third part's session cleanup then hit the 120 s pytest timeout in `DROP DATABASE … WITH (FORCE)` while the other parts were still creating databases (local parallel split on one server); its leftover template database was dropped by hand |
+| New tests | `tests/unit/test_connectors.py` 10; `test_connectors_rest.py` 5 (fake API, TLS with generated CA, process-isolated load); `test_connectors_sql.py` 11 on PostgreSQL 18.7 and SQL Server 2025 containers; owner-only connector routes and connector resources added to the server-mode sweeps |
+| `pnpm check:types` / `lint` / `typecheck` / `test` / `build` | in sync; passed; passed; 30 passed; built |
+| `AXIOM_E2E_PROD=1 playwright test p8-connections p7-accessibility` | 4 passed (it found and fixed one axe issue: a button label that did not contain its visible text) |
+| `pnpm check:licenses`; `uv lock --check` | OK (python 79, npm 357); lock up to date |
+
+The local E2E run against the Next dev server reloads pages in a loop on this computer (an existing spec failed the same way), so the production build was used, as CI does.
+
+### Next task
+
+P8.5: observability, signed artifacts, load tests and the deployment review.
 
 ## Session 14 — 2026-12-25 (P8.3: worker pools, project scope, job sandbox)
 

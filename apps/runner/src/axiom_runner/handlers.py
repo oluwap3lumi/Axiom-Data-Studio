@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +39,7 @@ from axiom_api.persistence.models import (
 )
 from axiom_api.services.catalog import add_artifact, name_key
 from axiom_api.services.workflows import DbNodeCache, DbResolver, artifact_for_ref, schema_lookup
+from axiom_api.settings import Settings
 from axiom_engine.contracts.ingestion import ImportOptions
 from axiom_engine.contracts.profile import ProfileConfig
 from axiom_engine.contracts.quality import QualityConfig
@@ -68,6 +69,9 @@ class JobContext:
     sessions: sessionmaker[Session]
     store: LocalArtifactStore
     exec_ctx: ExecutionContext
+    # Connector jobs only: the decrypted secret of the job's connection (P8.4).
+    secret: str | None = field(default=None, repr=False)
+    settings: Settings | None = field(default=None, repr=False)
 
 
 Handler = Callable[[JobContext], dict[str, Any]]
@@ -92,91 +96,119 @@ def handle_import(ctx: JobContext) -> dict[str, Any]:
     out_dir = ctx.exec_ctx.temp_dir / "out"
     outcome, parquet_path, rejects_path = import_source(raw_path, options, out_dir, ctx.exec_ctx)
     ctx.exec_ctx.check_cancelled()
-
     with session_scope(ctx.sessions) as s:
-        norm = add_artifact(
-            s,
-            ctx.store,
-            project_id=ctx.project_id,
-            path=parquet_path,
-            kind="normalized_snapshot",
-            media_type=PARQUET,
-            run_id=ctx.run_id,
-        )
-        rej = (
-            add_artifact(
-                s,
-                ctx.store,
-                project_id=ctx.project_id,
-                path=rejects_path,
-                kind="import_rejects",
-                media_type="application/json",
-                run_id=ctx.run_id,
-            )
-            if rejects_path
-            else None
-        )
         if ctx.payload.get("dataset_id"):
             dataset = s.get(Dataset, ctx.payload["dataset_id"])
             if dataset is None or dataset.project_id != ctx.project_id:
                 raise EngineError("dataset_missing", "The target dataset no longer exists.")
         else:
-            name = str(ctx.payload["dataset_name"])
-            dataset = Dataset(
-                id=new_id(), project_id=ctx.project_id, name=name, name_key=name_key(name)
-            )
-            s.add(dataset)
-            try:
-                s.flush()
-            except IntegrityError as exc:
-                raise EngineError(
-                    "dataset_name_conflict", "A dataset with this name already exists."
-                ) from exc
-        max_version = s.scalar(
-            select(func.max(DatasetVersion.version_number)).where(
-                DatasetVersion.dataset_id == dataset.id
-            )
-        )
-        version = DatasetVersion(
-            id=new_id(),
-            dataset_id=dataset.id,
-            version_number=int(max_version or 0) + 1,
-            parent_version_id=dataset.latest_version_id,
-            upload_id=ctx.payload["upload_id"],
-            raw_artifact_id=raw_id,
-            normalized_artifact_id=norm.id,
-            rejects_artifact_id=rej.id if rej else None,
-            digest=norm.digest,
-            schema_json=outcome.dataset_schema.model_dump(mode="json"),
-            row_count=outcome.row_count,
-            rejected_line_count=outcome.rejected_line_count,
-            source_format=options.format.value,
-            import_options=options.model_dump(mode="json"),
-            warnings=[w.model_dump(mode="json") for w in outcome.warnings],
-            import_run_id=ctx.run_id,
-        )
-        s.add(version)
-        s.flush()
-        dataset.latest_version_id = version.id
-        profile_job = jobq.enqueue(
+            dataset = new_dataset(s, ctx.project_id, str(ctx.payload["dataset_name"]))
+        version, profile_job_id = record_version(
             s,
-            project_id=ctx.project_id,
-            kind="dataset.profile",
-            payload={"dataset_version_id": version.id, "config": ProfileConfig().model_dump()},
-            parameters=ProfileConfig().model_dump(),
-            input_manifest={
-                "dataset_version_id": version.id,
-                "normalized_artifact_id": norm.id,
-                "digest": norm.digest,
-            },
+            ctx,
+            dataset,
+            raw_id=raw_id,
+            parquet_path=parquet_path,
+            rejects_path=rejects_path,
+            outcome=outcome,
+            options=options,
+            upload_id=ctx.payload["upload_id"],
         )
         return {
             "dataset_id": dataset.id,
             "dataset_version_id": version.id,
             "row_count": outcome.row_count,
             "rejected_line_count": outcome.rejected_line_count,
-            "profile_job_id": profile_job.id,
+            "profile_job_id": profile_job_id,
         }
+
+
+def new_dataset(s: Session, project_id: str, name: str) -> Dataset:
+    dataset = Dataset(id=new_id(), project_id=project_id, name=name, name_key=name_key(name))
+    s.add(dataset)
+    try:
+        s.flush()
+    except IntegrityError as exc:
+        raise EngineError(
+            "dataset_name_conflict", "A dataset with this name already exists."
+        ) from exc
+    return dataset
+
+
+def record_version(
+    s: Session,
+    ctx: JobContext,
+    dataset: Dataset,
+    *,
+    raw_id: str,
+    parquet_path: Path,
+    rejects_path: Path | None,
+    outcome: Any,
+    options: ImportOptions,
+    upload_id: str | None,
+) -> tuple[DatasetVersion, str]:
+    """Store the normalized snapshot, add the next version and queue its profile."""
+    norm = add_artifact(
+        s,
+        ctx.store,
+        project_id=ctx.project_id,
+        path=parquet_path,
+        kind="normalized_snapshot",
+        media_type=PARQUET,
+        run_id=ctx.run_id,
+    )
+    rej = (
+        add_artifact(
+            s,
+            ctx.store,
+            project_id=ctx.project_id,
+            path=rejects_path,
+            kind="import_rejects",
+            media_type="application/json",
+            run_id=ctx.run_id,
+        )
+        if rejects_path
+        else None
+    )
+    max_version = s.scalar(
+        select(func.max(DatasetVersion.version_number)).where(
+            DatasetVersion.dataset_id == dataset.id
+        )
+    )
+    version = DatasetVersion(
+        id=new_id(),
+        dataset_id=dataset.id,
+        version_number=int(max_version or 0) + 1,
+        parent_version_id=dataset.latest_version_id,
+        upload_id=upload_id,
+        raw_artifact_id=raw_id,
+        normalized_artifact_id=norm.id,
+        rejects_artifact_id=rej.id if rej else None,
+        digest=norm.digest,
+        schema_json=outcome.dataset_schema.model_dump(mode="json"),
+        row_count=outcome.row_count,
+        rejected_line_count=outcome.rejected_line_count,
+        source_format=options.format.value,
+        import_options=options.model_dump(mode="json"),
+        warnings=[w.model_dump(mode="json") for w in outcome.warnings],
+        import_run_id=ctx.run_id,
+    )
+    s.add(version)
+    s.flush()
+    dataset.latest_version_id = version.id
+    profile_job = jobq.enqueue(
+        s,
+        project_id=ctx.project_id,
+        kind="dataset.profile",
+        payload={"dataset_version_id": version.id, "config": ProfileConfig().model_dump()},
+        parameters=ProfileConfig().model_dump(),
+        input_manifest={
+            "dataset_version_id": version.id,
+            "normalized_artifact_id": norm.id,
+            "digest": norm.digest,
+        },
+    )
+    return version, profile_job.id
 
 
 def _load_version(ctx: JobContext) -> tuple[str, str, str, DatasetSchema, str, int, int]:
@@ -818,3 +850,19 @@ def handle_workflow(ctx: JobContext) -> dict[str, Any]:
 
 
 HANDLERS["workflow.run"] = handle_workflow
+
+
+def handle_connector_check(ctx: JobContext) -> dict[str, Any]:
+    from axiom_runner.connector_handlers import handle_check  # noqa: PLC0415
+
+    return handle_check(ctx)
+
+
+def handle_connector_load(ctx: JobContext) -> dict[str, Any]:
+    from axiom_runner.connector_handlers import handle_load  # noqa: PLC0415
+
+    return handle_load(ctx)
+
+
+HANDLERS["connector.check"] = handle_connector_check
+HANDLERS["connector.load"] = handle_connector_load
