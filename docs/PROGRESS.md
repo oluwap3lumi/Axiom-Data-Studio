@@ -35,6 +35,7 @@ Windows 11, Docker Desktop.
 | `pnpm check:types` / `lint` / `typecheck` / `test` / `build` | in sync; passed; passed; 30 passed; built |
 | `AXIOM_E2E_PROD=1 playwright test p8-connections p7-accessibility` | 4 passed (it found and fixed one axe issue: a button label that did not contain its visible text) |
 | `pnpm check:licenses`; `uv lock --check` | OK (python 79, npm 357); lock up to date |
+| CI run 51803925199 (commit e5fd6b9) | **all 9 jobs passed**. Python on Linux: 595 passed, 18 skipped (the 11 database-connector tests need the services). Server storage on Linux (PostgreSQL + S3, sandbox required): 599 passed, 14 skipped. Server-mode services on Linux: 13 passed (all 11 connector tests against PostgreSQL 18.7 and SQL Server 2025 containers, plus Keycloak), 4 skipped (storage tests, run in the storage job); browser sign-in 2 passed. Python on Windows, Web + E2E on both systems, both release packages and supply chain also passed. |
 
 The local E2E run against the Next dev server reloads pages in a loop on this computer (an existing spec failed the same way), so the production build was used, as CI does.
 
