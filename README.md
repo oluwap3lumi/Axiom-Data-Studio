@@ -1,6 +1,9 @@
 # Axiom Data Studio
 
-Local-first data engineering and analytical workbench. **Status: early development** — Phases P0 to P7 of the roadmap are implemented, for one user on one computer. See [docs/PROGRESS.md](docs/PROGRESS.md) for exactly what works and what does not; [Build.md](Build.md) is the full specification and roadmap (not a list of implemented features).
+[![CI](https://github.com/oluwap3lumi/axiom-data-studio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oluwap3lumi/axiom-data-studio/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+Local-first data engineering and analytical workbench. **Status: early development** — Phases P0 to P8 of the roadmap are implemented. P0–P7 are for one user on one computer. P8 adds an optional server mode for teams, which is not yet ready for an internet deployment (see the [deployment review](docs/deployment/server-review.md)). See [docs/PROGRESS.md](docs/PROGRESS.md) for exactly what works and what does not; [Build.md](Build.md) is the full specification and roadmap (not a list of implemented features).
 
 ## What works today
 
