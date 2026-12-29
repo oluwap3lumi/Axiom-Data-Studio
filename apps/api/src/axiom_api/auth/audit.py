@@ -21,6 +21,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from axiom_api.observability import AUDIT_FAILURES
 from axiom_api.persistence.db import session_scope, utcnow
 from axiom_api.persistence.models import AuditEvent
 
@@ -85,6 +86,7 @@ def record_safely(factory: sessionmaker[Session], event: Event) -> None:
     try:
         record(factory, event)
     except Exception:
+        AUDIT_FAILURES.inc()
         log.exception("audit event not written: %s (request %s)", event.action, event.request_id)
 
 

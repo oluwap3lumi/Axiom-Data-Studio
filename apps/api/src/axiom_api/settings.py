@@ -120,10 +120,23 @@ class Settings:
     connector_timeout_s: int = 60  # connect, statement and request timeout
     connector_max_rows: int = 5_000_000  # per load
     connector_max_bytes: int = 1024 * MiB  # per load (REST: response bytes)
+    # P8.5 observability. Log format "auto": JSON in server mode, text otherwise.
+    log_format: str = "auto"
+    log_level: str = "INFO"
+    # Bearer token for /api/v1/metrics; unset: the endpoint does not exist (404).
+    metrics_token: str | None = field(default=None, repr=False)
+    # P8.5 signatures: Ed25519 private key (32-byte seed, base64); unset: a key file under
+    # home/secrets is created on first use. Earlier public keys still accepted when verifying.
+    signing_key: str | None = field(default=None, repr=False)
+    signing_trusted_keys: tuple[str, ...] = ()
 
     @property
     def server_mode(self) -> bool:
         return self.auth_mode == "oidc"
+
+    @property
+    def log_json(self) -> bool:
+        return self.log_format == "json" or (self.log_format == "auto" and self.server_mode)
 
     @property
     def secure_cookies(self) -> bool:
@@ -195,6 +208,16 @@ class Settings:
             connector_timeout_s=_int("AXIOM_CONNECTOR_TIMEOUT_S", 60),
             connector_max_rows=_int("AXIOM_CONNECTOR_MAX_ROWS", 5_000_000),
             connector_max_bytes=_int("AXIOM_CONNECTOR_MAX_BYTES", 1024 * MiB),
+            log_format=_choice("AXIOM_LOG_FORMAT", "auto", ("auto", "json", "text")),
+            log_level=_choice("AXIOM_LOG_LEVEL", "INFO", ("DEBUG", "INFO", "WARNING", "ERROR")),
+            metrics_token=os.environ.get("AXIOM_METRICS_TOKEN") or None,
+            signing_key=os.environ.get("AXIOM_SIGNING_KEY") or None,
+            # Base64 is case-sensitive: not parsed with _list (which lowercases).
+            signing_trusted_keys=tuple(
+                k.strip()
+                for k in os.environ.get("AXIOM_SIGNING_TRUSTED_KEYS", "").split(",")
+                if k.strip()
+            ),
         ).validated()
 
     def validated(self) -> Settings:
@@ -206,6 +229,8 @@ class Settings:
             raise ValueError("AXIOM_WORKER_POOL must be 1-64 of a-z, 0-9, '_' or '-'")
         if self.job_sandbox == "required" and self.job_isolation != "process":
             raise ValueError("AXIOM_JOB_SANDBOX=required needs AXIOM_JOB_ISOLATION=process")
+        if self.metrics_token is not None and len(self.metrics_token) < 32:
+            raise ValueError("AXIOM_METRICS_TOKEN must be at least 32 characters")
         if not self.server_mode:
             return self
         missing = [

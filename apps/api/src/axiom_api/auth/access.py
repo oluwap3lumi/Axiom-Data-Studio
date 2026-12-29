@@ -174,6 +174,7 @@ ROUTE_POLICY: dict[str, str] = {
     "GET /timezones": "user",
     "POST /schedule-previews": "user",
     "GET /copilot/status": "user",
+    "GET /signing-key": "user",  # a public key
     "GET /admin/users": "admin",
     "GET /admin/audit": "admin",
 }

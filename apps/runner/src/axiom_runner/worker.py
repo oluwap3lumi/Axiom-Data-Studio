@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from axiom_api import jobs as jobq
+from axiom_api import observability, signing
 from axiom_api.persistence.db import session_scope
 from axiom_api.persistence.scope import ProjectScopedStore, scoped_sessions
 from axiom_api.services.maintenance import cleanup_stale_staging, find_orphan_blobs
@@ -189,6 +190,13 @@ class Runner:
                 return None
             job_id, run_id, project_id = job.id, job.run_id, job.project_id
             kind, payload = job.kind, dict(job.payload)
+        with observability.job_context(job_id, run_id):
+            self._run_claimed(job_id, run_id, project_id, kind, payload)
+        return job_id
+
+    def _run_claimed(
+        self, job_id: str, run_id: str, project_id: str, kind: str, payload: dict[str, Any]
+    ) -> None:
         log.info("claimed job=%s kind=%s", job_id, kind)
         staging = self.state.store.new_staging_dir()
         env = environment_fingerprint()
@@ -206,7 +214,9 @@ class Runner:
             self.state.store.remove_staging_dir(staging)  # temporary artifacts never linger
         if outcome.lease_lost:
             log.error("job=%s lost its lease; result discarded", job_id)
-            return job_id
+            return
+        if outcome.state == jobq.JobState.SUCCEEDED:
+            outcome = self._sign_outputs(run_id, outcome)
         with session_scope(self.state.sessions) as s:
             jobq.finish(
                 s,
@@ -222,7 +232,24 @@ class Runner:
                 resource_usage=outcome.usage,
             )
         log.info("finished job=%s state=%s usage=%s", job_id, outcome.state, outcome.usage)
-        return job_id
+
+    def _sign_outputs(self, run_id: str, outcome: Outcome) -> Outcome:
+        """Sign the run's signable artifacts here, in the runner: job processes never hold the
+        signing key. A signing failure fails the job rather than leaving unsigned output that
+        is expected to be signed."""
+        try:
+            with session_scope(self.state.sessions) as s:
+                signing.sign_run_artifacts(s, self.state.settings, self.state.store, run_id)
+        except EngineError as exc:
+            log.error("signing failed for run=%s: %s", run_id, exc.code)
+            return Outcome(
+                jobq.JobState.FAILED,
+                code=exc.code,
+                message=exc.message,
+                details=exc.details,
+                usage=outcome.usage,
+            )
+        return outcome
 
     def _run_inline(self, claim: Claim) -> Outcome:
         settings = self.state.settings
@@ -324,7 +351,12 @@ class Runner:
             staging=str(staging),
             # Secrets job code never needs stay in the runner.
             settings=replace(
-                settings, oidc_client_secret=None, service_token=None, secrets_key=None
+                settings,
+                oidc_client_secret=None,
+                service_token=None,
+                secrets_key=None,
+                metrics_token=None,
+                signing_key=None,
             ),
             memory_limit_bytes=limit_bytes,
             duckdb_memory_limit=duckdb_budget(settings.job_memory_mb, settings.duckdb_memory_limit),

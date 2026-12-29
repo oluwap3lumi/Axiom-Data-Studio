@@ -164,3 +164,23 @@ def test_scoped_store_opens_only_the_projects_content(state: AppState, tmp_path:
     (new / "out.txt").write_text("fresh", encoding="utf-8")
     blob = store.commit_file(new / "out.txt")
     assert store.resolve(blob.locator).read_text(encoding="utf-8") == "fresh"
+
+
+def test_jobs_queued_from_job_code_get_a_global_queue_number(
+    state: AppState, tmp_path: Path
+) -> None:
+    """An import job queues its profile job from a scoped session. The queue number must be
+    unique across projects, not only within the job's own (found by the P8.5 load test)."""
+    from axiom_api import jobs as jobq
+    from axiom_api.persistence.models import Job
+
+    a = _project_with_data(state, tmp_path, "qa")
+    b = _project_with_data(state, tmp_path, "qb")
+    with session_scope(state.sessions) as s:
+        for _ in range(3):
+            jobq.enqueue(s, project_id=a["project"], kind="dataset.profile", payload={})
+    with session_scope(scoped_sessions(state.sessions, b["project"])) as s:
+        job = jobq.enqueue(s, project_id=b["project"], kind="dataset.profile", payload={})
+        seq = job.queue_seq
+    with state.sessions() as s:
+        assert seq == max(s.scalars(select(Job.queue_seq))) and seq >= 4

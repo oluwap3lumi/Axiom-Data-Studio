@@ -9,10 +9,15 @@ Backup:
 * every blob referenced by an artifact *in that snapshot* is added (blobs are immutable,
   content-addressed and verified against their sha256 name while archiving);
 * a manifest records the schema revision, entity counts and a sha256 for every file;
-* secrets (the local service token and the model signing key), staging and logs are **not**
-  included. Restored model versions keep their metadata, metrics and predictions, but their
-  bundles only load where the original signing key is present (copy
-  ``secrets/model_signing_key`` deliberately, as a secret); otherwise retrain them.
+* ``manifest.sig.json`` signs the manifest's sha256 with the deployment's Ed25519 key
+  (P8.5, ADR-017), so a verifier holding the public key can tell the archive came from this
+  deployment unchanged. Older, unsigned archives still verify and restore;
+* secrets (the local service token, the connector secrets key, and the model and artifact
+  signing keys), staging and logs are **not** included. Restored model versions keep their
+  metadata, metrics and predictions, but their bundles only load where the original model
+  signing key is present (copy ``secrets/model_signing_key`` deliberately, as a secret);
+  otherwise retrain them. Keep ``secrets/connector_key`` (or ``AXIOM_SECRETS_KEY``) with
+  the same care, or stored connector secrets cannot be decrypted after a restore.
 
 Restore (into an empty directory, and an empty PostgreSQL database in server mode): validates
 member paths and the manifest, verifies every checksum, checks SQLite integrity, upgrades the
@@ -37,7 +42,7 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, Table, create_engine, inspect, select, update
 
-from axiom_api import __version__
+from axiom_api import __version__, signing
 from axiom_api.objectstore import remote_for
 from axiom_api.persistence.db import WRITE_LOCK_KEY, engine_for, make_engine
 from axiom_api.persistence.migrate import current_revision, head_revision, upgrade
@@ -260,11 +265,21 @@ def create_backup(settings: Settings, out: Path) -> BackupReport:
                 "excluded": [
                     "secrets/service_token",
                     "secrets/model_signing_key",
+                    "secrets/artifact_signing_key",
+                    "secrets/connector_key",
                     "staging/",
                     "logs/",
                 ],
             }
-            zf.writestr("manifest.json", json.dumps(manifest, indent=2))
+            manifest_bytes = json.dumps(manifest, indent=2).encode()
+            zf.writestr("manifest.json", manifest_bytes)
+            envelope = signing.load_signer(settings).sign(
+                {
+                    "subject": "backup",
+                    "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+                }
+            )
+            zf.writestr(signing.BACKUP_MEMBER, json.dumps(envelope, indent=2, sort_keys=True))
         partial.replace(out)  # atomic publish of the finished archive
     total = sum(int(f["size"]) for f in files)
     return BackupReport(out, manifest["schema_revision"], len(files), total, manifest["counts"])
@@ -280,12 +295,38 @@ def _read_manifest(zf: zipfile.ZipFile) -> dict[str, Any]:
     return manifest
 
 
-def verify_backup(archive: Path) -> dict[str, Any]:
-    """Validate member names and every checksum without extracting."""
+def _check_signature(zf: zipfile.ZipFile, trusted: dict[str, bytes] | None) -> dict[str, Any]:
+    """An unsigned (pre-P8.5) archive is reported as such; a signature that is present must
+    be valid and cover this manifest. Whether its key is trusted is reported, not enforced
+    here: a restore on a new machine may not hold the original key."""
+    if signing.BACKUP_MEMBER not in zf.namelist():
+        return {"signed": False, "verified": False, "reason": "not signed"}
+    try:
+        envelope = json.loads(zf.read(signing.BACKUP_MEMBER))
+    except json.JSONDecodeError as exc:
+        raise EngineError(
+            "backup_signature_invalid", "The backup signature is unreadable."
+        ) from exc
+    verdict = signing.verify_envelope(envelope, trusted or {})
+    digest = hashlib.sha256(zf.read("manifest.json")).hexdigest()
+    st = verdict.statement or {}
+    if not verdict.valid or st.get("subject") != "backup" or st.get("manifest_sha256") != digest:
+        raise EngineError(
+            "backup_signature_invalid", "The backup signature does not match its manifest."
+        )
+    return {"signed": True, **verdict.as_dict(), "content_matches": True}
+
+
+def verify_backup(archive: Path, trusted: dict[str, bytes] | None = None) -> dict[str, Any]:
+    """Validate member names, the signature (if any) and every checksum without extracting.
+
+    The returned manifest carries a ``signature`` entry (signed, verified, key_trusted, ...).
+    """
     with zipfile.ZipFile(archive) as zf:
         manifest = _read_manifest(zf)
+        manifest["signature"] = _check_signature(zf, trusted)
         expected = {f["path"]: f for f in manifest["files"]}
-        names = set(zf.namelist()) - {"manifest.json"}
+        names = set(zf.namelist()) - {"manifest.json", signing.BACKUP_MEMBER}
         for name in names:
             if name != DB_NAME and not BLOB_RE.match(name):
                 raise EngineError("backup_unsafe", f"Unexpected archive member: {name[:80]}")
@@ -325,7 +366,7 @@ def restore_backup(archive: Path, settings: Settings) -> dict[str, Any]:
             raise EngineError(
                 "restore_target_not_empty", "Restore only into an empty metadata database."
             )
-        manifest = verify_backup(archive)
+        manifest = verify_backup(archive, signing.trusted_keys(settings))
         home.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(dir=home, prefix=".restore-"))
         try:

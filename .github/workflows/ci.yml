@@ -121,7 +121,8 @@ jobs:
         run: uv run --locked python scripts/release_smoke.py dist/axiom-data-studio-0.1.0.zip
 
   server-services:
-    # P8 server mode against real services: Keycloak sign-in (pytest + browser).
+    # P8 server mode against real services: Keycloak sign-in (pytest + browser) and a
+    # short multi-user load test (P8.5).
     # Linux only: the same compose file developers run with Docker Desktop.
     name: Server mode services · ubuntu-latest
     runs-on: ubuntu-latest
@@ -141,6 +142,10 @@ jobs:
         env:
           AXIOM_TEST_SERVICES: "1"
         run: uv run --locked pytest -m services -rs
+      - name: Load test smoke (P8.5; 5 signed-in users on PostgreSQL + S3, no errors allowed)
+        run: >-
+          uv run --locked python scripts/load_test.py --users 5 --duration 30 --rows 5000
+          --max-error-rate 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24

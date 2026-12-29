@@ -7833,6 +7833,178 @@
         }
       }
     },
+    "/api/v1/signing-key": {
+      "get": {
+        "tags": [
+          "signatures"
+        ],
+        "summary": "Signing Key",
+        "description": "The public half of the deployment key, to verify downloads outside Axiom.",
+        "operationId": "signing_key_api_v1_signing_key_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningKeyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/artifacts/{artifact_id}/signature": {
+      "get": {
+        "tags": [
+          "signatures"
+        ],
+        "summary": "Artifact Signature",
+        "description": "The stored envelope; save it next to the download as ``<file>.sig.json``.",
+        "operationId": "artifact_signature_api_v1_artifacts__artifact_id__signature_get",
+        "parameters": [
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Artifact Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Artifact Signature Api V1 Artifacts  Artifact Id  Signature Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/artifacts/{artifact_id}/verification": {
+      "get": {
+        "tags": [
+          "signatures"
+        ],
+        "summary": "Artifact Verification",
+        "description": "Re-read the stored bytes, recompute the sha256 and check the signature.",
+        "operationId": "artifact_verification_api_v1_artifacts__artifact_id__verification_get",
+        "parameters": [
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Artifact Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignatureCheck"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/timezones": {
       "get": {
         "tags": [
@@ -20054,6 +20226,78 @@
         "title": "SemanticStatus",
         "description": "Outcome of the *method*, separate from job lifecycle state."
       },
+      "SignatureCheck": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "title": "Artifact Id"
+          },
+          "signed": {
+            "type": "boolean",
+            "title": "Signed"
+          },
+          "verified": {
+            "type": "boolean",
+            "title": "Verified"
+          },
+          "signature_valid": {
+            "type": "boolean",
+            "title": "Signature Valid",
+            "default": false
+          },
+          "key_trusted": {
+            "type": "boolean",
+            "title": "Key Trusted",
+            "default": false
+          },
+          "content_matches": {
+            "type": "boolean",
+            "title": "Content Matches",
+            "default": false
+          },
+          "key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Id"
+          },
+          "signed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "signed",
+          "verified"
+        ],
+        "title": "SignatureCheck",
+        "description": "``verified`` needs all three: a valid signature, a trusted key and matching content."
+      },
       "SignedOut": {
         "properties": {
           "signed_out": {
@@ -20066,6 +20310,37 @@
           "signed_out"
         ],
         "title": "SignedOut"
+      },
+      "SigningKeyOut": {
+        "properties": {
+          "algorithm": {
+            "type": "string",
+            "title": "Algorithm"
+          },
+          "key_id": {
+            "type": "string",
+            "title": "Key Id"
+          },
+          "public_key": {
+            "type": "string",
+            "title": "Public Key"
+          },
+          "trusted_key_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Trusted Key Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "algorithm",
+          "key_id",
+          "public_key",
+          "trusted_key_ids"
+        ],
+        "title": "SigningKeyOut"
       },
       "SimulateRequest": {
         "properties": {
@@ -22084,6 +22359,14 @@
             },
             "type": "array",
             "title": "Failures"
+          },
+          "signatures": {
+            "items": {
+              "$ref": "#/components/schemas/SignatureCheck"
+            },
+            "type": "array",
+            "title": "Signatures",
+            "default": []
           }
         },
         "type": "object",
@@ -22093,7 +22376,8 @@
           "evidence_checked",
           "failures"
         ],
-        "title": "VerifyOut"
+        "title": "VerifyOut",
+        "description": "``verified`` is about the claims and evidence; ``signatures`` says, per stored file\n(json, html, csv), whether the deployment's signature still matches its bytes."
       },
       "WorkflowCreate": {
         "properties": {

@@ -149,6 +149,33 @@ docker compose -f deploy/test/compose.yaml up -d --wait source-postgres sqlserve
 $env:AXIOM_TEST_SERVICES="1"; uv run pytest tests/integration/test_connectors_sql.py
 ```
 
+### Monitoring, signed outputs and load tests (P8.5)
+
+Design: [ADR-017](docs/adr/ADR-017-observability-signing-load.md). Running a team deployment: [server deployment review](docs/deployment/server-review.md).
+
+- **Logs:** one JSON object per line in server mode (`AXIOM_LOG_FORMAT`), with `request_id`, `job_id` and `run_id`. Logs never include data values, SQL text, tokens or exception messages.
+- **Readiness:** `GET /api/v1/ready` answers 503 with the names of the failed checks (database, schema version, object store, signing key).
+- **Metrics:** `GET /api/v1/metrics` serves Prometheus text with request rates and latencies by route template, job counts, queue age, queue delay and expired leases.
+  - It needs `Authorization: Bearer $AXIOM_METRICS_TOKEN`.
+  - Without the token it answers 404.
+- **Signatures:** report renders, workflow export zips and backups are signed with the deployment's Ed25519 key (`AXIOM_SIGNING_KEY`, or a key file created in `AXIOM_HOME/secrets/`). Anyone with the public key can check them:
+
+```powershell
+uv run axiom-admin signing-key                                    # public key to share
+uv run axiom-admin verify export.zip                              # workflow export or backup
+uv run axiom-admin verify report.html --signature report.html.sig.json --public-key <key>
+```
+
+  - Get the `.sig.json` file from `GET /api/v1/artifacts/{id}/signature`.
+  - `GET /api/v1/report-renders/{id}/verify` also checks the signatures of the render's three files.
+  - A signature shows that this deployment produced the exact bytes. It does not show that the content is correct.
+- **Load test:** simulated signed-in users against real API and runner processes on PostgreSQL + S3:
+
+```powershell
+docker compose -f deploy/test/compose.yaml up -d --wait postgres s3
+uv run python scripts/load_test.py --users 10 --users 25 --users 50 --duration 120 --runners 4
+```
+
 ### Demo data (synthetic)
 
 ```powershell

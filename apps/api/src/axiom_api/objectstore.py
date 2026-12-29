@@ -55,6 +55,9 @@ class S3BlobRemote:
             retries={"max_attempts": 5, "mode": "standard"},
             connect_timeout=10,
             read_timeout=60,
+            # The API serves up to 40 requests at once (FastAPI's thread pool); botocore's
+            # default of 10 pooled connections made busy hosts reopen connections (P8.5 load test).
+            max_pool_connections=32,
             s3={"addressing_style": "path" if settings.s3_endpoint else "auto"},
         )
         return boto3.session.Session().client(

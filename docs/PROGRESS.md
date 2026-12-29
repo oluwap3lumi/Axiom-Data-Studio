@@ -4,7 +4,48 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P7 approved by the owner. P8 (enterprise extension) is in progress:** P8.1–P8.4 are implemented; P8.5 has not started. Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+
+## Session 16 — 2026-12-28 (P8.5: observability, signed outputs, load test, deployment review)
+
+Decision record: [ADR-017](adr/ADR-017-observability-signing-load.md). Deployment review: [deployment/server-review.md](deployment/server-review.md). Threat model updated (P8.5 table; open items 8–11). Owner decisions: built-in observability with no new dependencies, Ed25519 signing with a per-deployment key (release packages not signed), a scripted local load test at 10/25/50 users plus a CI smoke run; plugin SDK left out. No new dependencies.
+
+- [x] **JSON logs** (`AXIOM_LOG_FORMAT`, `AXIOM_LOG_LEVEL`) for API, runner and job processes, with `request_id`, `job_id`, `run_id`. One `request` line per request: method, route template, status, duration. Exceptions are logged as type and frames only, never their message.
+- [x] **Readiness** `GET /api/v1/ready`: database, schema at head, object store, signing key; 503 with failed check names.
+- [x] **Metrics** `GET /api/v1/metrics` (Prometheus 0.0.4), only with `AXIOM_METRICS_TOKEN` (32+ characters); 404 otherwise; not in the OpenAPI schema. Series: info, HTTP requests and duration by route template, audit write failures, jobs by state/kind/pool, oldest queued age, expired leases, recent queue delay quantiles.
+- [x] **Signed outputs** (`axiom_api.signing`, migration `0016_artifact_signatures`):
+  - Report render files (JSON, HTML, CSV) are signed by the API route, or by the runner parent after a scheduled render. Job processes never hold the key.
+  - Workflow export zips carry `axiom-signature.json`; backups carry `manifest.sig.json`. A backup with an invalid signature is refused by verify and restore.
+  - API: `GET /signing-key`, `/artifacts/{id}/signature`, `/artifacts/{id}/verification`; the report-render verify includes per-file signature checks (shown in the Reports page).
+  - CLI: `axiom-admin verify` (backup, export, or file + `--signature`, `--public-key`, `--require-signature`) and `axiom-admin signing-key`.
+  - Key rotation via `AXIOM_SIGNING_TRUSTED_KEYS`. Backups now also list the connector and artifact signing keys as excluded.
+- [x] **Load test** `scripts/load_test.py` (real API and runner processes in server mode on PostgreSQL + S3; simulated signed-in users) and a 5-user smoke run in the CI services job. Results at 10/25/50 users are in the deployment review and `docs/benchmarks/load-test-windows.json`: 0 errors at every level; this 4-core laptop saturates (job queue delay p50 13 s at 10 users, 109 s at 50).
+- [x] **Defects found by the load test and fixed:**
+  - Jobs that queue a follow-up job (import → profile) computed the global queue number inside the project-scoped session and could collide with another project's (P8.3 regression; unique index violation). Fix: `axiom_api.jobs.NEXT_QUEUE_SEQ` passes the scope filter; regression test added.
+  - S3 client connection pool raised from 10 to 32 after pool-full warnings at 50 users.
+- [x] **Deployment review**: proxy (TLS, HSTS, rate limits, keep `/metrics` internal), systemd hardening, keys to keep and back up, monitoring and alert expressions, upgrades, load evidence, and a checklist against the threat model's open items.
+- [ ] **Not in P8.5**: plugin SDK (left out by the owner), signed release packages, HSM/KMS key custody, a trusted timestamp, OpenTelemetry tracing, a sustained Linux load test, abuse testing (hostile clients, slow requests, very large audit logs). Axiom is **not** claimed to be enterprise ready; the threat model lists what remains open.
+- Load runs that did not count: the first full run's 50-user level was invalidated when the computer slept (30,358 s); the script now keeps Windows awake and marks such levels invalid. That run's `profile_run` calls were 422 because the script sent no body (fixed).
+
+### Commands executed and results
+
+Windows 11, Docker Desktop; PostgreSQL 18.7 and SeaweedFS 4.59 test containers.
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .`; `uv run ruff format --check .` | passed; 324 files formatted |
+| `uv run mypy` | no issues in 187 source files |
+| `uv run pytest` (SQLite, three parallel parts) | 460 passed; 74 passed, 11 skipped (connector databases); 78 passed, 6 skipped (server storage) |
+| The same with `AXIOM_TEST_DATABASE_URL` + `AXIOM_TEST_S3_*` + `AXIOM_TEST_SERVICES=1` (Keycloak deselected; PostgreSQL 18.7 and SQL Server 2025 connector containers running) | 460 passed; 85 passed; 81 passed, 1 failed. The failure was in the new test: its restore target reused the source database, which server storage correctly refuses. Fixed to use an empty database; `test_ops_signing.py` then 5 passed on PostgreSQL + S3 and 5 on SQLite. An earlier attempt at this run was cut off when the session ended; no test databases were left behind |
+| New tests | `tests/unit/test_signing.py` 6, `tests/unit/test_observability.py` 5, `tests/integration/test_ops_signing.py` 5, `test_project_scope.py` +1 (queue number) |
+| `pnpm check:types` / `lint` / `typecheck` / `test` / `build` | in sync; passed; passed; 30 passed; built |
+| `AXIOM_E2E_PROD=1 playwright test p7-reports-schedules p7-accessibility walkthroughs` (after `pnpm build`) | 5 passed; the reports spec now also checks "3 of 3 files signed and unchanged" |
+| `pnpm check:licenses`; `uv lock --check` | OK (python 79, npm 357); lock up to date |
+| `uv run python scripts/load_test.py --users 10 --users 25 --users 50 --duration 120 --api 2 --runners 4` | 0 errors at each level; full table in the deployment review |
+
+### Next task
+
+P8 is complete pending the owner's review. Publishing, deployment or making the repository public need separate approval.
 
 ## Session 15 — 2026-12-25 (P8.4: read-only connectors, secrets, outbound address checks)
 

@@ -1,0 +1,159 @@
+# Server deployment review (P8.5)
+
+This review covers running Axiom in server mode for a team: OIDC sign-in, PostgreSQL metadata, S3-compatible object storage, and one or more API hosts and runners. It says what Axiom provides, what the operator must provide, and what has been measured.
+
+**Axiom is not certified or "enterprise ready".** The evidence is listed below. So are the open items in the [multi-user threat model](../security/multi-user-threat-model.md) that must be closed, or knowingly accepted, before exposing a deployment to the internet. No deployment has been made from this repository; publishing or deploying needs the owner's approval.
+
+## Layout
+
+```
+browser ──TLS──► reverse proxy (TLS, HSTS, rate limits)
+                    └──► Next.js web/BFF (127.0.0.1:3000)  ── service token + session cookie ──►
+                           API processes (127.0.0.1:8000, …)  ──► PostgreSQL (TLS)
+                           runner processes (one per pool)    ──► S3-compatible storage (TLS)
+```
+
+- **Loopback only.** The API refuses to bind to anything but loopback, and the browser never talks to it directly. The BFF adds the service token and checks same-origin and CSRF on every change.
+- **Several API hosts.** Each host runs its own BFF and API pair behind the proxy. All hosts share:
+  - `AXIOM_DATABASE_URL`;
+  - the S3 settings;
+  - `AXIOM_SERVICE_TOKEN`, `AXIOM_SECRETS_KEY`, `AXIOM_SIGNING_KEY` and `AXIOM_METRICS_TOKEN`.
+- **Runners.** Runners need no inbound ports. Run them on Linux with `AXIOM_JOB_SANDBOX=required` ([ADR-015](../adr/ADR-015-worker-pools-job-sandbox.md)).
+
+## Reverse proxy (operator's responsibility)
+
+- **TLS.** TLS 1.2 or later with a certificate for `AXIOM_PUBLIC_URL`. The URL must be `https://` off this computer; Axiom then sets `__Host-` cookies with `Secure`.
+- **HSTS.** Send `Strict-Transport-Security: max-age=31536000` (add `includeSubDomains` only if every subdomain is HTTPS). Axiom does not send it, because it cannot know that TLS terminates in front of it.
+- **Rate limits.** Limit `/auth/*`, uploads and SQL. Axiom has no rate limiting (threat model open item 4).
+- **Body size.** Keep the proxy's body limit at or below `AXIOM_MAX_UPLOAD_BYTES`.
+- **Paths not to expose.**
+  - Do not proxy `/api/v1/metrics` to the internet. Scrape it from inside the network, with its token.
+  - `/api/v1/ready` and `/api/v1/health` are safe for the proxy's own health checks. They show only check names and booleans.
+
+## Processes (systemd example, Linux)
+
+Run each process as its own unprivileged user, with the environment from a root-owned `0600` file:
+
+```ini
+[Service]
+User=axiom-api
+EnvironmentFile=/etc/axiom/api.env
+ExecStart=/opt/axiom/.venv/bin/axiom-api
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/axiom
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+Restart=on-failure
+```
+
+Settings for runners:
+
+- `User=axiom-runner-<pool>`, `AXIOM_WORKER_POOL=<pool>` and `AXIOM_JOB_SANDBOX=required`.
+- A separate `AXIOM_HOME` per pool.
+- `TasksMax=` and `MemoryMax=`. Landlock does not limit `fork()`, so the task limit matters.
+
+The scheduler should run on one API host only (`AXIOM_SCHEDULER`). Occurrences are idempotent, but one ticker is simpler to reason about.
+
+## Keys and secrets to keep (and back up separately from data backups)
+
+| Secret | Where | If lost |
+| --- | --- | --- |
+| `AXIOM_SECRETS_KEY` (or `secrets/connector_key`) | env / key file | stored connector passwords and tokens cannot be decrypted; enter them again |
+| `AXIOM_SIGNING_KEY` (or `secrets/artifact_signing_key`) | env / key file | new outputs are signed with a new key; list the old public key in `AXIOM_SIGNING_TRUSTED_KEYS` so old signatures still verify |
+| `secrets/model_signing_key` | key file | saved models cannot be loaded; retrain |
+| `AXIOM_SERVICE_TOKEN` | env, shared by BFF and API | generate a new one and restart both |
+| `AXIOM_OIDC_CLIENT_SECRET` | env | rotate at the identity provider |
+| `AXIOM_METRICS_TOKEN` | env, shared with the scraper | generate a new one |
+| database and S3 credentials | env | rotate at the provider |
+
+`axiom-admin backup` archives contain project data but **none** of these. Backups are signed (`manifest.sig.json`) but not encrypted; store them on encrypted, access-controlled media (threat model open item 1). Test a restore regularly:
+
+```bash
+axiom-admin backup /backups/axiom-$(date +%F).zip
+axiom-admin verify /backups/axiom-$(date +%F).zip --require-signature
+AXIOM_DATABASE_URL=<empty database> axiom-admin restore /backups/axiom-….zip --home /tmp/restore-test
+```
+
+## Monitoring
+
+- **Logs.** Set `AXIOM_LOG_FORMAT=json` (the default in server mode). Every line carries `service` and, where relevant, `request_id`, `job_id` and `run_id`. The API's error answers include the same `request_id`, so a user's report can be matched to a log line. Logs never contain row values, SQL text, tokens or exception messages.
+- **Metrics.** Scrape `GET /api/v1/metrics` with `Authorization: Bearer $AXIOM_METRICS_TOKEN` from every API host. Suggested alerts:
+
+| Alert | Expression (PromQL sketch) |
+| --- | --- |
+| API errors | `sum(rate(axiom_http_requests_total{status=~"5.."}[5m])) / sum(rate(axiom_http_requests_total[5m])) > 0.01` |
+| Slow API | `histogram_quantile(0.95, sum by (le) (rate(axiom_http_request_duration_seconds_bucket[5m]))) > 2` |
+| Jobs waiting | `max(axiom_job_queue_oldest_age_seconds) > 600` |
+| Runner gone | `sum(axiom_jobs_lease_expired) > 0` for 5 minutes |
+| Audit writes failing | `increase(axiom_audit_write_failures_total[15m]) > 0` |
+| Not ready | the proxy's probe of `/api/v1/ready` failing |
+
+- **Audit.** Run `axiom-admin audit-verify` on a schedule; it exits 1 if the hash chain is broken. Forward audit events to an append-only store if operators must not be able to rewrite them (open item 5).
+
+## Signed outputs
+
+Report renders, workflow exports and backups are signed with the deployment key ([ADR-017](../adr/ADR-017-observability-signing-load.md)).
+
+- Publish the public key (`axiom-admin signing-key`, or `GET /api/v1/signing-key` when signed in) to anyone who must check downloads.
+- Downloads are checked outside Axiom with `axiom-admin verify <file> --signature <file.sig.json> --public-key <key>`.
+- A valid signature means "this deployment produced these bytes". It does not mean the analysis is right.
+
+## Upgrades
+
+1. Back up and verify the backup.
+2. Wait for running jobs to finish (or accept that they stop), then stop the runners. Queued jobs wait. A job that was running when its runner stopped becomes `interrupted` once its lease expires; retry it from the run/log panel (or `POST /api/v1/jobs/{id}/retry`).
+3. Install the new version on every host. The first API start applies migrations; with several hosts, run `axiom-migrate` once first.
+4. Start the API hosts and check that `/api/v1/ready` reports `schema: true`. Then start the runners.
+
+Downgrades are not supported; restore the backup instead.
+
+## Load evidence (this computer)
+
+`scripts/load_test.py` starts real API and runner processes in server mode on PostgreSQL + S3 (the Docker test services). It then simulates signed-in users, each with their own project and a weighted mix of actions: browse, preview, read the profile, read-only SQL, upload + import, profile run and REST connector load. Think time between actions is 0.5–2 s. See [ADR-017](../adr/ADR-017-observability-signing-load.md) for what it leaves out: the BFF, the proxy, a real identity provider, browsers, and networks between hosts.
+
+Measured 2026-12-28 on one laptop: Intel i7-10510U, 4 cores / 8 threads, 15.8 GB RAM, Windows 11, Python 3.11.17. PostgreSQL 18.7 and SeaweedFS ran in Docker Desktop on the same machine, and so did the load generator. Setup: 2 API processes, 4 runners with process isolation (no file or network sandbox on Windows), 20,000-row synthetic CSVs, 120 s per level. Command:
+
+```powershell
+uv run python scripts/load_test.py --users 10 --users 25 --users 50 --duration 120 --api 2 --runners 4 --out docs/benchmarks/load-test-windows.json
+```
+
+Raw results: [`docs/benchmarks/load-test-windows.json`](../benchmarks/load-test-windows.json).
+
+| | 10 users | 25 users | 50 users |
+| --- | --- | --- | --- |
+| Requests (rate) | 251 (1.73/s) | 347 (1.61/s) | 365 (1.18/s) |
+| Errors | 0 | 0 | 0 |
+| List projects p50 / p95 | 0.14 / 0.37 s | 1.15 / 2.12 s | 2.78 / 5.79 s |
+| Preview (100 rows) p50 / p95 | 0.40 / 0.76 s | 1.36 / 3.02 s | 3.11 / 5.96 s |
+| Read-only SQL (group-by on 20k rows) p50 / p95 | 2.42 / 3.51 s | 6.50 / 9.02 s | 8.30 / 11.95 s |
+| Upload (≈1.3 MB) p50 / p95 | 1.17 / 2.34 s | 4.77 / 8.62 s | 8.34 / 11.80 s |
+| Job queue delay p50 / p95 | 13.0 / 22.0 s | 66.4 / 96.5 s | 108.6 / 177.2 s |
+| Job execution p50 / p95 | 9.8 / 12.8 s | 14.5 / 20.2 s | 15.0 / 17.5 s |
+| Job end to end p50 / p95 | 22.4 / 31.5 s | 84.4 / 108.8 s | 125.0 / 191.3 s |
+
+What this shows:
+
+- **No failed requests or jobs** at 10, 25 or 50 users. The earlier runs found and fixed a cross-project queue-number bug, and showed that a laptop going to sleep mid-run invalidates a level (the script now flags such levels).
+- **This machine is saturated well before 50 users.** Throughput falls as users increase while latency rises, because API, runners, database, object store and the load generator share four cores. These numbers are not a capacity rating for a server.
+- **Jobs are the bottleneck.** Each import, profile or connector load takes 10–15 s here, much of it starting a fresh isolated Python process on Windows. With 4 runners, the queue grows as soon as users start jobs faster than about one every 3–4 seconds. Add runners (on separate hosts) for job-heavy teams. Watch `axiom_job_queue_oldest_age_seconds`.
+- **SQL runs inside the API process** (DuckDB, 2 threads and 1 GiB per query), so heavy SQL use competes with browsing on the same host.
+- **Tuning seen in the logs:** the S3 client pool was raised from 10 to 32 connections after warnings at 50 users. Each API process keeps at most 10 database connections (5 + 5 overflow) for up to 40 concurrent requests; no request timed out waiting for one in these runs.
+- **Linux:** CI runs a 5-user, 30-second smoke test with zero errors allowed on every push. No sustained Linux load test has been run.
+
+Before relying on Axiom for a team, run the same script on the target hardware with the expected number of users and job mix.
+
+## Checklist before a team deployment
+
+- [ ] HTTPS `AXIOM_PUBLIC_URL`, proxy with TLS, HSTS and rate limits; `/metrics` not exposed
+- [ ] OIDC client registered; `AXIOM_OIDC_ALLOWED_DOMAINS` and `AXIOM_ADMIN_EMAILS` set
+- [ ] PostgreSQL with TLS (`AXIOM_DATABASE_CA_FILE` if private CA), its own role, encrypted storage, backups
+- [ ] S3 bucket private, with server-side encryption (`AXIOM_S3_SSE`), versioning or object lock if required
+- [ ] all keys in the table above generated, stored in a secret manager, and backed up apart from data backups
+- [ ] runners on Linux, `AXIOM_JOB_SANDBOX=required`, one OS user and `AXIOM_HOME` per pool, `TasksMax`/`MemoryMax` set
+- [ ] JSON logs collected; metrics scraped; the alerts above configured
+- [ ] scheduled `axiom-admin backup` + `verify --require-signature`, and a tested restore
+- [ ] scheduled `axiom-admin audit-verify`
+- [ ] load test run on the target hardware with the expected number of users (`scripts/load_test.py`)
+- [ ] open items in the multi-user threat model reviewed and each one closed or accepted in writing

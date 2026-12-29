@@ -28,6 +28,7 @@ from typing import Any
 
 from sqlalchemy import Connection as DbConnection
 
+from axiom_api import observability
 from axiom_api.persistence.db import engine_for, make_session_factory
 from axiom_api.persistence.scope import ProjectScopedStore, scoped_sessions
 from axiom_api.settings import Settings
@@ -134,7 +135,9 @@ def child_main(control: Connection, results: Connection, spec: ChildSpec) -> Non
     for name in ("TMPDIR", "TEMP", "TMP", "SQLITE_TMPDIR"):
         os.environ[name] = spec.staging
     tempfile.tempdir = spec.staging
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    observability.configure_logging(spec.settings, "job")
+    observability.job_id.set(spec.job_id)
+    observability.run_id.set(spec.run_id)
     log = logging.getLogger("axiom.runner.child")
     started = time.perf_counter()
     exec_ctx = ExecutionContext(

@@ -17,6 +17,16 @@ type Sec = { kind: string; ref_id?: string; heading: string; body?: string; tabl
 const cls = "h-8 w-full rounded border border-line-strong bg-surface px-2 text-[13px] text-ink";
 const KIND_LABEL: Record<string, string> = { text: "Your text", analysis_result: "Statistical result", model_version: "Model", decision_run: "Decision run", workflow_output: "Workflow output" };
 
+/** Signature status of a render's three files (P8.5): signed by this deployment's key and unchanged. */
+function signatureText(v: VerifyOut): { ok: boolean; text: string } {
+  const sigs = v.signatures ?? [];
+  if (sigs.length === 0 || sigs.every((s) => !s.signed)) return { ok: false, text: "files not signed" };
+  const good = sigs.filter((s) => s.verified).length;
+  if (good === sigs.length) return { ok: true, text: `${good} of ${sigs.length} files signed and unchanged (key ${sigs[0]?.key_id ?? "?"})` };
+  const reasons = [...new Set(sigs.filter((s) => !s.verified).map((s) => s.reason ?? "not verified"))];
+  return { ok: false, text: `${good} of ${sigs.length} files verified: ${reasons.join("; ")}` };
+}
+
 function Renders({ report }: { report: ReportOut }) {
   const qc = useQueryClient();
   const [checks, setChecks] = useState<Record<string, VerifyOut>>({});
@@ -67,6 +77,8 @@ function Renders({ report }: { report: ReportOut }) {
                   <span role="status">
                     {v.verified ? <Tag tone="accent">verified</Tag> : <Tag tone="warn">mismatch</Tag>} {v.claims_checked} values checked against {v.evidence_checked} {v.evidence_checked === 1 ? "artifact" : "artifacts"}
                     {v.failures.length > 0 && `: ${v.failures.slice(0, 3).join("; ")}`}
+                    {" · "}
+                    {signatureText(v).ok ? <Tag tone="accent">signed</Tag> : <Tag tone="warn">signature</Tag>} {signatureText(v).text}
                   </span>
                 )}
               </li>
@@ -74,7 +86,7 @@ function Renders({ report }: { report: ReportOut }) {
           })}
         </ul>
       )}
-      <p className="mt-2 text-[11px] text-ink-3">Verify re-opens every cited artifact, checks its sha256, and compares each value in the render with the stored result.</p>
+      <p className="mt-2 text-[11px] text-ink-3">Verify re-opens every cited artifact, checks its sha256, and compares each value in the render with the stored result. It also checks the deployment's signature on the render's HTML, JSON and CSV files; a signature shows the files are unchanged, not that the content is correct.</p>
     </Panel>
   );
 }

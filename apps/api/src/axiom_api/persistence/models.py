@@ -131,6 +131,19 @@ class Artifact(Base):
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
 
+class ArtifactSignature(Base):
+    """Ed25519 signature of an artifact (P8.5, ``axiom_api.signing``). Written by the API
+    or the runner process, never by job code."""
+
+    __tablename__ = "artifact_signatures"
+
+    artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id"), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    key_id: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    envelope: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
 class Upload(Base):
     __tablename__ = "uploads"
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 
@@ -12,7 +13,7 @@ from fastapi import Depends, FastAPI, Request, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from axiom_api import __version__
+from axiom_api import __version__, observability
 from axiom_api.auth import audit
 from axiom_api.errors import install_handlers
 from axiom_api.routes import (
@@ -28,10 +29,12 @@ from axiom_api.routes import (
     jobs,
     members,
     models,
+    ops,
     projects,
     qualitative,
     reports,
     schedules,
+    signatures,
     sql,
     workflows,
 )
@@ -40,6 +43,7 @@ from axiom_api.settings import LOOPBACK_HOSTS, Settings
 from axiom_api.state import AppState
 
 API_PREFIX = "/api/v1"
+request_log = logging.getLogger("axiom.request")
 
 
 def create_app(settings: Settings | None = None, state: AppState | None = None) -> FastAPI:
@@ -63,13 +67,36 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
     ) -> Response:
         rid = uuid.uuid4().hex
         request.state.request_id = rid
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = rid
-        response.headers["Cache-Control"] = "no-store"
-        await _audit_success(request, response, rid)
-        return response
+        token = observability.request_id.set(rid)
+        started = time.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            response.headers["X-Request-ID"] = rid
+            response.headers["Cache-Control"] = "no-store"
+            await _audit_success(request, response, rid)
+            return response
+        finally:
+            elapsed = time.perf_counter() - started
+            # The route template (/datasets/{dataset_id}), never the path with its values.
+            route = str(getattr(request.scope.get("route"), "path", "unmatched"))
+            request.app.state.axiom.http_metrics.record(request.method, route, status, elapsed)
+            request_log.info(
+                "request",
+                extra={
+                    "fields": {
+                        "method": request.method,
+                        "route": route,
+                        "status": status,
+                        "duration_ms": round(elapsed * 1000, 1),
+                    }
+                },
+            )
+            observability.request_id.reset(token)
 
     app.include_router(health.router, prefix=API_PREFIX)
+    app.include_router(ops.router, prefix=API_PREFIX)  # own checks: readiness, metrics token
     guards = [Depends(require_token), Depends(authorize)]
     for module in (
         auth,
@@ -86,6 +113,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         decisions,
         exports,
         reports,
+        signatures,
         schedules,
         connectors,
         copilot,
@@ -122,8 +150,8 @@ async def _audit_success(request: Request, response: Response, rid: str) -> None
 
 
 def run() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = Settings.from_env()
+    observability.configure_logging(settings, "api")
     if settings.api_host not in LOOPBACK_HOSTS:
         sys.stderr.write("Refusing to bind the local API to a non-loopback address.\n")
         raise SystemExit(2)
@@ -132,5 +160,6 @@ def run() -> None:
         host=settings.api_host,
         port=settings.api_port,
         log_level="info",
+        log_config=None,  # keep Axiom's logging (JSON in server mode)
         access_log=False,
     )

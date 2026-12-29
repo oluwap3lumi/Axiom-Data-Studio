@@ -1888,6 +1888,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/signing-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signing Key
+         * @description The public half of the deployment key, to verify downloads outside Axiom.
+         */
+        get: operations["signing_key_api_v1_signing_key_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/artifacts/{artifact_id}/signature": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Artifact Signature
+         * @description The stored envelope; save it next to the download as ``<file>.sig.json``.
+         */
+        get: operations["artifact_signature_api_v1_artifacts__artifact_id__signature_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/artifacts/{artifact_id}/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Artifact Verification
+         * @description Re-read the stored bytes, recompute the sha256 and check the signature.
+         */
+        get: operations["artifact_verification_api_v1_artifacts__artifact_id__verification_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/timezones": {
         parameters: {
             query?: never;
@@ -6218,10 +6278,54 @@ export interface components {
          * @enum {string}
          */
         SemanticStatus: "succeeded" | "invalid_input" | "assumption_warning" | "not_identified" | "infeasible";
+        /**
+         * SignatureCheck
+         * @description ``verified`` needs all three: a valid signature, a trusted key and matching content.
+         */
+        SignatureCheck: {
+            /** Artifact Id */
+            artifact_id: string;
+            /** Signed */
+            signed: boolean;
+            /** Verified */
+            verified: boolean;
+            /**
+             * Signature Valid
+             * @default false
+             */
+            signature_valid: boolean;
+            /**
+             * Key Trusted
+             * @default false
+             */
+            key_trusted: boolean;
+            /**
+             * Content Matches
+             * @default false
+             */
+            content_matches: boolean;
+            /** Key Id */
+            key_id?: string | null;
+            /** Signed At */
+            signed_at?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
         /** SignedOut */
         SignedOut: {
             /** Signed Out */
             signed_out: boolean;
+        };
+        /** SigningKeyOut */
+        SigningKeyOut: {
+            /** Algorithm */
+            algorithm: string;
+            /** Key Id */
+            key_id: string;
+            /** Public Key */
+            public_key: string;
+            /** Trusted Key Ids */
+            trusted_key_ids: string[];
         };
         /** SimulateRequest */
         SimulateRequest: {
@@ -6930,7 +7034,11 @@ export interface components {
              */
             max_count: number | null;
         };
-        /** VerifyOut */
+        /**
+         * VerifyOut
+         * @description ``verified`` is about the claims and evidence; ``signatures`` says, per stored file
+         *     (json, html, csv), whether the deployment's signature still matches its bytes.
+         */
         VerifyOut: {
             /** Verified */
             verified: boolean;
@@ -6940,6 +7048,11 @@ export interface components {
             evidence_checked: number;
             /** Failures */
             failures: string[];
+            /**
+             * Signatures
+             * @default []
+             */
+            signatures: components["schemas"]["SignatureCheck"][];
         };
         /** WorkflowCreate */
         WorkflowCreate: {
@@ -11095,6 +11208,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signing_key_api_v1_signing_key_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SigningKeyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    artifact_signature_api_v1_artifacts__artifact_id__signature_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                artifact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    artifact_verification_api_v1_artifacts__artifact_id__verification_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                artifact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignatureCheck"];
                 };
             };
             /** @description Validation Error */

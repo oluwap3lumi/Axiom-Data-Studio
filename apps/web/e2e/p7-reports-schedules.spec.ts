@@ -54,6 +54,7 @@ test("reports quote stored results and verify; schedules preview, create and pau
   await expect(renders).toContainText("1 evidence artifact");
   await renders.getByRole("button", { name: "Verify" }).click();
   await expect(page.getByRole("status").filter({ hasText: "verified" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "3 of 3 files signed and unchanged" })).toBeVisible();
   const html = await (await req.get((await renders.getByRole("link", { name: "HTML" }).getAttribute("href")) ?? "")).text();
   expect(html).toContain("Q3 channel plan");
   expect(html).toContain("sha256");

@@ -18,6 +18,18 @@
   - Outbound address checks: server mode refuses private, loopback and cloud-metadata addresses unless `AXIOM_CONNECTOR_ALLOWED_HOSTS` lists them; Axiom's own services are always refused. REST redirects are never followed.
   - Health checks per connection. New dependencies: python-tds (MIT), pyOpenSSL (Apache-2.0).
   - Database migration `0015`. See ADR-016.
+- **Monitoring and signed outputs:**
+  - JSON log lines with request, job and run ids (`AXIOM_LOG_FORMAT`, `AXIOM_LOG_LEVEL`). They never contain data values, SQL, tokens or exception messages.
+  - `GET /api/v1/ready` (readiness checks).
+  - `GET /api/v1/metrics` (Prometheus text, only with `AXIOM_METRICS_TOKEN`).
+  - Report renders, workflow export zips and backups are signed with an Ed25519 deployment key (`AXIOM_SIGNING_KEY` or a key file; `AXIOM_SIGNING_TRUSTED_KEYS` for rotation).
+    - Check them with `axiom-admin verify` and `axiom-admin signing-key`, or with `GET /api/v1/signing-key`, `/artifacts/{id}/signature` and `/artifacts/{id}/verification`. The report-render check now includes signatures.
+    - Backups with an invalid signature are refused.
+  - Database migration `0016`. No new dependencies. See ADR-017.
+- **Load test and deployment review:**
+  - `scripts/load_test.py` simulates signed-in users against real API and runner processes on PostgreSQL + S3. A 5-user smoke run is in CI.
+  - `docs/deployment/server-review.md` covers the proxy, processes, keys, monitoring, upgrades, measured load and a checklist.
+- **Fixed:** a job that queued a follow-up job (import → profile) could reuse another project's queue number and fail when several projects imported at once.
 
 ## 0.1.0 (unreleased)
 

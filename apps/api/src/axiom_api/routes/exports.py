@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from axiom_api import signing
 from axiom_api.errors import ApiError, not_found
 from axiom_api.persistence.db import new_id
 from axiom_api.persistence.models import Workflow
@@ -79,7 +80,17 @@ def export_revision(
                 get_artifact(session, version.normalized_artifact_id).locator
             )
     bundle = build_bundle(manifest, data_files=data)
-    rev, _ = _get_revision(session, revision_id)
+    rev, wf = _get_revision(session, revision_id)
+    # Every other member's sha256, signed with the deployment key (P8.5). The other members
+    # stay byte-for-byte reproducible; only this file differs between downloads (signed_at).
+    bundle.files[signing.ZIP_MEMBER] = signing.sign_files(
+        signing.load_signer(state.settings),
+        dict(bundle.files),
+        "workflow_export",
+        revision_id=rev.id,
+        project_id=wf.project_id,
+        include_data=body.include_data,
+    )
     name = f"axiom-workflow-{rev.id[:8]}-r{rev.version_number}{'-with-data' if body.include_data else ''}.zip"
     return Response(
         content=bundle.zip_bytes(),

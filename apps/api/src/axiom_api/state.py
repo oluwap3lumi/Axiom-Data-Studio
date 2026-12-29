@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.requests import Request  # not FastAPI: each job process imports this module
 
+from axiom_api.observability import HttpMetrics
 from axiom_api.persistence.db import begin_session, engine_for, make_session_factory
 from axiom_api.security import ensure_service_token
 from axiom_api.settings import Settings
@@ -26,6 +27,7 @@ class AppState:
     token: str
     ai_provider: Any = None  # copilot provider, created on first use only
     oidc_client: Any = None  # server mode sign-in client, created on first use only
+    http_metrics: HttpMetrics = field(default_factory=HttpMetrics)  # this process only
 
     def oidc(self) -> Any:
         if self.oidc_client is None:

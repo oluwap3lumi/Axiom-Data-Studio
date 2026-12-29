@@ -7,6 +7,7 @@ import os
 import signal
 from types import FrameType
 
+from axiom_api import observability
 from axiom_api.settings import Settings
 from axiom_api.state import AppState
 from axiom_runner.worker import Runner
@@ -19,12 +20,14 @@ UNNEEDED_SECRETS = (
     "AXIOM_SERVICE_TOKEN",
     "ANTHROPIC_API_KEY",
     "AXIOM_SECRETS_KEY",
+    "AXIOM_METRICS_TOKEN",
+    "AXIOM_SIGNING_KEY",
 )
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = Settings.from_env()
+    observability.configure_logging(settings, "runner")
     for name in UNNEEDED_SECRETS:
         os.environ.pop(name, None)
     runner = Runner(AppState.build(settings))

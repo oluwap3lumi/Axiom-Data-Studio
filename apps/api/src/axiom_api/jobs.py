@@ -54,6 +54,12 @@ class InvalidTransitionError(Exception):
         self.target = target
 
 
+# The highest queue number over *all* projects. Project-scoped job sessions let exactly this
+# statement through unfiltered (it reveals one integer), so a job that queues a follow-up
+# job (import -> profile) does not reuse another project's number.
+NEXT_QUEUE_SEQ = select(func.max(Job.queue_seq))
+
+
 def check_transition(current: JobState, target: JobState) -> None:
     if target not in ALLOWED_TRANSITIONS[current]:
         raise InvalidTransitionError(current, target)
@@ -92,7 +98,7 @@ def enqueue(
         retry_of=retry_of_job.id if retry_of_job else None,
         # Enqueue order. Write transactions are serialised on both SQLite and PostgreSQL,
         # so max + 1 cannot be handed out twice (and the column is unique besides).
-        queue_seq=(session.scalar(select(func.max(Job.queue_seq))) or 0) + 1,
+        queue_seq=(session.scalar(NEXT_QUEUE_SEQ) or 0) + 1,
         # Only runners of the project's pool take the job (P8.3).
         pool=session.scalar(select(Project.worker_pool).where(Project.id == project_id))
         or "default",

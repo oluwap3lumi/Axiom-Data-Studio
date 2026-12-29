@@ -80,6 +80,20 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 | Credentials leak in errors | driver errors mapped to fixed codes and messages; host and error numbers only | `test_errors_never_carry_the_password`, health-check test with a wrong password |
 | A changed source silently changes meaning | drift report on every load; removed or retyped columns fail; strict policy available | `test_drift_policies`, `test_schema_drift_fails_the_load` |
 
+## Threats and controls (P8.5, observability and signed outputs)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| Logs leak data values, SQL or secrets | JSON lines carry fixed messages, ids and route templates; exceptions are logged as type and stack frames only, never their message; uvicorn access log (with query strings) off | `test_exception_message_is_not_logged`, `test_json_line_has_ids_and_fields` |
+| Metrics reveal usage or configuration to outsiders | `/metrics` needs its own token (32+ characters, compared in constant time); 404 without it, also when no token is configured; not in the OpenAPI schema; labels are route templates, never ids | `test_ready_and_metrics` |
+| Readiness answers leak internals | check names and booleans only | `test_ready_and_metrics`, `test_not_ready_reports_failed_check` |
+| A report, export or backup is altered after it leaves Axiom | Ed25519 signatures over the exact bytes (sha256); `axiom-admin verify` and the API report signature, key trust and content separately | `test_report_renders_are_signed_and_verified`, `test_workflow_export_and_backup_signatures`, `test_zip_members`, `test_detached` |
+| Someone re-signs altered content with their own key | the verdict requires a trusted key: this deployment's, or one listed in `AXIOM_SIGNING_TRUSTED_KEYS` / `--public-key` | `test_round_trip_and_tamper` (valid but untrusted) |
+| A stored signature row is edited | signature no longer matches its statement | `test_report_renders_are_signed_and_verified` |
+| Job code signs content it chose | jobs never hold the key (settings, environment, sandbox, invisible signatures table); the runner parent signs a run's report artifacts after the job | `test_every_table_has_a_scope_rule`, code review of `axiom_runner.worker` |
+| A forged backup is restored | an invalid backup signature fails verify and restore; an untrusted or missing one is reported (`--require-signature` refuses it) | `test_workflow_export_and_backup_signatures` |
+| Load exposes races between projects | multi-user load test on PostgreSQL + S3; it found and fixed a cross-project queue-number collision | `test_jobs_queued_from_job_code_get_a_global_queue_number`; CI load smoke |
+
 ## Open items (must be closed before an internet deployment)
 
 1. **Backup archives are not encrypted by Axiom** and contain all project data; keep them on encrypted media with restricted access. Database storage encryption is the database operator's job. Server-side encryption has been checked against a stub only.
@@ -98,5 +112,7 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 5. **Audit integrity against the operator:** the hash chain detects edits but an operator can rewrite the whole chain. Forwarding events to an external append-only store is not implemented.
 6. **Audit completeness:** events for allowed changes are written after the change commits; a crash in between loses the event (failures are logged).
 7. **Single sign-out** at the provider and back-channel logout are not implemented.
-8. **HSTS and TLS settings** are the reverse proxy's job and are not checked by Axiom; the deployment review (P8.5) will document them.
-9. **Load and abuse testing** (many users, large audit logs) has not been done (P8.5).
+8. **HSTS and TLS settings** are the reverse proxy's job and are not checked by Axiom; the [deployment review](../deployment/server-review.md) documents them.
+9. **Load evidence is limited:** one computer, up to 50 simulated users, the API without the BFF or a proxy, and a short Linux run in CI ([deployment review](../deployment/server-review.md#load-evidence-this-computer)). Abuse testing (hostile clients, very large audit logs, slow-request attacks) has not been done.
+10. **Signing key custody:** the signing key sits in the environment or a key file on each API host and runner; there is no HSM or KMS integration. Anyone who can read it can sign as the deployment. `signed_at` is the host's clock, not a trusted timestamp.
+11. **Metrics token** is a shared bearer secret; scrape over a private network or TLS.

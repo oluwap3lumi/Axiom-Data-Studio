@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from axiom_api import signing
 from axiom_api.errors import not_found
 from axiom_api.persistence.db import new_id, utcnow
 from axiom_api.persistence.models import (
@@ -25,6 +26,7 @@ from axiom_api.persistence.models import (
     WorkflowRevision,
 )
 from axiom_api.routes.deps import UUID_PATTERN
+from axiom_api.routes.signatures import SignatureCheck, check_artifact
 from axiom_api.services.catalog import get_artifact, get_project, read_json_artifact
 from axiom_api.services.report_store import render_and_store
 from axiom_api.services.reports import ReportDefinition, verify
@@ -65,10 +67,14 @@ class ReportOut(BaseModel):
 
 
 class VerifyOut(BaseModel):
+    """``verified`` is about the claims and evidence; ``signatures`` says, per stored file
+    (json, html, csv), whether the deployment's signature still matches its bytes."""
+
     verified: bool
     claims_checked: int
     evidence_checked: int
     failures: list[str]
+    signatures: list[SignatureCheck] = []
 
 
 class SourceItem(BaseModel):
@@ -152,6 +158,11 @@ def update_report(report_id: Id, body: ReportBody, session: SessionDep) -> Repor
 @router.post("/reports/{report_id}/renders", response_model=RenderOut, status_code=201)
 def create_render(report_id: Id, session: SessionDep, state: StateDep) -> RenderOut:
     rec = render_and_store(session, state.store, _report(session, report_id))
+    arts = [
+        get_artifact(session, a)
+        for a in (rec.json_artifact_id, rec.html_artifact_id, rec.csv_artifact_id)
+    ]
+    signing.sign_artifacts(session, signing.load_signer(state.settings), arts)
     session.commit()
     return RenderOut.model_validate(rec)
 
@@ -199,7 +210,11 @@ def verify_render(render_id: Id, session: SessionDep, state: StateDep) -> Verify
     """Re-open every cited artifact, re-check its sha256, and check every claimed value."""
     rec = _render(session, render_id)
     doc = read_json_artifact(state.store, get_artifact(session, rec.json_artifact_id))
-    return VerifyOut(**verify(session, state.store, doc))
+    checks = [
+        check_artifact(session, state, a)
+        for a in (rec.json_artifact_id, rec.html_artifact_id, rec.csv_artifact_id)
+    ]
+    return VerifyOut(**verify(session, state.store, doc), signatures=checks)
 
 
 @router.get("/projects/{project_id}/report-sources", response_model=list[SourceItem])

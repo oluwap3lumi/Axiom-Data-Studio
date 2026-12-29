@@ -29,10 +29,12 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker, with_loader_c
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import ColumnElement, TextClause
 
+from axiom_api.jobs import NEXT_QUEUE_SEQ
 from axiom_api.persistence.db import make_session_factory, session_scope
 from axiom_api.persistence.models import (
     AnalysisResult,
     Artifact,
+    ArtifactSignature,
     AuditEvent,
     AuthRequest,
     Base,
@@ -115,8 +117,10 @@ VIA: dict[type[Base], tuple[str, type[Base]]] = {
     LineageEdge: ("run_id", Run),
 }
 # Never needed by jobs: invisible and read-only. Connector secrets are here too: the runner
-# decrypts the one secret a connector job needs and hands it to that job.
+# decrypts the one secret a connector job needs and hands it to that job. Signatures are
+# written by the runner process after a job finishes, never by job code (P8.5).
 DENIED: tuple[type[Base], ...] = (
+    ArtifactSignature,
     AuditEvent,
     AuthRequest,
     ConnectorSecret,
@@ -184,6 +188,8 @@ def scoped_sessions(factory: sessionmaker[Session], project_id: str) -> sessionm
             raise ProjectScopeError("raw SQL")
         if state.is_insert:
             raise ProjectScopeError("bulk insert")
+        if statement is NEXT_QUEUE_SEQ:
+            return  # the global queue number (see axiom_api.jobs.NEXT_QUEUE_SEQ)
         if state.is_select or state.is_update or state.is_delete:
             state.statement = statement.options(*options)
 

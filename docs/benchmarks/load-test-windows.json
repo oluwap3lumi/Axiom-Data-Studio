@@ -1,0 +1,410 @@
+{
+  "generated_at": "2026-12-28T06:31:38+00:00",
+  "machine": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.17",
+    "cpus": 8
+  },
+  "setup": {
+    "api_processes": 2,
+    "runner_processes": 4,
+    "csv_rows": 20000,
+    "think_s": [
+      0.5,
+      2.0
+    ],
+    "mix": {
+      "list_projects": 12,
+      "list_datasets": 10,
+      "preview": 22,
+      "profile": 10,
+      "sql": 20,
+      "list_jobs": 8,
+      "import_csv": 6,
+      "profile_run": 6,
+      "connector_load": 6
+    },
+    "storage": "PostgreSQL + S3-compatible (Docker test services)"
+  },
+  "levels": [
+    {
+      "users": 10,
+      "seconds": 145.5,
+      "requests": 251,
+      "requests_per_s": 1.73,
+      "errors": 0,
+      "error_rate": 0.0,
+      "operations": {
+        "connector_load": {
+          "count": 10,
+          "errors": 0,
+          "p50_ms": 274.3,
+          "p95_ms": 584.7,
+          "p99_ms": 584.7,
+          "max_ms": 584.7
+        },
+        "connector_load_job": {
+          "count": 10,
+          "errors": 0,
+          "p50_ms": 22364.8,
+          "p95_ms": 27096.3,
+          "p99_ms": 27096.3,
+          "max_ms": 27096.3
+        },
+        "import": {
+          "count": 10,
+          "errors": 0,
+          "p50_ms": 305.7,
+          "p95_ms": 918.1,
+          "p99_ms": 918.1,
+          "max_ms": 918.1
+        },
+        "import_job": {
+          "count": 10,
+          "errors": 0,
+          "p50_ms": 23292.3,
+          "p95_ms": 31503.2,
+          "p99_ms": 31503.2,
+          "max_ms": 31503.2
+        },
+        "list_datasets": {
+          "count": 17,
+          "errors": 0,
+          "p50_ms": 288.1,
+          "p95_ms": 862.2,
+          "p99_ms": 862.2,
+          "max_ms": 862.2
+        },
+        "list_jobs": {
+          "count": 14,
+          "errors": 0,
+          "p50_ms": 226.7,
+          "p95_ms": 563.6,
+          "p99_ms": 563.6,
+          "max_ms": 563.6
+        },
+        "list_projects": {
+          "count": 23,
+          "errors": 0,
+          "p50_ms": 139.3,
+          "p95_ms": 369.4,
+          "p99_ms": 383.2,
+          "max_ms": 383.2
+        },
+        "preview": {
+          "count": 46,
+          "errors": 0,
+          "p50_ms": 396.4,
+          "p95_ms": 755.5,
+          "p99_ms": 937.3,
+          "max_ms": 937.3
+        },
+        "profile": {
+          "count": 28,
+          "errors": 0,
+          "p50_ms": 261.3,
+          "p95_ms": 645.3,
+          "p99_ms": 779.4,
+          "max_ms": 779.4
+        },
+        "profile_run": {
+          "count": 20,
+          "errors": 0,
+          "p50_ms": 304.7,
+          "p95_ms": 1077.3,
+          "p99_ms": 1077.3,
+          "max_ms": 1077.3
+        },
+        "profile_run_job": {
+          "count": 20,
+          "errors": 0,
+          "p50_ms": 22432.2,
+          "p95_ms": 32495.0,
+          "p99_ms": 32495.0,
+          "max_ms": 32495.0
+        },
+        "sql": {
+          "count": 33,
+          "errors": 0,
+          "p50_ms": 2416.8,
+          "p95_ms": 3513.2,
+          "p99_ms": 4195.7,
+          "max_ms": 4195.7
+        },
+        "upload": {
+          "count": 10,
+          "errors": 0,
+          "p50_ms": 1168.7,
+          "p95_ms": 2341.7,
+          "p99_ms": 2341.7,
+          "max_ms": 2341.7
+        }
+      },
+      "jobs": {
+        "count": 40,
+        "queue_delay_p50_s": 13.0,
+        "queue_delay_p95_s": 22.0,
+        "queue_delay_max_s": 22.53,
+        "execution_p50_s": 9.8,
+        "execution_p95_s": 12.8,
+        "end_to_end_p50_s": 22.4,
+        "end_to_end_p95_s": 31.5
+      },
+      "error_samples": [],
+      "valid": true
+    },
+    {
+      "users": 25,
+      "seconds": 215.7,
+      "requests": 347,
+      "requests_per_s": 1.61,
+      "errors": 0,
+      "error_rate": 0.0,
+      "operations": {
+        "connector_load": {
+          "count": 15,
+          "errors": 0,
+          "p50_ms": 2462.0,
+          "p95_ms": 4804.6,
+          "p99_ms": 4804.6,
+          "max_ms": 4804.6
+        },
+        "connector_load_job": {
+          "count": 15,
+          "errors": 0,
+          "p50_ms": 53526.6,
+          "p95_ms": 108840.3,
+          "p99_ms": 108840.3,
+          "max_ms": 108840.3
+        },
+        "import": {
+          "count": 16,
+          "errors": 0,
+          "p50_ms": 2441.7,
+          "p95_ms": 4273.3,
+          "p99_ms": 4273.3,
+          "max_ms": 4273.3
+        },
+        "import_job": {
+          "count": 16,
+          "errors": 0,
+          "p50_ms": 85100.0,
+          "p95_ms": 108927.2,
+          "p99_ms": 108927.2,
+          "max_ms": 108927.2
+        },
+        "list_datasets": {
+          "count": 28,
+          "errors": 0,
+          "p50_ms": 1242.0,
+          "p95_ms": 2863.2,
+          "p99_ms": 2941.0,
+          "max_ms": 2941.0
+        },
+        "list_jobs": {
+          "count": 20,
+          "errors": 0,
+          "p50_ms": 1127.0,
+          "p95_ms": 2937.6,
+          "p99_ms": 2937.6,
+          "max_ms": 2937.6
+        },
+        "list_projects": {
+          "count": 29,
+          "errors": 0,
+          "p50_ms": 1146.8,
+          "p95_ms": 2120.0,
+          "p99_ms": 2885.1,
+          "max_ms": 2885.1
+        },
+        "preview": {
+          "count": 71,
+          "errors": 0,
+          "p50_ms": 1357.1,
+          "p95_ms": 3020.1,
+          "p99_ms": 3123.9,
+          "max_ms": 3123.9
+        },
+        "profile": {
+          "count": 32,
+          "errors": 0,
+          "p50_ms": 1353.0,
+          "p95_ms": 2928.6,
+          "p99_ms": 3694.1,
+          "max_ms": 3694.1
+        },
+        "profile_run": {
+          "count": 12,
+          "errors": 0,
+          "p50_ms": 1777.9,
+          "p95_ms": 3846.2,
+          "p99_ms": 3846.2,
+          "max_ms": 3846.2
+        },
+        "profile_run_job": {
+          "count": 12,
+          "errors": 0,
+          "p50_ms": 52702.2,
+          "p95_ms": 109553.3,
+          "p99_ms": 109553.3,
+          "max_ms": 109553.3
+        },
+        "sql": {
+          "count": 65,
+          "errors": 0,
+          "p50_ms": 6501.3,
+          "p95_ms": 9015.5,
+          "p99_ms": 9489.5,
+          "max_ms": 9489.5
+        },
+        "upload": {
+          "count": 16,
+          "errors": 0,
+          "p50_ms": 4774.0,
+          "p95_ms": 8619.8,
+          "p99_ms": 8619.8,
+          "max_ms": 8619.8
+        }
+      },
+      "jobs": {
+        "count": 43,
+        "queue_delay_p50_s": 66.4,
+        "queue_delay_p95_s": 96.5,
+        "queue_delay_max_s": 98.33,
+        "execution_p50_s": 14.5,
+        "execution_p95_s": 20.2,
+        "end_to_end_p50_s": 84.4,
+        "end_to_end_p95_s": 108.8
+      },
+      "error_samples": [],
+      "valid": true
+    },
+    {
+      "users": 50,
+      "seconds": 308.9,
+      "requests": 365,
+      "requests_per_s": 1.18,
+      "errors": 0,
+      "error_rate": 0.0,
+      "operations": {
+        "connector_load": {
+          "count": 20,
+          "errors": 0,
+          "p50_ms": 3928.8,
+          "p95_ms": 6449.7,
+          "p99_ms": 6449.7,
+          "max_ms": 6449.7
+        },
+        "connector_load_job": {
+          "count": 20,
+          "errors": 0,
+          "p50_ms": 86571.5,
+          "p95_ms": 184030.1,
+          "p99_ms": 184030.1,
+          "max_ms": 184030.1
+        },
+        "import": {
+          "count": 19,
+          "errors": 0,
+          "p50_ms": 4072.6,
+          "p95_ms": 6936.2,
+          "p99_ms": 6936.2,
+          "max_ms": 6936.2
+        },
+        "import_job": {
+          "count": 19,
+          "errors": 0,
+          "p50_ms": 149968.9,
+          "p95_ms": 196628.8,
+          "p99_ms": 196628.8,
+          "max_ms": 196628.8
+        },
+        "list_datasets": {
+          "count": 26,
+          "errors": 0,
+          "p50_ms": 3754.5,
+          "p95_ms": 5923.8,
+          "p99_ms": 6829.7,
+          "max_ms": 6829.7
+        },
+        "list_jobs": {
+          "count": 20,
+          "errors": 0,
+          "p50_ms": 2915.9,
+          "p95_ms": 6065.1,
+          "p99_ms": 6065.1,
+          "max_ms": 6065.1
+        },
+        "list_projects": {
+          "count": 37,
+          "errors": 0,
+          "p50_ms": 2783.6,
+          "p95_ms": 5788.7,
+          "p99_ms": 6050.8,
+          "max_ms": 6050.8
+        },
+        "preview": {
+          "count": 55,
+          "errors": 0,
+          "p50_ms": 3106.6,
+          "p95_ms": 5960.0,
+          "p99_ms": 7478.7,
+          "max_ms": 7478.7
+        },
+        "profile": {
+          "count": 25,
+          "errors": 0,
+          "p50_ms": 3268.3,
+          "p95_ms": 5046.0,
+          "p99_ms": 5128.0,
+          "max_ms": 5128.0
+        },
+        "profile_run": {
+          "count": 30,
+          "errors": 0,
+          "p50_ms": 3989.5,
+          "p95_ms": 7502.4,
+          "p99_ms": 7607.2,
+          "max_ms": 7607.2
+        },
+        "profile_run_job": {
+          "count": 30,
+          "errors": 0,
+          "p50_ms": 125069.5,
+          "p95_ms": 190166.5,
+          "p99_ms": 194407.3,
+          "max_ms": 194407.3
+        },
+        "sql": {
+          "count": 45,
+          "errors": 0,
+          "p50_ms": 8300.9,
+          "p95_ms": 11952.6,
+          "p99_ms": 15438.5,
+          "max_ms": 15438.5
+        },
+        "upload": {
+          "count": 19,
+          "errors": 0,
+          "p50_ms": 8337.5,
+          "p95_ms": 11798.2,
+          "p99_ms": 11798.2,
+          "max_ms": 11798.2
+        }
+      },
+      "jobs": {
+        "count": 69,
+        "queue_delay_p50_s": 108.6,
+        "queue_delay_p95_s": 177.2,
+        "queue_delay_max_s": 180.38,
+        "execution_p50_s": 15.0,
+        "execution_p95_s": 17.5,
+        "end_to_end_p50_s": 125.0,
+        "end_to_end_p95_s": 191.3
+      },
+      "error_samples": [],
+      "valid": true
+    }
+  ],
+  "mean_error_rate": 0.0
+}
