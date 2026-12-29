@@ -42,6 +42,7 @@ Windows 11, Docker Desktop; PostgreSQL 18.7 and SeaweedFS 4.59 test containers.
 | `AXIOM_E2E_PROD=1 playwright test p7-reports-schedules p7-accessibility walkthroughs` (after `pnpm build`) | 5 passed; the reports spec now also checks "3 of 3 files signed and unchanged" |
 | `pnpm check:licenses`; `uv lock --check` | OK (python 79, npm 357); lock up to date |
 | `uv run python scripts/load_test.py --users 10 --users 25 --users 50 --duration 120 --api 2 --runners 4` | 0 errors at each level; full table in the deployment review |
+| CI run 52537235590 (commit 864dc7d) | **all 9 jobs passed**. Python on Linux: 612 passed, 18 skipped; on Windows: 613 passed, 17 skipped. Server storage on Linux (PostgreSQL + S3, sandbox required): 616 passed, 14 skipped. Server-mode services on Linux: 13 passed, 4 skipped; **load smoke: 5 users, 58 requests, error rate 0.0, `/metrics` scrape ok**; browser sign-in 2 passed. Web + E2E on both systems, both release packages and supply chain also passed. |
 
 ### Next task
 
