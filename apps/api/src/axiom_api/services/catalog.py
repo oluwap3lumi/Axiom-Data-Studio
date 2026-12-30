@@ -23,7 +23,7 @@ from axiom_api.persistence.models import (
 from axiom_api.schemas import ArtifactOut, DatasetOut, DatasetVersionOut
 from axiom_engine.contracts.envelope import Notice
 from axiom_engine.contracts.schema import DatasetSchema
-from axiom_engine.storage.local import LocalArtifactStore
+from axiom_engine.storage.local import LocalArtifactStore, StoredBlob
 
 
 def name_key(name: str) -> str:
@@ -133,7 +133,26 @@ def add_artifact(
     media_type: str,
     run_id: str | None,
 ) -> Artifact:
-    blob = store.commit_file(path)
+    return add_blob_artifact(
+        session,
+        project_id=project_id,
+        blob=store.commit_file(path),
+        kind=kind,
+        media_type=media_type,
+        run_id=run_id,
+    )
+
+
+def add_blob_artifact(
+    session: Session,
+    *,
+    project_id: str,
+    blob: StoredBlob,
+    kind: str,
+    media_type: str,
+    run_id: str | None,
+) -> Artifact:
+    """Record an artifact row for a blob already placed in the store."""
     artifact = Artifact(
         id=new_id(),
         project_id=project_id,

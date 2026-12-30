@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from axiom_api import jobs as jobq
 from axiom_api.jobs import JobState
@@ -179,3 +180,18 @@ def test_runner_cooperative_cancellation(state: AppState) -> None:
         assert flagged.state == JobState.RUNNING and flagged.cancel_requested
     t.join(15)
     assert _job(state, jid).state == JobState.CANCELLED
+
+
+def test_periodic_recovery_survives_a_locked_database(
+    state: AppState, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression: a write lock held past the busy timeout made recover() raise in the serve
+    loop, which stopped the runner (and the launcher with it)."""
+    runner = Runner(state)
+
+    def locked() -> list[str]:
+        raise OperationalError("BEGIN IMMEDIATE", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(runner, "recover", locked)
+    runner.recover_safely()  # logged, not raised
+    assert "stale-job recovery failed" in caplog.text

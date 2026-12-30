@@ -151,6 +151,14 @@ class Runner:
             log.warning("marked %d stale job(s) as interrupted", len(ids))
         return ids
 
+    def recover_safely(self) -> None:
+        """Periodic recovery: a transient metadata error (such as a SQLite write lock held
+        past the busy timeout) is logged and retried on the next tick, never fatal."""
+        try:
+            self.recover()
+        except Exception:
+            log.exception("stale-job recovery failed; retrying on the next tick")
+
     def maintenance(self) -> None:
         """Startup housekeeping: remove stale scratch dirs; report (never delete) orphans."""
         removed = cleanup_stale_staging(self.state.store)
@@ -558,7 +566,7 @@ class Runner:
         for t in slots:
             t.start()
         while not self.stop_event.is_set():
-            self.recover()
+            self.recover_safely()
             self.stop_event.wait(max(5.0, settings.job_lease_seconds / 2))
         for t in slots:
             t.join(timeout=settings.cancel_grace_s + 30)

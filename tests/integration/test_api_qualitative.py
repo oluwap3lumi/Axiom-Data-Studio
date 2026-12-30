@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import csv
 import io
+import sqlite3
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from axiom_api.persistence.models import Artifact, QualAnnotation, QualDocument
@@ -303,3 +305,48 @@ def test_csv_transcripts_crosstab_and_mixed_join(
         [3, 8.0, 0, 0, 0, True],
         [4, 7.0, None, None, None, False],
     ]
+
+
+def test_dataset_documents_stage_text_without_holding_the_write_lock(
+    client: TestClient, runner: Runner, state: AppState, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Regression: 3,000 review rows held the SQLite write lock while every text blob was
+    written, past the busy timeout, and the runner's lock wait was fatal. Blobs are now
+    placed before the write transaction, so another writer can take the lock meanwhile."""
+    if state.engine.dialect.name != "sqlite":
+        pytest.skip("the write lock under test is SQLite's")
+    pid = _project(client, "Lock")
+    f = tmp_path / "reviews.csv"
+    f.write_text(
+        "rid,answer\n" + "".join(f"{i},Answer number {i}\n" for i in range(1, 41)),
+        encoding="utf-8",
+    )
+    ds = _import(client, runner, pid, f, "reviews", types={"rid": "integer", "answer": "string"})
+    db = state.engine.url.database
+    assert db is not None
+    free: list[bool] = []
+    original = type(state.store).commit_file
+
+    def probe(store: Any, src: Path) -> Any:
+        con = sqlite3.connect(db, timeout=0, isolation_level=None)
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            con.execute("ROLLBACK")
+            free.append(True)
+        except sqlite3.OperationalError:
+            free.append(False)
+        finally:
+            con.close()
+        return original(store, src)
+
+    monkeypatch.setattr(type(state.store), "commit_file", probe)
+    body = {
+        "dataset_version_id": ds["latest_version"]["id"],
+        "text_column": "answer",
+        "id_column": "rid",
+    }
+    rep = _ok(client.post(f"{V1}/projects/{pid}/documents/from-dataset", json=body))
+    assert rep["created"] == 40
+    assert free and all(free), "a text blob was written while the write lock was held"
+    page = client.get(f"{V1}/projects/{pid}/documents", params={"limit": 100}).json()
+    assert page["total"] == 40

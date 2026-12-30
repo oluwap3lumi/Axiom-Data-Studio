@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from axiom_api import jobs as jobq
 from axiom_api.errors import ApiError, not_found
-from axiom_api.persistence.db import new_id, utcnow
+from axiom_api.persistence.db import new_id, session_scope, utcnow
 from axiom_api.persistence.models import (
     Dataset,
     DatasetVersion,
@@ -38,6 +38,7 @@ from axiom_api.routes.deps import UUID_PATTERN, PageParams
 from axiom_api.schemas import Page
 from axiom_api.services.catalog import (
     add_artifact,
+    add_blob_artifact,
     get_artifact,
     get_project,
     get_version,
@@ -64,6 +65,7 @@ from axiom_engine.qualitative.core import (
     validate_text,
 )
 from axiom_engine.qualitative.mixed import JoinReport, counts_by_key, mixed_join
+from axiom_engine.storage.local import StoredBlob
 
 router = APIRouter(tags=["qualitative"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -253,47 +255,71 @@ def _doc_text(session: Session, state: AppState, doc: QualDocument) -> str:
     return text
 
 
-def _store_document(
-    session: Session,
-    state: AppState,
-    project_id: str,
-    *,
-    name: str,
-    text: str,
-    external_id: str | None,
-    attributes: dict[str, Any],
-    source: str,
-    source_version: str | None,
-) -> tuple[QualDocument, str]:
-    """Create a document or a new version of an existing key. Returns (doc, outcome)."""
-    validate_text(text)
-    key = (external_id or name).strip()
-    if not key or len(key) > 200:
-        raise EngineError("invalid_document_id", "A document id must have 1 to 200 characters.")
-    digest = sha256_text(text)
-    latest = session.scalars(
-        select(QualDocument)
-        .where(QualDocument.project_id == project_id, QualDocument.doc_key == key)
-        .order_by(QualDocument.version_number.desc())
-        .limit(1)
-    ).first()
-    if latest is not None and latest.sha256 == digest and latest.attributes == attributes:
-        return latest, "unchanged"
+def _stage_text(state: AppState, text: str) -> StoredBlob:
+    """Place document text in the blob store. No metadata is written, so no lock is held;
+    a blob that ends up unreferenced is reported (never deleted) by runner maintenance."""
     staging = state.store.new_staging_dir()
     try:
         f = staging / "document.txt"
         f.write_bytes(text.encode("utf-8"))
-        art = add_artifact(
-            session,
-            state.store,
-            project_id=project_id,
-            path=f,
-            kind="document_text",
-            media_type="text/plain",
-            run_id=None,
-        )
+        return state.store.commit_file(f)
     finally:
         state.store.remove_staging_dir(staging)
+
+
+def _document_key(name: str, external_id: str | None) -> str:
+    key = (external_id or name).strip()
+    if not key or len(key) > 200:
+        raise EngineError("invalid_document_id", "A document id must have 1 to 200 characters.")
+    return key
+
+
+def _latest_documents(
+    session: Session, project_id: str, keys: list[str]
+) -> dict[str, QualDocument]:
+    """The newest version of each document key, looked up in batches."""
+    latest: dict[str, QualDocument] = {}
+    unique = sorted(set(keys))
+    for i in range(0, len(unique), 500):
+        for doc in session.scalars(
+            select(QualDocument).where(
+                QualDocument.project_id == project_id,
+                QualDocument.doc_key.in_(unique[i : i + 500]),
+            )
+        ):
+            have = latest.get(doc.doc_key)
+            if have is None or doc.version_number > have.version_number:
+                latest[doc.doc_key] = doc
+    return latest
+
+
+def _unchanged(latest: QualDocument | None, digest: str, attributes: dict[str, Any]) -> bool:
+    return latest is not None and latest.sha256 == digest and latest.attributes == attributes
+
+
+def _record_document(
+    session: Session,
+    project_id: str,
+    *,
+    key: str,
+    name: str,
+    text: str,
+    digest: str,
+    blob: StoredBlob,
+    latest: QualDocument | None,
+    external_id: str | None,
+    attributes: dict[str, Any],
+    source: str,
+    source_version: str | None,
+) -> QualDocument:
+    art = add_blob_artifact(
+        session,
+        project_id=project_id,
+        blob=blob,
+        kind="document_text",
+        media_type="text/plain",
+        run_id=None,
+    )
     doc = QualDocument(
         id=new_id(),
         project_id=project_id,
@@ -310,6 +336,44 @@ def _store_document(
         source_dataset_version_id=source_version,
     )
     session.add(doc)
+    return doc
+
+
+def _store_document(
+    session: Session,
+    state: AppState,
+    project_id: str,
+    *,
+    name: str,
+    text: str,
+    external_id: str | None,
+    attributes: dict[str, Any],
+    source: str,
+    source_version: str | None,
+) -> tuple[QualDocument, str]:
+    """Create a document or a new version of an existing key. Returns (doc, outcome)."""
+    validate_text(text)
+    key = _document_key(name, external_id)
+    digest = sha256_text(text)
+    latest = _latest_documents(session, project_id, [key]).get(key)
+    if _unchanged(latest, digest, attributes):
+        if latest is None:
+            raise RuntimeError("invariant violated: latest is not None")
+        return latest, "unchanged"
+    doc = _record_document(
+        session,
+        project_id,
+        key=key,
+        name=name,
+        text=text,
+        digest=digest,
+        blob=_stage_text(state, text),
+        latest=latest,
+        external_id=external_id,
+        attributes=attributes,
+        source=source,
+        source_version=source_version,
+    )
     session.flush()
     return doc, ("new_version" if latest else "created")
 
@@ -392,19 +456,25 @@ def documents_from_dataset(
     project_id: Id, body: DocumentsFromDataset, session: SessionDep, state: StateDep
 ) -> ImportReport:
     """One document per row of an imported (validated) dataset version: transcript text, a
-    respondent id and optional attribute columns (demographics)."""
-    get_project(session, project_id)
-    version, dataset = get_version(session, body.dataset_version_id)
-    if dataset.project_id != project_id:
-        raise not_found("dataset version")
-    schema = DatasetSchema.model_validate(version.schema_json)
-    names = {c.name for c in schema.columns}
-    for c in [body.text_column, body.id_column, *body.attribute_columns]:
-        if c not in names:
-            raise EngineError(
-                "unknown_column", f"Column '{c[:64]}' does not exist.", {"column": c[:64]}
-            )
-    path = state.store.resolve(get_artifact(session, version.normalized_artifact_id).locator)
+    respondent id and optional attribute columns (demographics).
+
+    The request's write transaction holds the SQLite write lock, so it is kept short: rows are
+    read and every new text blob is placed in the store first, under a read-only session, and
+    only the metadata rows are written under the lock (a long lock stalls the runner)."""
+    with session_scope(state.sessions, write=False) as rs:
+        get_project(rs, project_id)
+        version, dataset = get_version(rs, body.dataset_version_id)
+        if dataset.project_id != project_id:
+            raise not_found("dataset version")
+        schema = DatasetSchema.model_validate(version.schema_json)
+        names = {c.name for c in schema.columns}
+        for c in [body.text_column, body.id_column, *body.attribute_columns]:
+            if c not in names:
+                raise EngineError(
+                    "unknown_column", f"Column '{c[:64]}' does not exist.", {"column": c[:64]}
+                )
+        path = state.store.resolve(get_artifact(rs, version.normalized_artifact_id).locator)
+        dataset_name, version_id = dataset.name, version.id
     cols = ", ".join(
         f"CAST({quote_ident(c)} AS VARCHAR)" for c in [body.text_column, body.id_column]
     ) + "".join(f", {quote_ident(c)}" for c in body.attribute_columns)
@@ -439,9 +509,8 @@ def documents_from_dataset(
             "duplicate_document_id",
             f"Column '{body.id_column}' has duplicate ids; each respondent must appear once.",
         )
-    tally = {"created": 0, "new_version": 0, "unchanged": 0}
-    docs: list[QualDocument] = []
     skipped = 0
+    items: list[tuple[str, str, str, str, dict[str, Any], str]] = []
     for r in rows:
         text, ext = r[0], r[1]
         if not text or not str(text).strip():
@@ -451,19 +520,48 @@ def documents_from_dataset(
             c: (v if isinstance(v, str | int | float | bool) or v is None else str(v))
             for c, v in zip(body.attribute_columns, r[2:], strict=True)
         }
-        doc, outcome = _store_document(
-            session,
-            state,
-            project_id,
-            name=f"{dataset.name} · {ext}"[:200],
-            text=str(text),
-            external_id=str(ext),
-            attributes=attrs,
-            source="dataset",
-            source_version=version.id,
+        name = f"{dataset_name} · {ext}"[:200]
+        validate_text(str(text))
+        key = _document_key(name, str(ext))
+        items.append((key, name, str(text), str(ext), attrs, sha256_text(str(text))))
+    keys = [i[0] for i in items]
+    with session_scope(state.sessions, write=False) as rs:
+        seen = _latest_documents(rs, project_id, keys)
+    blobs: dict[str, StoredBlob] = {}
+    for key, _name, text, _ext, attrs, digest in items:
+        if digest not in blobs and not _unchanged(seen.get(key), digest, attrs):
+            blobs[digest] = _stage_text(state, text)
+
+    # Write transaction: re-read the latest versions under the lock (another request may have
+    # added one meanwhile), then insert rows only.
+    latest = _latest_documents(session, project_id, keys)
+    tally = {"created": 0, "new_version": 0, "unchanged": 0}
+    docs: list[QualDocument] = []
+    for key, name, text, ext, attrs, digest in items:
+        prev = latest.get(key)
+        if prev is not None and _unchanged(prev, digest, attrs):
+            tally["unchanged"] += 1
+            docs.append(prev)
+            continue
+        blob = blobs.get(digest) or _stage_text(state, text)
+        docs.append(
+            _record_document(
+                session,
+                project_id,
+                key=key,
+                name=name,
+                text=text,
+                digest=digest,
+                blob=blob,
+                latest=prev,
+                external_id=ext,
+                attributes=attrs,
+                source="dataset",
+                source_version=version_id,
+            )
         )
-        tally[outcome] += 1
-        docs.append(doc)
+        tally["new_version" if prev else "created"] += 1
+    session.flush()
     session.commit()
     return ImportReport(
         created=tally["created"],
