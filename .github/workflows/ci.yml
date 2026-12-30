@@ -45,10 +45,14 @@ jobs:
       - name: mypy (strict)
         run: uv run --locked mypy
       - name: pytest
+        if: runner.os != 'Linux'
+        run: uv run --locked pytest
+      - name: pytest (Linux, job memory limited by a delegated cgroup v2, ADR-018)
+        if: runner.os == 'Linux'
         env:
           # P8.3: on Linux the job sandbox (Landlock) must be enforced, not skipped.
-          AXIOM_TEST_REQUIRE_SANDBOX: ${{ runner.os == 'Linux' && '1' || '0' }}
-        run: uv run --locked pytest
+          AXIOM_TEST_REQUIRE_SANDBOX: '1'
+        run: bash scripts/ci-job-cgroup.sh uv run --locked pytest
 
   web:
     name: Web + E2E · ${{ matrix.os }}
@@ -197,7 +201,7 @@ jobs:
       - name: Start PostgreSQL and object storage
         run: docker compose -f deploy/test/compose.yaml up -d --wait postgres s3
       - name: pytest (all tests on server storage)
-        run: uv run --locked pytest -rs
+        run: bash scripts/ci-job-cgroup.sh uv run --locked pytest -rs
       - name: Service logs on failure
         if: failure()
         run: docker compose -f deploy/test/compose.yaml logs --no-color --tail 200 postgres s3

@@ -90,7 +90,7 @@ uv run axiom-admin verify backups/axiom.zip
 uv run axiom-admin restore backups/axiom.zip --home D:/axiom-restored   # empty directory only
 ```
 
-Jobs run in isolated processes with a hard timeout and memory budget (Windows Job Objects, Linux `RLIMIT_AS`); see [ADR-006](docs/adr/ADR-006-execution-hardening-backup.md) for what is enforced versus advisory.
+Jobs run in isolated processes with a hard timeout and memory budget (Windows Job Objects; Linux per-job cgroup v2 `memory.max` when the runner has a delegated cgroup, otherwise `RLIMIT_AS`, see [ADR-018](docs/adr/ADR-018-linux-job-memory-cgroups.md)); see [ADR-006](docs/adr/ADR-006-execution-hardening-backup.md) for what is enforced versus advisory.
 
 ### Server mode with sign-in (in development, P8)
 
@@ -122,6 +122,7 @@ Job isolation between projects (P8.3, [ADR-015](docs/adr/ADR-015-worker-pools-jo
 - On Linux, each job process runs in a Landlock sandbox: it can't open files outside its runtime, staging space and the blob cache, can't start programs, and can only make outgoing TCP connections to the storage ports.
 - On Windows, a job can't start other processes, but its file and network access is not restricted.
 - `AXIOM_JOB_SANDBOX=required` makes the runner refuse to start without the full sandbox.
+- `AXIOM_JOB_CGROUP=required` makes a Linux runner refuse to start without a delegated cgroup for per-job memory limits (ADR-018).
 - Projects can be put in separate worker pools. Run one runner per pool, ideally as its own OS user with its own `AXIOM_HOME`:
 
 ```powershell

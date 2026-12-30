@@ -34,7 +34,7 @@ from axiom_api.persistence.scope import ProjectScopedStore, scoped_sessions
 from axiom_api.settings import Settings
 from axiom_engine.errors import EngineError, OperationCancelledError
 from axiom_engine.execution.context import ExecutionContext, ResourceLimits
-from axiom_runner import sandbox
+from axiom_runner import cgroups, sandbox
 from axiom_runner.isolation import apply_child_limits, self_peak_memory
 
 
@@ -53,6 +53,8 @@ class ChildSpec:
     # Connector jobs (P8.4): the decrypted connection secret and the source's TCP port.
     secret: str | None = field(default=None, repr=False)
     extra_ports: tuple[int, ...] = ()
+    # ADR-018: the job's cgroup (as /proc/self/cgroup shows it) when one enforces the budget.
+    cgroup: str | None = None
 
 
 _OOM_MARKERS = ("failed to map segment", "cannot allocate memory", "out of memory")
@@ -130,7 +132,23 @@ def _sandbox(spec: ChildSpec) -> dict[str, Any]:
 
 
 def child_main(control: Connection, results: Connection, spec: ChildSpec) -> None:
-    apply_child_limits(spec.memory_limit_bytes)
+    if spec.cgroup is not None and not cgroups.wait_until_placed(spec.cgroup):
+        # Fail closed: never run job code outside the cgroup that enforces its budget.
+        try:
+            results.send(
+                {
+                    "status": "failed",
+                    "error": (
+                        "memory_limit_unavailable",
+                        "The job's memory limit could not be applied, so it was not run.",
+                        {},
+                    ),
+                }
+            )
+        finally:
+            results.close()
+        return
+    apply_child_limits(spec.memory_limit_bytes, address_space=spec.cgroup is None)
     # Temporary files of Python, SQLite and libraries go to the job's own staging directory.
     for name in ("TMPDIR", "TEMP", "TMP", "SQLITE_TMPDIR"):
         os.environ[name] = spec.staging

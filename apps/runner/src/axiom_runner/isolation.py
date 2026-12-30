@@ -8,10 +8,15 @@ What is *hard* (enforced by the operating system) vs *advisory*:
   terminates the job's processes). Peak memory is read from the Job Object accounting.
   Caveat: assignment happens right after the process starts, so a few milliseconds of the
   interpreter's startup run before the limit applies.
-* **Linux** — the child sets ``RLIMIT_AS`` (virtual address space; allocations beyond it
-  fail) and ``PR_SET_PDEATHSIG=SIGKILL`` (dies with the runner) before doing any work. Peak
-  memory is the child's own ``ru_maxrss``. ``RLIMIT_AS`` limits address space, which can be
-  larger than resident memory; budgets must account for that.
+* **Linux with a delegated cgroup v2** (ADR-018, :mod:`axiom_runner.cgroups`) — each job
+  process runs in its own cgroup with ``memory.max`` = the budget: the kernel limits the
+  resident memory of the job's process tree and kills it when it is exceeded. Peak memory is
+  ``memory.peak``. The child dies with the runner (``PR_SET_PDEATHSIG=SIGKILL``).
+* **Linux without one** (fallback) — the child sets ``RLIMIT_AS`` (virtual address space;
+  allocations beyond it fail). Address space exceeds resident memory, and native libraries
+  reserve it per CPU core, so job processes start with capped native thread pools and malloc
+  arenas (:func:`native_thread_env`); budgets still need about 1 GB of headroom. Peak memory
+  is the child's own ``ru_maxrss``.
 * **Elsewhere** (e.g. macOS) — limits are **advisory**: DuckDB's ``memory_limit`` is set and
   memory is monitored, but nothing is enforced by the OS.
 
@@ -38,16 +43,41 @@ LINUX = sys.platform.startswith("linux")
 
 @dataclass(frozen=True)
 class Enforcement:
-    memory: str  # "hard: windows job object" | "hard: RLIMIT_AS" | "advisory"
+    memory: str  # "hard: windows job object" | "hard: cgroup v2" | "hard: RLIMIT_AS" | ...
     survives_runner_death: bool
 
 
-def enforcement() -> Enforcement:
+CGROUP_ENFORCEMENT = "hard: cgroup v2 memory.max (resident memory of the job's process tree)"
+
+
+def enforcement(cgroup: bool = False) -> Enforcement:
     if WINDOWS:
         return Enforcement("hard: windows job object (JOB_OBJECT_LIMIT_JOB_MEMORY)", False)
+    if LINUX and cgroup:
+        return Enforcement(CGROUP_ENFORCEMENT, False)
     if LINUX:
         return Enforcement("hard: RLIMIT_AS (virtual address space)", False)
     return Enforcement("advisory (DuckDB memory_limit + monitoring)", True)
+
+
+# Native thread pools that otherwise start one thread (and reserve memory) per CPU core.
+_THREAD_VARS = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "BLIS_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_MAX_THREADS",
+)
+
+
+def native_thread_env(threads: int) -> dict[str, str]:
+    """Environment for job processes: native math libraries use ``threads`` threads (the
+    per-job DuckDB thread count) and glibc keeps two malloc arenas, so a job's CPU use and
+    reserved address space no longer grow with the machine's core count."""
+    env = {name: str(max(1, threads)) for name in _THREAD_VARS}
+    env["MALLOC_ARENA_MAX"] = "2"
+    return env
 
 
 # --- Windows Job Objects ------------------------------------------------------------------
@@ -187,11 +217,14 @@ def _posix_resource() -> Any:
     return importlib.import_module("resource")
 
 
-def apply_child_limits(memory_limit_bytes: int) -> None:
+def apply_child_limits(memory_limit_bytes: int, *, address_space: bool = True) -> None:
+    """``address_space=False`` when a cgroup enforces the budget (``RLIMIT_AS`` would only
+    reject jobs for address space they reserve but never use)."""
     if not LINUX:
         return  # Windows: the parent assigns a Job Object; other OSes: advisory only
-    res = _posix_resource()
-    res.setrlimit(res.RLIMIT_AS, (memory_limit_bytes, memory_limit_bytes))
+    if address_space:
+        res = _posix_resource()
+        res.setrlimit(res.RLIMIT_AS, (memory_limit_bytes, memory_limit_bytes))
     try:
         libc = ctypes.CDLL("libc.so.6", use_errno=True)
         libc.prctl(1, 9)  # PR_SET_PDEATHSIG = 1, SIGKILL = 9

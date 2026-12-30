@@ -43,10 +43,17 @@ from axiom_api.state import AppState
 from axiom_engine.environment import environment_fingerprint, environment_hash
 from axiom_engine.errors import EngineError, OperationCancelledError
 from axiom_engine.execution.context import ExecutionContext
-from axiom_runner import sandbox
+from axiom_runner import cgroups, sandbox
 from axiom_runner.child import ChildSpec, child_main
 from axiom_runner.handlers import HANDLERS, Handler, JobContext
-from axiom_runner.isolation import WINDOWS, JobObject, enforcement, self_peak_memory
+from axiom_runner.isolation import (
+    LINUX,
+    WINDOWS,
+    JobObject,
+    enforcement,
+    native_thread_env,
+    self_peak_memory,
+)
 
 log = logging.getLogger("axiom.runner")
 MiB = 1024 * 1024
@@ -140,8 +147,36 @@ class Runner:
                 from axiom_engine.ml.bundle import ModelSigner  # noqa: PLC0415
 
                 ModelSigner.for_workspace(state.store.root)
+            # Spawned job processes inherit this environment (operator values win).
+            for name, value in native_thread_env(settings.duckdb_threads).items():
+                os.environ.setdefault(name, value)
+            self.job_root, self.cgroup_reason = self._job_cgroup_root()
         else:
             self.kinds = sorted(self.inline_handlers)
+
+    job_root: cgroups.JobRoot | None = None
+    cgroup_reason: str | None = None
+
+    def _job_cgroup_root(self) -> tuple[cgroups.JobRoot | None, str | None]:
+        """ADR-018: where per-job memory cgroups go, or why there are none (fail closed
+        when AXIOM_JOB_CGROUP=required)."""
+        settings = self.state.settings
+        if settings.job_cgroup == "off":
+            return None, "AXIOM_JOB_CGROUP=off"
+        if not LINUX:
+            reason = "cgroup memory limits need Linux"
+        else:
+            try:
+                return cgroups.prepare(settings.job_cgroup_root), None
+            except cgroups.CgroupError as exc:
+                reason = str(exc)
+        if settings.job_cgroup == "required":
+            raise RuntimeError(
+                f"AXIOM_JOB_CGROUP=required, but job cgroups are unavailable: {reason}"
+            )
+        if LINUX:
+            log.warning("job memory falls back to RLIMIT_AS: %s", reason)
+        return None, reason
 
     # -- lifecycle ---------------------------------------------------------------------
     def recover(self) -> list[str]:
@@ -372,6 +407,18 @@ class Runner:
             secret=claim.secret,
             extra_ports=claim.extra_ports,
         )
+        job_cgroup: cgroups.JobCgroup | None = None
+        if self.job_root is not None:
+            try:
+                job_cgroup = cgroups.JobCgroup(self.job_root, job_id, limit_bytes)
+            except cgroups.CgroupError as exc:
+                log.error("job cgroup unavailable: %s", exc)
+                return Outcome(
+                    jobq.JobState.FAILED,
+                    code="memory_limit_unavailable",
+                    message="The job's memory limit could not be applied, so it was not run.",
+                )
+            spec = replace(spec, cgroup=job_cgroup.relative)
         ctx = mp.get_context("spawn")
         control_r, control_w = ctx.Pipe(duplex=False)
         results_r, results_w = ctx.Pipe(duplex=False)
@@ -386,6 +433,14 @@ class Runner:
         if WINDOWS:
             job_object = JobObject(limit_bytes, single_process=settings.job_sandbox != "off")
             job_object.assign(proc.pid or 0)
+        placement_failed = False
+        if job_cgroup is not None:
+            try:
+                job_cgroup.assign(proc.pid or 0)
+            except OSError as exc:  # the child waits to be placed; never run it unlimited
+                log.error("cannot place job process in %s: %s", job_cgroup.path, exc)
+                placement_failed = True
+                proc.kill()
         message: dict[str, Any] | None = None
         cancel_sent_at: float | None = None
         killed_reason: str | None = None
@@ -395,7 +450,9 @@ class Runner:
         def kill() -> None:
             if job_object is not None:
                 job_object.terminate()
-            elif proc.is_alive():
+            elif job_cgroup is not None:
+                job_cgroup.kill()
+            if job_object is None and proc.is_alive():
                 proc.kill()
 
         try:
@@ -438,13 +495,19 @@ class Runner:
                 proc.kill()
                 proc.join(5)
             peak = job_object.peak_memory() if job_object is not None else None
+            oom_killed = False
+            if job_cgroup is not None:
+                job_cgroup.kill()  # anything the job left running
+                peak, oom_killed = job_cgroup.peak_memory(), job_cgroup.oom_killed()
         finally:
             control_w.close()
             results_r.close()
             if job_object is not None:
                 job_object.close()
+            if job_cgroup is not None:
+                job_cgroup.close()
         wall = round(time.monotonic() - started, 3)
-        enf = enforcement()
+        enf = enforcement(job_cgroup is not None)
         usage: dict[str, Any] = {
             "isolation": "process",
             "wall_s": wall,
@@ -461,7 +524,11 @@ class Runner:
         if peak is not None:
             usage |= {
                 "peak_memory_bytes": peak,
-                "peak_memory_source": "windows job object accounting",
+                "peak_memory_source": (
+                    "cgroup memory.peak"
+                    if job_cgroup is not None
+                    else "windows job object accounting"
+                ),
             }
         elif message and message.get("child_peak_memory_bytes") is not None:
             usage |= {
@@ -475,6 +542,20 @@ class Runner:
             }
         if lease_lost:
             return Outcome(jobq.JobState.FAILED, lease_lost=True, usage=usage)
+        if placement_failed:
+            return Outcome(
+                jobq.JobState.FAILED,
+                code="memory_limit_unavailable",
+                message="The job's memory limit could not be applied, so it was not run.",
+                usage=usage,
+            )
+        if oom_killed and (message is None or message.get("status") != "succeeded"):
+            return Outcome(
+                jobq.JobState.FAILED,
+                code="memory_limit_exceeded",
+                message="The job exceeded its memory budget.",
+                usage=usage,
+            )
         if killed_reason == "job_timeout":
             return Outcome(
                 jobq.JobState.FAILED,
@@ -553,7 +634,7 @@ class Runner:
             settings.max_concurrent_jobs,
             settings.job_timeout_s,
             settings.job_memory_mb,
-            enforcement().memory,
+            enforcement(self.job_root is not None).memory,
         )
         slots = [
             threading.Thread(target=self._slot, args=(i,), name=f"slot-{i}", daemon=True)

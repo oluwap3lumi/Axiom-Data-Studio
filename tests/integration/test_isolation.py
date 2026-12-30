@@ -22,6 +22,8 @@ from axiom_runner.isolation import LINUX, WINDOWS
 from axiom_runner.worker import Runner
 from tests.conftest import FIXTURES
 
+CGROUP_ROOT = os.environ.get("AXIOM_JOB_CGROUP_ROOT")
+
 pytestmark = pytest.mark.timeout(240)
 
 
@@ -87,6 +89,9 @@ def test_success_runs_in_a_separate_process_with_usage(iso_state: AppState) -> N
     if WINDOWS:
         assert usage["memory_enforcement"].startswith("hard: windows job object")
         assert usage["peak_memory_source"] == "windows job object accounting"
+    elif LINUX and CGROUP_ROOT:
+        assert usage["memory_enforcement"].startswith("hard: cgroup v2")
+        assert usage["peak_memory_source"] == "cgroup memory.peak"
     elif LINUX:
         assert usage["memory_enforcement"].startswith("hard: RLIMIT_AS")
     assert usage["peak_memory_bytes"] and usage["peak_memory_bytes"] > 10 * 1024 * 1024
@@ -218,3 +223,47 @@ def test_out_of_memory_classification() -> None:
         assert _is_out_of_memory(wrapped)
     assert not _is_out_of_memory(ValueError("bad input"))
     assert not _is_out_of_memory(ImportError("No module named 'x'"))
+
+
+def test_cgroup_required_fails_closed_without_one(iso_state: AppState) -> None:
+    """ADR-018: with AXIOM_JOB_CGROUP=required the runner refuses to start rather than run
+    jobs with a weaker memory limit."""
+    state = AppState.build(
+        replace(iso_state.settings, job_cgroup="required", job_cgroup_root="/sys/fs/cgroup/none")
+    )
+    with pytest.raises(RuntimeError, match="AXIOM_JOB_CGROUP=required"):
+        Runner(state)
+
+
+def test_cgroup_off_uses_the_fallback(iso_state: AppState) -> None:
+    runner = Runner(AppState.build(replace(iso_state.settings, job_cgroup="off")))
+    assert runner.job_root is None and runner.cgroup_reason == "AXIOM_JOB_CGROUP=off"
+
+
+def test_job_processes_get_capped_native_thread_pools(iso_state: AppState) -> None:
+    """Native math libraries otherwise start (and reserve memory for) a thread per core."""
+    Runner(iso_state)
+    assert os.environ["OPENBLAS_NUM_THREADS"] == str(iso_state.settings.duckdb_threads)
+    assert os.environ["MALLOC_ARENA_MAX"] == "2"
+
+
+@pytest.mark.skipif(not (LINUX and CGROUP_ROOT), reason="needs a delegated cgroup (CI sets one)")
+def test_cgroup_limits_resident_memory_and_is_removed(iso_state: AppState) -> None:
+    """The kernel enforces the budget on resident memory: a job using well under its budget
+    runs regardless of reserved address space, one over it is stopped, and job cgroups are
+    removed afterwards."""
+    runner = Runner(iso_state)
+    assert runner.job_root is not None
+    ok = _enqueue(iso_state, "test.ok", {"echo": 1})
+    big = _enqueue(iso_state, "test.alloc", {"mb": 3000})
+    runner.run_once()
+    runner.run_once()
+    job, run = _job_and_run(iso_state, ok)
+    assert job.state == "succeeded"
+    assert (run.resource_usage or {})["memory_enforcement"].startswith("hard: cgroup v2")
+    job, run = _job_and_run(iso_state, big)
+    assert job.error_code == "memory_limit_exceeded", (job.error_code, job.error_message)
+    peak = (run.resource_usage or {})["peak_memory_bytes"]
+    assert peak is not None and peak <= 1024 * 1024 * 1024
+    left = [p.name for p in runner.job_root.path.iterdir() if p.name.startswith("axiom-job-")]
+    assert left == []

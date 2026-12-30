@@ -50,9 +50,29 @@ Restart=on-failure
 
 Settings for runners:
 
-- `User=axiom-runner-<pool>`, `AXIOM_WORKER_POOL=<pool>` and `AXIOM_JOB_SANDBOX=required`.
+- `User=axiom-runner-<pool>`, `AXIOM_WORKER_POOL=<pool>`, `AXIOM_JOB_SANDBOX=required` and `AXIOM_JOB_CGROUP=required`.
 - A separate `AXIOM_HOME` per pool.
 - `TasksMax=` and `MemoryMax=`. Landlock does not limit `fork()`, so the task limit matters.
+- `Delegate=memory` (or `Delegate=yes`), so each job gets its own cgroup with `memory.max` set to `AXIOM_JOB_MEMORY_MB` (ADR-018). `ExecStart` must start the runner directly, not through a shell or `uv run`: the runner must be the only process in the service's cgroup, because it moves itself into the leaf `axiom-runner` and creates job cgroups beside it. Set `MemoryMax=` to at least `AXIOM_MAX_CONCURRENT_JOBS × AXIOM_JOB_MEMORY_MB` plus about 1 GB for the runner.
+
+```ini
+[Service]
+User=axiom-runner-default
+# runner.env sets AXIOM_JOB_SANDBOX=required and AXIOM_JOB_CGROUP=required
+EnvironmentFile=/etc/axiom/runner.env
+ExecStart=/opt/axiom/.venv/bin/axiom-runner
+Delegate=memory
+MemoryMax=10G
+TasksMax=512
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/axiom
+Restart=on-failure
+```
+
+Check after start: the log line `runner ... started (...)` reports `enforcement=hard: cgroup v2 memory.max ...`, and each run's `resource_usage.memory_enforcement` says the same. Without delegation, `AXIOM_JOB_CGROUP=required` stops the runner with the reason.
 
 The scheduler should run on one API host only (`AXIOM_SCHEDULER`). Occurrences are idempotent, but one ticker is simpler to reason about.
 
@@ -152,6 +172,7 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 - [ ] S3 bucket private, with server-side encryption (`AXIOM_S3_SSE`), versioning or object lock if required
 - [ ] all keys in the table above generated, stored in a secret manager, and backed up apart from data backups
 - [ ] runners on Linux, `AXIOM_JOB_SANDBOX=required`, one OS user and `AXIOM_HOME` per pool, `TasksMax`/`MemoryMax` set
+- [ ] runners with `Delegate=memory` and `AXIOM_JOB_CGROUP=required`; the start-up log shows `enforcement=hard: cgroup v2`
 - [ ] JSON logs collected; metrics scraped; the alerts above configured
 - [ ] scheduled `axiom-admin backup` + `verify --require-signature`, and a tested restore
 - [ ] scheduled `axiom-admin audit-verify`

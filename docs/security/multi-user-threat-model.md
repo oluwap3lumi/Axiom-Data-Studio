@@ -65,6 +65,16 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 | Jobs of one group of projects affect another group | worker pools: a runner claims only its pool's jobs; operators move projects with an audited command | `test_runners_take_only_their_pools_jobs`, `test_moving_a_project_moves_its_queued_jobs`, `test_admin_pool_commands_are_audited` |
 | A sandbox silently not applied | each run records the mechanism; `AXIOM_JOB_SANDBOX=required` refuses to start without Landlock and fails jobs whose sandbox fails; CI requires it on Linux | `test_required_sandbox_refuses_to_start_where_unavailable`, `AXIOM_TEST_REQUIRE_SANDBOX=1` in CI |
 
+## Threats and controls (ADR-018, job memory)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| A job (hostile input or a bug) exhausts the host's memory and starves other jobs or the API | Linux with a delegated cgroup: each job's process tree is limited by `memory.max` (no swap; an OOM kill stops the whole job) and recorded as `memory_limit_exceeded`; Windows: Job Object | `test_cgroup_limits_resident_memory_and_is_removed` (Linux CI with a delegated cgroup), `test_memory_budget_is_enforced` |
+| Job code runs before its memory limit applies | the job process waits until `/proc/self/cgroup` shows its cgroup and otherwise refuses with `memory_limit_unavailable`; a failed placement kills it | `test_child_refuses_to_run_outside_its_cgroup` |
+| A runner silently runs jobs with a weaker limit | `AXIOM_JOB_CGROUP=required` stops the runner at start-up with the reason; each run records `memory_enforcement` | `test_cgroup_required_fails_closed_without_one` |
+| The runner is pointed at, or takes over, a cgroup it should not manage | `AXIOM_JOB_CGROUP_ROOT` must be absolute, under the cgroup2 mount, delegated and empty; a shared, root or v1 cgroup is refused; job cgroup names are generated from job ids only | `tests/unit/test_job_cgroups.py` |
+| Jobs left running after timeout or cancellation keep using memory or CPU | `cgroup.kill` stops the job's whole process tree, then the cgroup is removed | same integration test |
+
 ## Threats and controls (P8.4, connectors and secrets)
 
 | Threat | Control | Test |
@@ -102,6 +112,7 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
    - Pools are only as separate as the operator makes them: separate OS users (or hosts) and separate `AXIOM_HOME` per pool.
    - Windows runners have no file or network sandbox, only the one-process limit. Internet deployments should run runners on Linux with `AXIOM_JOB_SANDBOX=required`.
    - Landlock does not cover UDP (DNS) or `fork()`; set a cgroup `pids` limit for the runner service.
+   - Per-job memory is limited by the kernel only with a delegated cgroup (`Delegate=memory`, `AXIOM_JOB_CGROUP=required`, ADR-018). The `RLIMIT_AS` fallback limits address space, not memory use, and is not suitable for shared servers.
 3. **Connector limits (P8.4):**
    - SQL Server does not enforce read-only sessions; the read-only login is the control.
    - DNS lookups use UDP, which Landlock does not restrict; the address check happens in Python before connecting.

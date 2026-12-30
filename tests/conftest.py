@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -38,6 +39,8 @@ def _local_settings(tmp_path: Path) -> Settings:
         job_lease_seconds=5,
         max_upload_bytes=1024 * 1024,
         job_isolation="inline",  # fast path; process isolation has dedicated tests
+        # ADR-018: CI gives Linux jobs a delegated cgroup; elsewhere RLIMIT_AS is the fallback.
+        job_cgroup_root=os.environ.get("AXIOM_JOB_CGROUP_ROOT") or None,
     )
 
 

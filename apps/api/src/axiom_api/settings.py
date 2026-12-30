@@ -30,6 +30,7 @@ def _list(name: str) -> tuple[str, ...]:
 
 AI_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 JOB_SANDBOX_MODES = ("auto", "required", "off")
+JOB_CGROUP_MODES = ("auto", "required", "off")
 POOL_NAME = r"[a-z0-9][a-z0-9_-]{0,63}"
 
 
@@ -65,6 +66,11 @@ class Settings:
     # computer supports and records it; "required" refuses to run jobs without the full
     # sandbox (Linux with Landlock); "off" applies none (the project scope still applies).
     job_sandbox: str = "auto"
+    # ADR-018 per-job memory limit with Linux cgroup v2 (see axiom_runner.cgroups): "auto"
+    # uses a delegated cgroup when there is one and otherwise falls back to RLIMIT_AS;
+    # "required" refuses to start the runner without one; "off" always uses RLIMIT_AS.
+    job_cgroup: str = "auto"
+    job_cgroup_root: str | None = None  # explicit delegated cgroup for job cgroups
     # P8.3 worker pool this runner serves; each project belongs to one pool.
     worker_pool: str = "default"
     scheduler_enabled: bool = True  # the runner's local scheduler thread
@@ -170,6 +176,8 @@ class Settings:
             job_memory_mb=_int("AXIOM_JOB_MEMORY_MB", 4096),
             max_concurrent_jobs=_int("AXIOM_MAX_CONCURRENT_JOBS", 1),
             job_sandbox=_choice("AXIOM_JOB_SANDBOX", "auto", JOB_SANDBOX_MODES),
+            job_cgroup=_choice("AXIOM_JOB_CGROUP", "auto", JOB_CGROUP_MODES),
+            job_cgroup_root=os.environ.get("AXIOM_JOB_CGROUP_ROOT") or None,
             worker_pool=os.environ.get("AXIOM_WORKER_POOL") or "default",
             scheduler_enabled=os.environ.get("AXIOM_SCHEDULER", "on") != "off",
             ai_provider=_choice("AXIOM_AI_PROVIDER", "off", AI_PROVIDERS),
@@ -229,6 +237,10 @@ class Settings:
             raise ValueError("AXIOM_WORKER_POOL must be 1-64 of a-z, 0-9, '_' or '-'")
         if self.job_sandbox == "required" and self.job_isolation != "process":
             raise ValueError("AXIOM_JOB_SANDBOX=required needs AXIOM_JOB_ISOLATION=process")
+        if self.job_cgroup == "required" and self.job_isolation != "process":
+            raise ValueError("AXIOM_JOB_CGROUP=required needs AXIOM_JOB_ISOLATION=process")
+        if self.job_cgroup not in JOB_CGROUP_MODES:
+            raise ValueError(f"AXIOM_JOB_CGROUP must be one of: {', '.join(JOB_CGROUP_MODES)}")
         if self.metrics_token is not None and len(self.metrics_token) < 32:
             raise ValueError("AXIOM_METRICS_TOKEN must be at least 32 characters")
         if not self.server_mode:
