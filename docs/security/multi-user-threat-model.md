@@ -75,6 +75,27 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 | The runner is pointed at, or takes over, a cgroup it should not manage | `AXIOM_JOB_CGROUP_ROOT` must be absolute, under the cgroup2 mount, delegated and empty; a shared, root or v1 cgroup is refused; job cgroup names are generated from job ids only | `tests/unit/test_job_cgroups.py` |
 | Jobs left running after timeout or cancellation keep using memory or CPU | `cgroup.kill` stops the job's whole process tree, then the cgroup is removed | same integration test |
 
+## Threats and controls (ADR-019, rate limits)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| One signed-in user (or a stolen session) floods the API or starts endless jobs, uploads and queries | token bucket per user for reads and for writes; `429 rate_limited` with `Retry-After` | `test_each_user_has_a_write_and_a_read_budget` |
+| Sign-in is driven in a loop to exhaust the provider or the login state table | token bucket per client address on `/auth/login` and `/auth/callback` | `test_signin_is_limited_per_client_address` |
+| Repeated forged or failed sign-in responses (guessing, replay) | after `AXIOM_SIGNIN_LOCKOUT_FAILURES` failures within the window, the address is refused for `AXIOM_SIGNIN_LOCKOUT_MINUTES`; cancelling at the provider does not count | `test_failed_signins_lock_the_address_out`, `test_cancelling_at_the_provider_is_not_a_failure` |
+| A client forges its address to dodge limits or lock others out | the browser cannot send `X-Axiom-Client-IP` (dropped by the web server; the API accepts it only with the service token); the web server takes the address added by the outermost trusted proxy, never entries the client wrote; the shared key for unknown addresses is never locked out; IPv6 is limited per /64 | `policy.test.ts` (client address), `tests/unit/test_ratelimit.py` |
+| Spoofed addresses exhaust the limiter's memory | at most 50,000 keys per table, least recently used dropped | `test_bucket_memory_is_bounded` |
+| Logs collect client addresses | lock-outs are logged with a hashed address only | `test_redacted_keys_do_not_reveal_the_address` |
+
+## Threats and controls (ADR-020, backup encryption)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| A stolen or leaked backup exposes all project data | the signed archive is encrypted (X25519 + HKDF-SHA256, AES-256-GCM in 64 KiB chunks) for a recipient whose private key is not on the server | `test_encrypted_backup_round_trip_and_fail_closed` (no zip readable without the key) |
+| A compromised backup host decrypts old backups | hosts hold only the public key; every file has a fresh ephemeral key | `test_each_file_gets_a_fresh_key` |
+| An encrypted backup is altered, truncated, reordered or extended | per-chunk authentication with the chunk number and a last-chunk flag in the nonce; the header is bound as associated data; nothing is restored unless all of it authenticates | `test_tampering_truncation_reordering_and_extension_are_detected`, `test_header_changes_are_detected` |
+| Backups are silently written unencrypted | `AXIOM_BACKUP_ENCRYPTION=required` refuses before any work | `test_required_encryption_without_a_recipient_writes_nothing` |
+| The wrong key is used, or the private key is overwritten | the recipient key id is checked first; `backup-keygen` never overwrites and writes owner-only files | `test_a_different_key_cannot_decrypt`, `test_identity_files_are_private_and_never_overwritten` |
+
 ## Threats and controls (P8.4, connectors and secrets)
 
 | Threat | Control | Test |
@@ -106,7 +127,7 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 
 ## Open items (must be closed before an internet deployment)
 
-1. **Backup archives are not encrypted by Axiom** and contain all project data; keep them on encrypted media with restricted access. Database storage encryption is the database operator's job. Server-side encryption has been checked against a stub only.
+1. **Backup encryption** (closed for the archive by ADR-020 when `AXIOM_BACKUP_ENCRYPTION=required`): archives are encrypted for an offline X25519 key. Open: unencrypted archives are still possible with `auto` and no recipient; custody of the private key is the operator's; verify and restore write a temporary plaintext copy; database storage encryption is the database operator's job; S3 server-side encryption has been checked against a stub only.
 2. **Worker isolation limits (P8.3):**
    - All pools share one database role and one bucket. A compromised job can read every project's metadata and artifact content with those credentials; the project scope runs inside the job and does not stop that. Per-pool database roles with row-level security and per-pool bucket credentials are not implemented.
    - Pools are only as separate as the operator makes them: separate OS users (or hosts) and separate `AXIOM_HOME` per pool.
@@ -119,7 +140,7 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
    - A connector job can reach any host on the source's port. Landlock filters ports, not addresses; the address check runs inside the job.
    - The secrets key protects stored secrets only while it is kept apart from the database and backups.
    - No change data capture: incremental loads do not see deleted rows.
-4. **Rate limiting** of sign-in and API requests, and account lock-out, are not implemented; rely on the identity provider and reverse proxy for now.
+4. **Rate limiting** (partly closed by ADR-019): Axiom limits each signed-in user and each client address on sign-in, and locks an address out after repeated failed sign-ins. Open: the limits are per API process (several processes multiply them); unauthenticated requests other than sign-in are limited only by the reverse proxy; account lock-out is the identity provider's job; without `AXIOM_TRUSTED_PROXY_HOPS` all clients share one sign-in budget.
 5. **Audit integrity against the operator:** the hash chain detects edits but an operator can rewrite the whole chain. Forwarding events to an external append-only store is not implemented.
 6. **Audit completeness:** events for allowed changes are written after the change commits; a crash in between loses the event (failures are logged).
 7. **Single sign-out** at the provider and back-channel logout are not implemented.

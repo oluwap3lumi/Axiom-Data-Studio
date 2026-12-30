@@ -31,6 +31,8 @@ def _list(name: str) -> tuple[str, ...]:
 AI_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 JOB_SANDBOX_MODES = ("auto", "required", "off")
 JOB_CGROUP_MODES = ("auto", "required", "off")
+RATE_LIMIT_MODES = ("auto", "on", "off")
+BACKUP_ENCRYPTION_MODES = ("auto", "required", "off")
 POOL_NAME = r"[a-z0-9][a-z0-9_-]{0,63}"
 
 
@@ -131,6 +133,17 @@ class Settings:
     log_level: str = "INFO"
     # Bearer token for /api/v1/metrics; unset: the endpoint does not exist (404).
     metrics_token: str | None = field(default=None, repr=False)
+    # ADR-019 rate limits: "auto" = on in server mode, off in local mode (one user).
+    # ADR-020 encrypted backups: the recipient's X25519 public key (base64). "auto" encrypts
+    # when a recipient is set; "required" refuses to write an unencrypted backup.
+    backup_recipient: str | None = None
+    backup_encryption: str = "auto"
+    rate_limit: str = "auto"
+    rate_limit_reads_per_minute: int = 600
+    rate_limit_writes_per_minute: int = 120
+    rate_limit_signin_per_minute: int = 20
+    signin_lockout_failures: int = 10
+    signin_lockout_minutes: int = 15
     # P8.5 signatures: Ed25519 private key (32-byte seed, base64); unset: a key file under
     # home/secrets is created on first use. Earlier public keys still accepted when verifying.
     signing_key: str | None = field(default=None, repr=False)
@@ -219,6 +232,14 @@ class Settings:
             log_format=_choice("AXIOM_LOG_FORMAT", "auto", ("auto", "json", "text")),
             log_level=_choice("AXIOM_LOG_LEVEL", "INFO", ("DEBUG", "INFO", "WARNING", "ERROR")),
             metrics_token=os.environ.get("AXIOM_METRICS_TOKEN") or None,
+            backup_recipient=os.environ.get("AXIOM_BACKUP_RECIPIENT") or None,
+            backup_encryption=_choice("AXIOM_BACKUP_ENCRYPTION", "auto", BACKUP_ENCRYPTION_MODES),
+            rate_limit=_choice("AXIOM_RATE_LIMIT", "auto", RATE_LIMIT_MODES),
+            rate_limit_reads_per_minute=_int("AXIOM_RATE_LIMIT_READS_PER_MINUTE", 600),
+            rate_limit_writes_per_minute=_int("AXIOM_RATE_LIMIT_WRITES_PER_MINUTE", 120),
+            rate_limit_signin_per_minute=_int("AXIOM_RATE_LIMIT_SIGNIN_PER_MINUTE", 20),
+            signin_lockout_failures=_int("AXIOM_SIGNIN_LOCKOUT_FAILURES", 10),
+            signin_lockout_minutes=_int("AXIOM_SIGNIN_LOCKOUT_MINUTES", 15),
             signing_key=os.environ.get("AXIOM_SIGNING_KEY") or None,
             # Base64 is case-sensitive: not parsed with _list (which lowercases).
             signing_trusted_keys=tuple(
@@ -241,6 +262,22 @@ class Settings:
             raise ValueError("AXIOM_JOB_CGROUP=required needs AXIOM_JOB_ISOLATION=process")
         if self.job_cgroup not in JOB_CGROUP_MODES:
             raise ValueError(f"AXIOM_JOB_CGROUP must be one of: {', '.join(JOB_CGROUP_MODES)}")
+        if self.backup_encryption not in BACKUP_ENCRYPTION_MODES:
+            raise ValueError(
+                f"AXIOM_BACKUP_ENCRYPTION must be one of: {', '.join(BACKUP_ENCRYPTION_MODES)}"
+            )
+        if self.rate_limit not in RATE_LIMIT_MODES:
+            raise ValueError(f"AXIOM_RATE_LIMIT must be one of: {', '.join(RATE_LIMIT_MODES)}")
+        for name, value in (
+            ("AXIOM_RATE_LIMIT_READS_PER_MINUTE", self.rate_limit_reads_per_minute),
+            ("AXIOM_RATE_LIMIT_WRITES_PER_MINUTE", self.rate_limit_writes_per_minute),
+            ("AXIOM_RATE_LIMIT_SIGNIN_PER_MINUTE", self.rate_limit_signin_per_minute),
+            ("AXIOM_SIGNIN_LOCKOUT_MINUTES", self.signin_lockout_minutes),
+        ):
+            if value < 1:
+                raise ValueError(f"{name} must be at least 1")
+        if self.signin_lockout_failures < 0:
+            raise ValueError("AXIOM_SIGNIN_LOCKOUT_FAILURES must be 0 (off) or more")
         if self.metrics_token is not None and len(self.metrics_token) < 32:
             raise ValueError("AXIOM_METRICS_TOKEN must be at least 32 characters")
         if not self.server_mode:

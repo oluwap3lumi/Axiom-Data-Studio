@@ -24,6 +24,11 @@ member paths and the manifest, verifies every checksum, checks SQLite integrity,
 schema if the backup is older, checks that every referenced blob exists, stores the blobs
 (uploading them when an object store is configured), then writes metadata. A new service token is
 generated on first start.
+
+Encryption (ADR-020, :mod:`axiom_api.backup_crypto`): with ``AXIOM_BACKUP_RECIPIENT`` set,
+the finished, signed archive is encrypted for that X25519 public key before it is published;
+``AXIOM_BACKUP_ENCRYPTION=required`` refuses to write an unencrypted backup. Verify and
+restore decrypt with the private key (``--identity``); plaintext archives still work.
 """
 
 from __future__ import annotations
@@ -36,13 +41,16 @@ import shutil
 import sqlite3
 import tempfile
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from sqlalchemy import Connection, Engine, Table, create_engine, inspect, select, update
 
-from axiom_api import __version__, signing
+from axiom_api import __version__, backup_crypto, signing
 from axiom_api.objectstore import remote_for
 from axiom_api.persistence.db import WRITE_LOCK_KEY, engine_for, make_engine
 from axiom_api.persistence.migrate import current_revision, head_revision, upgrade
@@ -97,6 +105,7 @@ class BackupReport:
     files: int
     bytes: int
     counts: dict[str, int]
+    encrypted_for: str | None = None  # recipient key id when the archive is encrypted
 
 
 def _sha256(path: Path) -> str:
@@ -206,6 +215,7 @@ def create_backup(settings: Settings, out: Path) -> BackupReport:
     """
     home = settings.home
     postgres = bool(settings.database_url)
+    recipient = _recipient(settings)
     if not postgres and not (home / DB_NAME).exists():
         raise EngineError("no_workspace", "No Axiom metadata database found in the workspace.")
     store = LocalArtifactStore(home, remote_for(settings))
@@ -280,9 +290,56 @@ def create_backup(settings: Settings, out: Path) -> BackupReport:
                 }
             )
             zf.writestr(signing.BACKUP_MEMBER, json.dumps(envelope, indent=2, sort_keys=True))
+        encrypted_for = None
+        if recipient is not None:
+            sealed = Path(tmp) / "backup.enc"
+            encrypted_for = backup_crypto.encrypt_file(partial, sealed, recipient)["recipient"]
+            partial.unlink()  # no plaintext copy is left next to the published archive
+            partial = sealed
         partial.replace(out)  # atomic publish of the finished archive
     total = sum(int(f["size"]) for f in files)
-    return BackupReport(out, manifest["schema_revision"], len(files), total, manifest["counts"])
+    return BackupReport(
+        out, manifest["schema_revision"], len(files), total, manifest["counts"], encrypted_for
+    )
+
+
+def _recipient(settings: Settings) -> X25519PublicKey | None:
+    """Fail closed before any work: required encryption without a recipient is an error."""
+    mode = settings.backup_encryption
+    if mode == "off":
+        return None
+    if not settings.backup_recipient:
+        if mode == "required":
+            raise EngineError(
+                "backup_encryption_required",
+                "AXIOM_BACKUP_ENCRYPTION=required, but AXIOM_BACKUP_RECIPIENT is not set.",
+            )
+        return None
+    return backup_crypto.load_recipient(settings.backup_recipient)
+
+
+@contextmanager
+def plaintext_archive(
+    archive: Path, identity: X25519PrivateKey | None, workdir: Path
+) -> Iterator[Path]:
+    """The archive itself, or a decrypted copy in ``workdir`` removed afterwards."""
+    if not backup_crypto.is_encrypted(archive):
+        yield archive
+        return
+    if identity is None:
+        header = backup_crypto.read_header(archive)
+        raise EngineError(
+            "backup_key_required",
+            "This backup is encrypted; give the private key with --identity "
+            f"(recipient {str(header.get('recipient'))[:16]}).",
+        )
+    tmp = Path(tempfile.mkdtemp(dir=workdir, prefix=".axiom-decrypt-"))
+    try:
+        plain = tmp / "backup.zip"
+        backup_crypto.decrypt_file(archive, plain, identity)
+        yield plain
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _read_manifest(zf: zipfile.ZipFile) -> dict[str, Any]:
@@ -317,11 +374,27 @@ def _check_signature(zf: zipfile.ZipFile, trusted: dict[str, bytes] | None) -> d
     return {"signed": True, **verdict.as_dict(), "content_matches": True}
 
 
-def verify_backup(archive: Path, trusted: dict[str, bytes] | None = None) -> dict[str, Any]:
+def verify_backup(
+    archive: Path,
+    trusted: dict[str, bytes] | None = None,
+    identity: X25519PrivateKey | None = None,
+) -> dict[str, Any]:
     """Validate member names, the signature (if any) and every checksum without extracting.
 
-    The returned manifest carries a ``signature`` entry (signed, verified, key_trusted, ...).
+    The returned manifest carries a ``signature`` entry (signed, verified, key_trusted, ...)
+    and ``encrypted_for`` (the recipient key id, or None). An encrypted archive is decrypted
+    into a temporary file next to it (``identity`` required) and checked in full.
     """
+    encrypted_for = None
+    if backup_crypto.is_encrypted(archive):
+        encrypted_for = backup_crypto.read_header(archive).get("recipient")
+    with plaintext_archive(archive, identity, archive.parent) as plain:
+        manifest = _verify_plain(plain, trusted)
+    manifest["encrypted_for"] = encrypted_for
+    return manifest
+
+
+def _verify_plain(archive: Path, trusted: dict[str, bytes] | None) -> dict[str, Any]:
     with zipfile.ZipFile(archive) as zf:
         manifest = _read_manifest(zf)
         manifest["signature"] = _check_signature(zf, trusted)
@@ -349,7 +422,9 @@ def verify_backup(archive: Path, trusted: dict[str, bytes] | None = None) -> dic
     return manifest
 
 
-def restore_backup(archive: Path, settings: Settings) -> dict[str, Any]:
+def restore_backup(
+    archive: Path, settings: Settings, identity: X25519PrivateKey | None = None
+) -> dict[str, Any]:
     """Restore into an empty workspace directory (and, in server mode, an empty database).
 
     Order: verify the archive, check the metadata file, store every blob (uploaded to the
@@ -366,53 +441,65 @@ def restore_backup(archive: Path, settings: Settings) -> dict[str, Any]:
             raise EngineError(
                 "restore_target_not_empty", "Restore only into an empty metadata database."
             )
-        manifest = verify_backup(archive, signing.trusted_keys(settings))
+        if backup_crypto.is_encrypted(archive) and identity is None:
+            with plaintext_archive(archive, None, home):  # raises backup_key_required
+                pass
         home.mkdir(parents=True, exist_ok=True)
-        staging = Path(tempfile.mkdtemp(dir=home, prefix=".restore-"))
-        try:
-            with zipfile.ZipFile(archive) as zf:
-                for meta in manifest["files"]:
-                    target = staging / meta["path"]
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    with zf.open(meta["path"]) as src, target.open("wb") as dst:
-                        shutil.copyfileobj(src, dst, _CHUNK)
-            con = sqlite3.connect(staging / DB_NAME)
-            try:
-                if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                    raise EngineError(
-                        "backup_corrupt", "The metadata database failed its integrity check."
-                    )
-                locators = {r[0] for r in con.execute("SELECT DISTINCT locator FROM artifacts")}
-            finally:
-                con.close()
-            missing = [loc for loc in locators if not (staging / loc).is_file()]
-            if missing:
-                raise EngineError(
-                    "backup_incomplete", f"{len(missing)} referenced artifact(s) are missing."
-                )
-            if engine is None:
-                for item in staging.iterdir():
-                    item.replace(home / item.name)
-                engine = make_engine(home / DB_NAME)
-                upgrade(engine)  # bring an older backup up to the current schema
-            else:
-                store = LocalArtifactStore(home, remote_for(settings))
-                for meta in manifest["files"]:
-                    if meta["path"] != DB_NAME:
-                        store.commit_file(staging / meta["path"])
-                snapshot = _plain_sqlite(staging / DB_NAME)
-                try:
-                    upgrade(snapshot)  # older backups first reach the current schema
-                    upgrade(engine)
-                    with snapshot.connect() as src, engine.begin() as dst:
-                        dst.exec_driver_sql(f"SELECT pg_advisory_xact_lock({WRITE_LOCK_KEY})")
-                        copy_metadata(src, dst)
-                finally:
-                    snapshot.dispose()
-        finally:
-            shutil.rmtree(staging, ignore_errors=True)
+        with plaintext_archive(archive, identity, home) as plain:
+            manifest, engine = _restore_plain(plain, settings, home, engine)
         revision = current_revision(engine)
     finally:
         if engine is not None:
             engine.dispose()
     return {**manifest, "restored_schema_revision": revision}
+
+
+def _restore_plain(
+    archive: Path, settings: Settings, home: Path, engine: Engine | None
+) -> tuple[dict[str, Any], Engine]:
+    """The restore steps on a plaintext archive; returns the manifest and the metadata engine."""
+    manifest = _verify_plain(archive, signing.trusted_keys(settings))
+    staging = Path(tempfile.mkdtemp(dir=home, prefix=".restore-"))
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            for meta in manifest["files"]:
+                target = staging / meta["path"]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(meta["path"]) as src, target.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, _CHUNK)
+        con = sqlite3.connect(staging / DB_NAME)
+        try:
+            if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise EngineError(
+                    "backup_corrupt", "The metadata database failed its integrity check."
+                )
+            locators = {r[0] for r in con.execute("SELECT DISTINCT locator FROM artifacts")}
+        finally:
+            con.close()
+        missing = [loc for loc in locators if not (staging / loc).is_file()]
+        if missing:
+            raise EngineError(
+                "backup_incomplete", f"{len(missing)} referenced artifact(s) are missing."
+            )
+        if engine is None:
+            for item in staging.iterdir():
+                item.replace(home / item.name)
+            engine = make_engine(home / DB_NAME)
+            upgrade(engine)  # bring an older backup up to the current schema
+        else:
+            store = LocalArtifactStore(home, remote_for(settings))
+            for meta in manifest["files"]:
+                if meta["path"] != DB_NAME:
+                    store.commit_file(staging / meta["path"])
+            snapshot = _plain_sqlite(staging / DB_NAME)
+            try:
+                upgrade(snapshot)  # older backups first reach the current schema
+                upgrade(engine)
+                with snapshot.connect() as src, engine.begin() as dst:
+                    dst.exec_driver_sql(f"SELECT pg_advisory_xact_lock({WRITE_LOCK_KEY})")
+                    copy_metadata(src, dst)
+            finally:
+                snapshot.dispose()
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return manifest, engine

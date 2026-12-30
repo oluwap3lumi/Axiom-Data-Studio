@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  FORWARD_REQUEST_HEADERS,
+  clientAddress,
   evaluateRequest,
   forwardedCookies,
   safeLocation,
@@ -104,5 +106,41 @@ describe("server mode", () => {
     );
     expect(safeLocation("https://evil.example/", server)).toBeNull();
     expect(safeLocation("https://idp.example.org/", { publicUrl: null })).toBeNull();
+  });
+});
+
+describe("client address for rate limits (ADR-019)", () => {
+  it("takes the entry added by the outermost trusted proxy", () => {
+    expect(clientAddress("203.0.113.7", 1)).toBe("203.0.113.7");
+    expect(clientAddress("198.51.100.1, 203.0.113.7", 1)).toBe("203.0.113.7");
+    expect(clientAddress("198.51.100.1, 203.0.113.7, 10.0.0.2", 2)).toBe("203.0.113.7");
+    expect(clientAddress("2001:db8::1", 1)).toBe("2001:db8::1");
+  });
+
+  it("ignores entries a client could write and anything that is not an address", () => {
+    // A client sends "X-Forwarded-For: 1.2.3.4"; the proxy appends the real address.
+    expect(clientAddress("1.2.3.4, 203.0.113.7", 1)).toBe("203.0.113.7");
+    expect(clientAddress("203.0.113.7", 2)).toBeNull(); // fewer entries than trusted hops
+    expect(clientAddress("not-an-ip", 1)).toBeNull();
+    expect(clientAddress("203.0.113.7", 0)).toBeNull(); // no trusted proxy configured
+    expect(clientAddress(null, 1)).toBeNull();
+    expect(clientAddress("1.1.1.1,".repeat(1000), 1)).toBeNull(); // oversized header
+  });
+
+  it("is never forwarded from the browser", () => {
+    expect(FORWARD_REQUEST_HEADERS).not.toContain("x-axiom-client-ip");
+    expect(FORWARD_REQUEST_HEADERS).not.toContain("x-forwarded-for");
+  });
+
+  it("reads and validates AXIOM_TRUSTED_PROXY_HOPS", () => {
+    const env = {
+      AXIOM_AUTH: "oidc",
+      AXIOM_PUBLIC_URL: "https://axiom.example.org",
+      AXIOM_OIDC_ISSUER: "https://idp.example.org",
+    };
+    expect(serverConfig(env).trustedProxyHops).toBe(0);
+    expect(serverConfig({ ...env, AXIOM_TRUSTED_PROXY_HOPS: "1" }).trustedProxyHops).toBe(1);
+    expect(() => serverConfig({ ...env, AXIOM_TRUSTED_PROXY_HOPS: "-1" })).toThrow();
+    expect(() => serverConfig({ ...env, AXIOM_TRUSTED_PROXY_HOPS: "one" })).toThrow();
   });
 });

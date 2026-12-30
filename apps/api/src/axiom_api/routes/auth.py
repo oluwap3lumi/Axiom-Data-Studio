@@ -8,6 +8,7 @@ else cannot sign this browser in to their account (login CSRF).
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -22,10 +23,12 @@ from axiom_api.auth.oidc import Identity, random_token, sha256_hex
 from axiom_api.errors import ApiError
 from axiom_api.persistence.db import session_scope, utcnow
 from axiom_api.persistence.models import AuditEvent, AuthRequest, User, UserSession
+from axiom_api.ratelimit import CLIENT_HEADER, client_key, redact
 from axiom_api.routes.deps import AccessDep, PageParams
 from axiom_api.schemas import Page
 from axiom_api.state import AppState, get_session, get_state
 
+log = logging.getLogger("axiom.auth")
 router = APIRouter(tags=["auth"])
 StateDep = Annotated[AppState, Depends(get_state)]
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -143,6 +146,16 @@ def login(
 def _fail(
     state: AppState, request: Request, reason: str, user_id: str | None = None
 ) -> RedirectResponse:
+    limiter = state.rate_limiter
+    if limiter is not None and reason != "cancelled":  # the user chose to cancel: no attack
+        client = client_key(request.headers.get(CLIENT_HEADER))
+        if limiter.signin_failed(client):
+            log.warning(
+                "sign-in lock-out started",
+                extra={
+                    "fields": {"client": redact(client), "minutes": limiter.limits.lockout_minutes}
+                },
+            )
     audit.record(
         state.sessions,
         audit.Event(

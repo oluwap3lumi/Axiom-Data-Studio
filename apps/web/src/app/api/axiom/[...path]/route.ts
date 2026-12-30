@@ -3,10 +3,12 @@
 import type { NextRequest } from "next/server";
 
 import {
+  CLIENT_IP_HEADER,
   CSRF_HEADER,
   FORWARD_REQUEST_HEADERS,
   FORWARD_RESPONSE_HEADERS,
   type ServerConfig,
+  clientAddress,
   evaluateRequest,
   forwardedCookies,
   safeLocation,
@@ -58,6 +60,13 @@ async function proxy(request: NextRequest, ctx: Ctx): Promise<Response> {
   if (config().publicUrl) {
     const cookies = forwardedCookies(request.headers.get("cookie"));
     if (cookies) headers.set("cookie", cookies);
+    // ADR-019: per-client sign-in limits. Never forwarded from the browser (not in
+    // FORWARD_REQUEST_HEADERS); derived from the trusted proxies' X-Forwarded-For only.
+    const client = clientAddress(
+      request.headers.get("x-forwarded-for"),
+      config().trustedProxyHops ?? 0,
+    );
+    if (client) headers.set(CLIENT_IP_HEADER, client);
   }
 
   let upstream: Response;

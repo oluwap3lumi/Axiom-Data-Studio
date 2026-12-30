@@ -9,6 +9,8 @@
 // Axiom's own session and sign-in cookies upstream and passes Set-Cookie/Location back.
 // See docs/security/multi-user-threat-model.md.
 
+import { isIP } from "node:net";
+
 export const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
 export const CSRF_HEADER = "x-axiom-csrf";
 export const ALLOWED_METHODS = new Set(["GET", "POST"]);
@@ -30,11 +32,16 @@ export const FORWARD_COOKIES = new Set(["axiom_session", "__Host-axiom_session",
 // The provider sends the browser back here with a cross-site top-level GET.
 export const CROSS_SITE_GET_PATHS = new Set(["/api/v1/auth/callback"]);
 
+// ADR-019: the client address sent to the API (which accepts it only with the service token).
+export const CLIENT_IP_HEADER = "x-axiom-client-ip";
+
 export interface ServerConfig {
   /** Public origin, e.g. https://axiom.example.org; null in local mode. */
   publicUrl: URL | null;
   /** The identity provider's issuer URL: the only off-site redirect the BFF passes on. */
   issuer?: URL | null;
+  /** Reverse proxies in front of this server that append to X-Forwarded-For (0 = none). */
+  trustedProxyHops?: number;
 }
 
 /** Read server-mode settings from the environment (null publicUrl = local mode). */
@@ -44,7 +51,28 @@ export function serverConfig(env: Record<string, string | undefined>): ServerCon
   if (!raw) throw new Error("AXIOM_PUBLIC_URL is required when AXIOM_AUTH=oidc");
   const issuer = env.AXIOM_OIDC_ISSUER;
   if (!issuer) throw new Error("AXIOM_OIDC_ISSUER is required when AXIOM_AUTH=oidc");
-  return { publicUrl: new URL(raw), issuer: new URL(issuer) };
+  const hopsRaw = env.AXIOM_TRUSTED_PROXY_HOPS ?? "0";
+  const hops = Number(hopsRaw);
+  if (!/^\d+$/.test(hopsRaw) || hops > 10) {
+    throw new Error("AXIOM_TRUSTED_PROXY_HOPS must be a whole number from 0 to 10");
+  }
+  return { publicUrl: new URL(raw), issuer: new URL(issuer), trustedProxyHops: hops };
+}
+
+/**
+ * The client's address from X-Forwarded-For, counting `hops` trusted proxies from the right
+ * (each appends the address it received the request from). Entries further left can be
+ * written by the client and are never used. Null when it cannot be determined.
+ */
+export function clientAddress(forwardedFor: string | null, hops: number): string | null {
+  if (hops < 1 || !forwardedFor || forwardedFor.length > 4096) return null;
+  const entries = forwardedFor
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (entries.length < hops) return null;
+  const candidate = entries[entries.length - hops] ?? "";
+  return isIP(candidate) ? candidate : null;
 }
 
 /** Keep only Axiom's own cookies from a Cookie header; null if none remain. */

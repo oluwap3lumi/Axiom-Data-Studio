@@ -25,6 +25,7 @@ from axiom_api.observability import AUDIT_FAILURES, gauge
 from axiom_api.persistence.db import utcnow
 from axiom_api.persistence.migrate import current_revision, head_revision
 from axiom_api.persistence.models import Job
+from axiom_api.ratelimit import RATE_LIMITED, SIGNIN_LOCKOUTS
 from axiom_api.security import token_matches
 from axiom_api.state import AppState, get_state
 
@@ -153,6 +154,7 @@ def metrics(request: Request, authorization: Annotated[str | None, Header()] = N
     lines = gauge("axiom_info", "Axiom version and configuration.", [(info, 1.0)])
     lines += state.http_metrics.render()
     lines += AUDIT_FAILURES.render()
+    lines += RATE_LIMITED.render() + SIGNIN_LOCKOUTS.render()
     lines += _job_lines(state)
     return Response(
         "\n".join(lines) + "\n",

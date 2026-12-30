@@ -24,7 +24,8 @@ browser ──TLS──► reverse proxy (TLS, HSTS, rate limits)
 
 - **TLS.** TLS 1.2 or later with a certificate for `AXIOM_PUBLIC_URL`. The URL must be `https://` off this computer; Axiom then sets `__Host-` cookies with `Secure`.
 - **HSTS.** Send `Strict-Transport-Security: max-age=31536000` (add `includeSubDomains` only if every subdomain is HTTPS). Axiom does not send it, because it cannot know that TLS terminates in front of it.
-- **Rate limits.** Limit `/auth/*`, uploads and SQL. Axiom has no rate limiting (threat model open item 4).
+- **Client address.** Append the client's address to `X-Forwarded-For` (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and set `AXIOM_TRUSTED_PROXY_HOPS` on the web server to the number of proxies that do so (usually 1). Axiom uses only the entry added by the outermost trusted proxy; entries the client wrote are ignored. With 0, all clients share one sign-in budget and nobody is locked out.
+- **Rate limits.** Axiom limits each signed-in user (`AXIOM_RATE_LIMIT_READS_PER_MINUTE`, `..._WRITES_PER_MINUTE`) and each client address on sign-in, and locks an address out after `AXIOM_SIGNIN_LOCKOUT_FAILURES` failed sign-ins (ADR-019). These limits are per API process. Also limit requests per address at the proxy (for example nginx `limit_req` on `/api/` and stricter on `/api/axiom/auth/`), which also covers unauthenticated floods. Lock *accounts* in the identity provider (Keycloak: Brute Force Detection), because Axiom never sees passwords.
 - **Body size.** Keep the proxy's body limit at or below `AXIOM_MAX_UPLOAD_BYTES`.
 - **Paths not to expose.**
   - Do not proxy `/api/v1/metrics` to the internet. Scrape it from inside the network, with its token.
@@ -88,13 +89,26 @@ The scheduler should run on one API host only (`AXIOM_SCHEDULER`). Occurrences a
 | `AXIOM_METRICS_TOKEN` | env, shared with the scraper | generate a new one |
 | database and S3 credentials | env | rotate at the provider |
 
-`axiom-admin backup` archives contain project data but **none** of these. Backups are signed (`manifest.sig.json`) but not encrypted; store them on encrypted, access-controlled media (threat model open item 1). Test a restore regularly:
+`axiom-admin backup` archives contain project data but **none** of these. Backups are signed (`manifest.sig.json`) and, with a recipient key, encrypted (ADR-020).
+
+Encryption keys:
+- **Create the key pair once, on an offline or administrator machine:** `axiom-admin backup-keygen backup-identity.key`. It prints the public key and writes the private key with owner-only permissions.
+- **On backup hosts:** set `AXIOM_BACKUP_RECIPIENT=<public key>` and `AXIOM_BACKUP_ENCRYPTION=required`. They can then encrypt but never decrypt, so a compromised host cannot read earlier backups.
+- **Keep the private key offline**, in two places, for example a password manager and a sealed copy. **Without it, encrypted backups cannot be restored.**
+
+| Key | Where | If lost |
+|---|---|---|
+| backup identity (private key) | offline, never on servers | encrypted backups cannot be restored; create a new pair and take a new backup at once |
+
+Test a restore regularly, on a machine that may hold the private key for the duration of the test:
 
 ```bash
-axiom-admin backup /backups/axiom-$(date +%F).zip
-axiom-admin verify /backups/axiom-$(date +%F).zip --require-signature
-AXIOM_DATABASE_URL=<empty database> axiom-admin restore /backups/axiom-….zip --home /tmp/restore-test
+axiom-admin backup /backups/axiom-$(date +%F).zip.enc
+axiom-admin verify /backups/axiom-$(date +%F).zip.enc --identity backup-identity.key --require-signature
+AXIOM_DATABASE_URL=<empty database> axiom-admin restore /backups/axiom-….zip.enc --identity backup-identity.key --home /tmp/restore-test
 ```
+
+Verify and restore decrypt into a temporary file: next to the archive for verify, inside the restore target for restore. The temporary file is removed afterwards, and a damaged or altered file is rejected before any of it is used. Still keep backups on access-controlled storage: encryption hides content, not the fact or size of a backup.
 
 ## Monitoring
 
@@ -167,6 +181,7 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 ## Checklist before a team deployment
 
 - [ ] HTTPS `AXIOM_PUBLIC_URL`, proxy with TLS, HSTS and rate limits; `/metrics` not exposed
+- [ ] proxy appends to `X-Forwarded-For`; `AXIOM_TRUSTED_PROXY_HOPS` set on the web server; brute-force protection on in the identity provider
 - [ ] OIDC client registered; `AXIOM_OIDC_ALLOWED_DOMAINS` and `AXIOM_ADMIN_EMAILS` set
 - [ ] PostgreSQL with TLS (`AXIOM_DATABASE_CA_FILE` if private CA), its own role, encrypted storage, backups
 - [ ] S3 bucket private, with server-side encryption (`AXIOM_S3_SSE`), versioning or object lock if required
@@ -174,7 +189,8 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 - [ ] runners on Linux, `AXIOM_JOB_SANDBOX=required`, one OS user and `AXIOM_HOME` per pool, `TasksMax`/`MemoryMax` set
 - [ ] runners with `Delegate=memory` and `AXIOM_JOB_CGROUP=required`; the start-up log shows `enforcement=hard: cgroup v2`
 - [ ] JSON logs collected; metrics scraped; the alerts above configured
-- [ ] scheduled `axiom-admin backup` + `verify --require-signature`, and a tested restore
+- [ ] scheduled `axiom-admin backup` with `AXIOM_BACKUP_ENCRYPTION=required` + `verify --identity … --require-signature`, and a tested restore
+- [ ] backup identity (private key) created offline, stored in two places, and never on a server
 - [ ] scheduled `axiom-admin audit-verify`
 - [ ] load test run on the target hardware with the expected number of users (`scripts/load_test.py`)
 - [ ] open items in the multi-user threat model reviewed and each one closed or accepted in writing

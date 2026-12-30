@@ -38,7 +38,7 @@ from axiom_api.routes import (
     sql,
     workflows,
 )
-from axiom_api.routes.deps import authorize, require_token
+from axiom_api.routes.deps import authorize, rate_limit, require_token
 from axiom_api.settings import LOOPBACK_HOSTS, Settings
 from axiom_api.state import AppState
 
@@ -97,7 +97,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
 
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(ops.router, prefix=API_PREFIX)  # own checks: readiness, metrics token
-    guards = [Depends(require_token), Depends(authorize)]
+    guards = [Depends(require_token), Depends(authorize), Depends(rate_limit)]
     for module in (
         auth,
         members,

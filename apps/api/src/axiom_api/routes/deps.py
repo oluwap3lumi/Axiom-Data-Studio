@@ -18,6 +18,7 @@ from axiom_api.auth.access import (
 )
 from axiom_api.errors import ApiError
 from axiom_api.persistence.db import begin_session, session_scope
+from axiom_api.ratelimit import CLIENT_HEADER, client_key, retry_after
 from axiom_api.security import token_matches
 from axiom_api.state import get_state
 
@@ -31,6 +32,40 @@ def require_token(request: Request, authorization: Annotated[str | None, Header(
         presented = authorization.removeprefix("Bearer ").strip()
     if not token_matches(presented, expected):
         raise ApiError(401, "unauthorized", "A valid service token is required.")
+
+
+SIGNIN_ROUTES = frozenset({"GET /auth/login", "GET /auth/callback"})
+
+
+def rate_limit(request: Request) -> None:
+    """ADR-019: runs after ``authorize``. Sign-in routes are limited per client address
+    (with lock-out after failed sign-ins); everything a signed-in user does, per user."""
+    limiter = get_state(request).rate_limiter
+    if limiter is None:
+        return
+    access: Access | None = getattr(request.state, "access", None)
+    key = route_key(request)
+    if key in SIGNIN_ROUTES:
+        refused = limiter.check_signin(client_key(request.headers.get(CLIENT_HEADER)))
+        if refused is not None:
+            reason, wait = refused
+            message = (
+                "Too many failed sign-ins from this address. Try again later."
+                if reason == "locked_out"
+                else "Too many sign-in attempts. Try again shortly."
+            )
+            raise ApiError(429, reason, message, headers={"Retry-After": retry_after(wait)})
+        return
+    if access is None or access.principal.local or access.principal.user_id is None:
+        return
+    user_wait = limiter.check_user(access.principal.user_id, write=request.method != "GET")
+    if user_wait is not None:
+        raise ApiError(
+            429,
+            "rate_limited",
+            "Too many requests. Try again shortly.",
+            headers={"Retry-After": retry_after(user_wait)},
+        )
 
 
 def authorize(request: Request) -> None:

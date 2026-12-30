@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from axiom_api import backup_crypto, signing
 from axiom_api.admin import main as admin
 from axiom_api.backup import create_backup, restore_backup, verify_backup
 from axiom_api.main import create_app
@@ -163,3 +164,101 @@ def test_admin_cli(
         monkeypatch.setenv(name, value)
     assert admin(["restore", str(archive), "--home", str(tmp_path / "r")]) == 0
     assert admin(["restore", str(archive), "--home", str(tmp_path / "r")]) == 2  # not empty now
+
+
+def test_encrypted_backup_round_trip_and_fail_closed(
+    client: TestClient, runner: Runner, settings: Settings, tmp_path: Path
+) -> None:
+    """ADR-020: the published archive is ciphertext for the recipient; verify and restore
+    need the private key; a wrong key or a damaged file is refused; restore matches."""
+    ids = _populate(client, runner)
+    before = _snapshot(client, ids)
+    id_file = tmp_path / "identity.key"
+    public = backup_crypto.generate_identity(id_file)
+    identity = backup_crypto.load_identity(id_file)
+    enc_settings = replace(settings, backup_recipient=public, backup_encryption="required")
+
+    archive = tmp_path / "backup.zip.enc"
+    report = create_backup(enc_settings, archive)
+    assert report.encrypted_for == backup_crypto.key_id(
+        backup_crypto.load_recipient(public).public_bytes_raw()
+    )
+    assert backup_crypto.is_encrypted(archive)
+    assert not zipfile.is_zipfile(archive)
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("backup")) == [
+        "backup.zip.enc"
+    ]  # no plaintext copy left beside it
+
+    with pytest.raises(EngineError) as no_key:
+        verify_backup(archive)
+    assert no_key.value.code == "backup_key_required"
+    other = tmp_path / "other.key"
+    backup_crypto.generate_identity(other)
+    with pytest.raises(EngineError) as wrong:
+        verify_backup(archive, identity=backup_crypto.load_identity(other))
+    assert wrong.value.code == "backup_wrong_key"
+    manifest = verify_backup(archive, signing.trusted_keys(settings), identity)
+    assert manifest["encrypted_for"] == report.encrypted_for
+    assert manifest["signature"]["verified"] is True  # the inner archive is still signed
+    assert not any(p.name.startswith(".axiom-decrypt-") for p in tmp_path.iterdir())
+
+    damaged = tmp_path / "damaged.enc"
+    raw = bytearray(archive.read_bytes())
+    raw[-100] ^= 1
+    damaged.write_bytes(bytes(raw))
+    with pytest.raises(EngineError) as bad:
+        verify_backup(damaged, identity=identity)
+    assert bad.value.code == "backup_corrupt"
+
+    restored = _target(settings, tmp_path / "restored")
+    with pytest.raises(EngineError) as needs_key:
+        restore_backup(archive, restored)
+    assert needs_key.value.code == "backup_key_required"
+    assert not (tmp_path / "restored").exists() or not any((tmp_path / "restored").iterdir())
+    restore_backup(archive, restored, identity)
+    assert not any(p.name.startswith(".axiom-decrypt-") for p in (tmp_path / "restored").iterdir())
+    state = AppState.build(restored)
+    with TestClient(
+        create_app(restored, state), headers={"Authorization": f"Bearer {TOKEN}"}
+    ) as c2:
+        assert _snapshot(c2, ids) == before
+
+
+def test_required_encryption_without_a_recipient_writes_nothing(
+    settings: Settings, tmp_path: Path
+) -> None:
+    archive = tmp_path / "never.zip"
+    with pytest.raises(EngineError) as exc:
+        create_backup(replace(settings, backup_encryption="required"), archive)
+    assert exc.value.code == "backup_encryption_required"
+    assert not archive.exists()
+
+
+def test_admin_cli_encrypted(
+    client: TestClient,
+    runner: Runner,
+    settings: Settings,
+    tmp_path: Path,
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _populate(client, runner)
+    id_file = tmp_path / "identity.key"
+    assert admin(["backup-keygen", str(id_file)]) == 0
+    public = json.loads(capsys.readouterr().out)["public_key"]
+    assert admin(["backup-keygen", str(id_file)]) == 2  # never overwrites a key
+    for name, value in server_storage.env_for(settings).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("AXIOM_BACKUP_RECIPIENT", public)
+    monkeypatch.setenv("AXIOM_BACKUP_ENCRYPTION", "required")
+    archive = tmp_path / "cli.zip.enc"
+    assert admin(["backup", str(archive), "--home", str(settings.home)]) == 0
+    assert json.loads(capsys.readouterr().out)["encrypted_for"]
+    assert admin(["verify", str(archive)]) == 2  # encrypted: the key is needed
+    assert admin(["verify", str(archive), "--identity", str(id_file)]) == 0
+    target = _target(settings, tmp_path / "r")
+    for name, value in server_storage.env_for(target).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("AXIOM_BACKUP_IDENTITY_FILE", str(id_file))
+    assert admin(["restore", str(archive), "--home", str(tmp_path / "r")]) == 0

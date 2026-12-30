@@ -5,6 +5,8 @@ uv run axiom-admin verify  backups/axiom-2026-12-01.zip   # or a workflow export
 uv run axiom-admin verify  report.html --signature report.html.sig.json [--public-key B64]
 uv run axiom-admin signing-key                     # this deployment's public signing key
 uv run axiom-admin restore backups/axiom-2026-12-01.zip --home D:/axiom-restored
+uv run axiom-admin backup-keygen backup-identity.key   # ADR-020: prints the public key
+uv run axiom-admin verify  backups/axiom.zip.enc --identity backup-identity.key
 uv run axiom-admin audit-verify [--home .axiom]   # exit 1 if the audit hash chain is broken
 uv run axiom-admin pools                          # worker pools, their projects and queues
 uv run axiom-admin set-pool <project id> <pool>   # move a project (and its queued jobs)
@@ -13,7 +15,9 @@ uv run axiom-admin set-pool <project id> <pool>   # move a project (and its queu
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import os
 import sys
 import zipfile
 from dataclasses import replace
@@ -49,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         help="exit 1 unless the file is signed by a trusted key",
     )
     v.add_argument("--home", help="workspace whose signing key is trusted")
+    v.add_argument("--identity", help=IDENTITY_HELP)
     k = sub.add_parser("signing-key", help="print this deployment's public signing key")
     k.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
     r = sub.add_parser(
@@ -56,6 +61,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     r.add_argument("archive")
     r.add_argument("--home", required=True)
+    r.add_argument("--identity", help=IDENTITY_HELP)
+    g = sub.add_parser(
+        "backup-keygen",
+        help="create a private key for encrypted backups (keep it offline); prints the public key",
+    )
+    g.add_argument("identity_file")
     a = sub.add_parser("audit-verify", help="check the audit log's hash chain (server mode)")
     a.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
     pl = sub.add_parser("pools", help="list worker pools with their projects and queued jobs")
@@ -71,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
         return _pools(_settings(args.home), args)
     if args.cmd == "signing-key":
         return _signing_key(_settings(args.home))
+    if args.cmd == "backup-keygen":
+        return _backup_keygen(Path(args.identity_file))
     try:
         if args.cmd == "backup":
             rep = create_backup(_settings(args.home), Path(args.archive))
@@ -82,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
                         "files": rep.files,
                         "bytes": rep.bytes,
                         "counts": rep.counts,
+                        "encrypted_for": rep.encrypted_for,
                     },
                     indent=2,
                 )
@@ -89,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "verify":
             return _verify(args)
         else:
-            m = restore_backup(Path(args.archive), _settings(args.home))
+            m = restore_backup(Path(args.archive), _settings(args.home), _identity(args))
             print(
                 json.dumps(
                     {
@@ -128,7 +142,7 @@ def _verify(args: argparse.Namespace) -> int:
         ok = bool(out["content_matches"]) and bool(out["signature_valid"])
     elif _is_backup(path):
         try:
-            m = verify_backup(path, trusted)
+            m = verify_backup(path, trusted, _identity(args))
         except EngineError as exc:
             print(f"error: {exc.code}: {exc.message}", file=sys.stderr)
             return 1 if exc.code in ("backup_corrupt", "backup_signature_invalid") else 2
@@ -138,6 +152,7 @@ def _verify(args: argparse.Namespace) -> int:
             "counts": m["counts"],
             "files": len(m["files"]),
             "signature": m["signature"],
+            "encrypted_for": m["encrypted_for"],
         }
         sig = m["signature"]
         ok = True
@@ -156,7 +171,47 @@ def _verify(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+IDENTITY_HELP = (
+    "private key file for an encrypted backup (default: AXIOM_BACKUP_IDENTITY_FILE); "
+    "see axiom-admin backup-keygen"
+)
+
+
+def _identity(args: argparse.Namespace) -> Any:
+    from axiom_api import backup_crypto  # noqa: PLC0415
+
+    raw = getattr(args, "identity", None) or os.environ.get("AXIOM_BACKUP_IDENTITY_FILE")
+    return backup_crypto.load_identity(Path(raw)) if raw else None
+
+
+def _backup_keygen(path: Path) -> int:
+    from axiom_api import backup_crypto  # noqa: PLC0415
+
+    try:
+        public = backup_crypto.generate_identity(path)
+    except EngineError as exc:
+        print(f"error: {exc.code}: {exc.message}", file=sys.stderr)
+        return 2
+    print(
+        json.dumps(
+            {
+                "identity_file": str(path),
+                "public_key": public,
+                "recipient": backup_crypto.key_id(base64.b64decode(public)),
+                "next": "set AXIOM_BACKUP_RECIPIENT to public_key on backup hosts; keep the "
+                "identity file offline: without it the backups cannot be restored",
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
 def _is_backup(path: Path) -> bool:
+    from axiom_api import backup_crypto  # noqa: PLC0415
+
+    if backup_crypto.is_encrypted(path):
+        return True
     try:
         with zipfile.ZipFile(path) as zf:
             if "manifest.json" not in zf.namelist():

@@ -90,6 +90,8 @@ uv run axiom-admin verify backups/axiom.zip
 uv run axiom-admin restore backups/axiom.zip --home D:/axiom-restored   # empty directory only
 ```
 
+To encrypt backups, create a key pair once with `uv run axiom-admin backup-keygen backup-identity.key`, keep that file somewhere safe and offline, and set `AXIOM_BACKUP_RECIPIENT` to the printed public key. Then pass `--identity backup-identity.key` to `verify` and `restore`. See [ADR-020](docs/adr/ADR-020-encrypted-backups.md).
+
 Jobs run in isolated processes with a hard timeout and memory budget (Windows Job Objects; Linux per-job cgroup v2 `memory.max` when the runner has a delegated cgroup, otherwise `RLIMIT_AS`, see [ADR-018](docs/adr/ADR-018-linux-job-memory-cgroups.md)); see [ADR-006](docs/adr/ADR-006-execution-hardening-backup.md) for what is enforced versus advisory.
 
 ### Server mode with sign-in (in development, P8)
@@ -115,6 +117,8 @@ $env:AXIOM_TEST_S3_ACCESS_KEY_ID="axiom-test-access"
 $env:AXIOM_TEST_S3_SECRET_ACCESS_KEY="axiom-test-only-secret-key"
 uv run pytest                                                     # each test: own database + prefix
 ```
+
+Rate limits ([ADR-019](docs/adr/ADR-019-rate-limits.md)): in server mode each signed-in user has a read and a write budget, and each client address has a sign-in budget with a 15-minute lock-out after 10 failed sign-ins (`429` with `Retry-After`). Set `AXIOM_TRUSTED_PROXY_HOPS` on the web server so it can tell clients apart behind your proxy.
 
 Job isolation between projects (P8.3, [ADR-015](docs/adr/ADR-015-worker-pools-job-sandbox.md)):
 

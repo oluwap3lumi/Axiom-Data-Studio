@@ -12,6 +12,7 @@ from starlette.requests import Request  # not FastAPI: each job process imports 
 
 from axiom_api.observability import HttpMetrics
 from axiom_api.persistence.db import begin_session, engine_for, make_session_factory
+from axiom_api.ratelimit import Limits, RateLimiter
 from axiom_api.security import ensure_service_token
 from axiom_api.settings import Settings
 from axiom_engine.execution.context import ResourceLimits
@@ -28,6 +29,21 @@ class AppState:
     ai_provider: Any = None  # copilot provider, created on first use only
     oidc_client: Any = None  # server mode sign-in client, created on first use only
     http_metrics: HttpMetrics = field(default_factory=HttpMetrics)  # this process only
+    # ADR-019: None when rate limits are off ("auto" = on in server mode only).
+    rate_limiter: RateLimiter | None = field(init=False, default=None)
+
+    def __post_init__(self) -> None:
+        s = self.settings
+        if s.rate_limit == "on" or (s.rate_limit == "auto" and s.server_mode):
+            self.rate_limiter = RateLimiter(
+                Limits(
+                    reads_per_minute=s.rate_limit_reads_per_minute,
+                    writes_per_minute=s.rate_limit_writes_per_minute,
+                    signin_per_minute=s.rate_limit_signin_per_minute,
+                    lockout_failures=s.signin_lockout_failures,
+                    lockout_minutes=s.signin_lockout_minutes,
+                )
+            )
 
     def oidc(self) -> Any:
         if self.oidc_client is None:
