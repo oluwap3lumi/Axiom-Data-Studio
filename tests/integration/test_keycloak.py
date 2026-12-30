@@ -43,6 +43,7 @@ def kc_client(settings: Settings) -> Iterator[TestClient]:
         settings,
         auth_mode="oidc",
         public_url="http://127.0.0.1:3000",
+        allow_loopback_http=True,
         oidc_issuer=ISSUER,
         oidc_client_id="axiom",
         oidc_client_secret="test-only-client-secret",

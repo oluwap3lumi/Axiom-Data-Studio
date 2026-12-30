@@ -139,6 +139,7 @@ def start(args: argparse.Namespace, work: Path) -> Deployment:
         "AXIOM_HOME": str(work / "home"),
         "AXIOM_AUTH": "oidc",
         "AXIOM_PUBLIC_URL": "http://127.0.0.1:3000",
+        "AXIOM_ALLOW_LOOPBACK_HTTP": "1",  # one computer, no TLS proxy
         "AXIOM_OIDC_ISSUER": ISSUER,
         "AXIOM_OIDC_CLIENT_ID": "axiom-load",
         "AXIOM_SERVICE_TOKEN": secrets.token_urlsafe(32),

@@ -86,6 +86,19 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 | Spoofed addresses exhaust the limiter's memory | at most 50,000 keys per table, least recently used dropped | `test_bucket_memory_is_bounded` |
 | Logs collect client addresses | lock-outs are logged with a hashed address only | `test_redacted_keys_do_not_reveal_the_address` |
 
+## Threats and controls (ADR-021, HTTPS and the reverse proxy)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| Axiom is served over plain http | nginx port 80 only redirects to a fixed https address; the web server redirects GET/HEAD and refuses other methods unless the trusted proxy reports https | `test_http_is_redirected_to_the_canonical_https_address`, policy `redirects plain http GET and HEAD…`, `refuses http mutations…`, `proxy-hook.test.ts` |
+| A misconfigured deployment falls back to http | both servers refuse a non-https or non-origin `AXIOM_PUBLIC_URL`; loopback http needs an explicit test switch; an https address needs a trusted proxy | `test_public_url_must_be_an_https_origin`, `test_loopback_http_needs_the_test_switch`, policy `requires an https origin…`, `fails every request when the configuration is unsafe` |
+| Weak TLS or an unknown host name | TLS 1.2/1.3 with ECDHE AEAD suites only; unknown SNI refused at the handshake; mismatched Host closed | `test_tls_13_is_preferred_and_12_still_works`, `test_tls_below_12_is_refused`, `test_unknown_names_get_no_tls_handshake` |
+| A client forges `X-Forwarded-For`, `-Proto`, `-Host`, `Forwarded` or `X-Axiom-Client-Ip` | nginx replaces or clears them all; the API ignores forwarding headers (uvicorn `proxy_headers=False`); redirects use only `AXIOM_PUBLIC_URL` | `test_forwarding_headers_cannot_be_spoofed`, `test_api_server_ignores_forwarded_headers`, policy `never redirects to a host taken from the request` |
+| Metrics are read from the internet or through the browser path | nginx 404s `/api/v1/` and `/api/axiom/metrics` in any spelling; the BFF refuses the path; the metrics token must differ from the service token | `test_api_and_metrics_are_not_public`, policy `never proxies the metrics endpoint`, `test_metrics_token_must_differ_from_the_service_token` |
+| Session cookies sent in clear or readable by scripts | https origin → `__Host-axiom_session; Secure; HttpOnly; SameSite=Lax; Path=/`; callbacks on the https origin | `test_https_deployment_uses_the_canonical_origin_and_secure_cookies` |
+| Missing or duplicated security headers | HSTS, nosniff, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` once each (also on nginx errors); production CSP without eval or other origins | `test_security_headers_appear_exactly_once`, `security-headers.test.ts` |
+| Oversized requests or slow clients tie up the server | body limit, header/body/upstream timeouts, per-address request and connection limits | `test_oversized_bodies_are_refused_before_the_upstream` |
+
 ## Threats and controls (ADR-020, backup encryption)
 
 | Threat | Control | Test |
@@ -144,7 +157,7 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 5. **Audit integrity against the operator:** the hash chain detects edits but an operator can rewrite the whole chain. Forwarding events to an external append-only store is not implemented.
 6. **Audit completeness:** events for allowed changes are written after the change commits; a crash in between loses the event (failures are logged).
 7. **Single sign-out** at the provider and back-channel logout are not implemented.
-8. **HSTS and TLS settings** are the reverse proxy's job and are not checked by Axiom; the [deployment review](../deployment/server-review.md) documents them.
+8. **HSTS and TLS settings** (narrowed by ADR-021): a tested nginx configuration ships in `deploy/nginx`. The web server refuses requests that did not arrive over https through the trusted proxy, and sends HSTS. Both servers refuse a non-https public URL. Open: Axiom cannot check the TLS settings of a proxy it does not ship (other proxies, cloud load balancers); certificates, DNS and HSTS preload are the operator's; there is no TLS between the proxy and the web server, so they must share a host or a private network.
 9. **Load evidence is limited:** one computer, up to 50 simulated users, the API without the BFF or a proxy, and a short Linux run in CI ([deployment review](../deployment/server-review.md#load-evidence-this-computer)). Abuse testing (hostile clients, very large audit logs, slow-request attacks) has not been done.
 10. **Signing key custody:** the signing key sits in the environment or a key file on each API host and runner; there is no HSM or KMS integration. Anyone who can read it can sign as the deployment. `signed_at` is the host's clock, not a trusted timestamp.
 11. **Metrics token** is a shared bearer secret; scrape over a private network or TLS.

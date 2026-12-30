@@ -20,16 +20,18 @@ browser ──TLS──► reverse proxy (TLS, HSTS, rate limits)
   - `AXIOM_SERVICE_TOKEN`, `AXIOM_SECRETS_KEY`, `AXIOM_SIGNING_KEY` and `AXIOM_METRICS_TOKEN`.
 - **Runners.** Runners need no inbound ports. Run them on Linux with `AXIOM_JOB_SANDBOX=required` ([ADR-015](../adr/ADR-015-worker-pools-job-sandbox.md)).
 
-## Reverse proxy (operator's responsibility)
+## Reverse proxy
 
-- **TLS.** TLS 1.2 or later with a certificate for `AXIOM_PUBLIC_URL`. The URL must be `https://` off this computer; Axiom then sets `__Host-` cookies with `Secure`.
-- **HSTS.** Send `Strict-Transport-Security: max-age=31536000` (add `includeSubDomains` only if every subdomain is HTTPS). Axiom does not send it, because it cannot know that TLS terminates in front of it.
-- **Client address.** Append the client's address to `X-Forwarded-For` (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and set `AXIOM_TRUSTED_PROXY_HOPS` on the web server to the number of proxies that do so (usually 1). Axiom uses only the entry added by the outermost trusted proxy; entries the client wrote are ignored. With 0, all clients share one sign-in budget and nobody is locked out.
+Use the tested nginx configuration in `deploy/nginx/` and follow **[https-reverse-proxy.md](https-reverse-proxy.md)** (ADR-021). In short:
+
+- **TLS.** TLS 1.2 and 1.3 with a certificate for `AXIOM_PUBLIC_URL`. Port 80 only redirects to the fixed https address. `AXIOM_PUBLIC_URL` must be an `https://` origin; both servers refuse anything else, and loopback http needs the test-only `AXIOM_ALLOW_LOOPBACK_HTTP=1`. Cookies are then `__Host-` with `Secure`.
+- **HSTS.** Sent by nginx and by the web server on https requests (`AXIOM_HSTS_*`). Start with a short max-age; add `includeSubDomains` only if every subdomain is HTTPS.
+- **Client address and scheme.** nginx, as the outermost proxy, *replaces* `X-Forwarded-For` with the address it saw and `X-Forwarded-Proto` with `https`. Set `AXIOM_TRUSTED_PROXY_HOPS=1` on the web server (required with an https address). The web server redirects or refuses any request that did not arrive over https at the public host. Axiom uses only the entry added by the outermost trusted proxy; entries the client wrote never count.
 - **Rate limits.** Axiom limits each signed-in user (`AXIOM_RATE_LIMIT_READS_PER_MINUTE`, `..._WRITES_PER_MINUTE`) and each client address on sign-in, and locks an address out after `AXIOM_SIGNIN_LOCKOUT_FAILURES` failed sign-ins (ADR-019). These limits are per API process. Also limit requests per address at the proxy (for example nginx `limit_req` on `/api/` and stricter on `/api/axiom/auth/`), which also covers unauthenticated floods. Lock *accounts* in the identity provider (Keycloak: Brute Force Detection), because Axiom never sees passwords.
-- **Body size.** Keep the proxy's body limit at or below `AXIOM_MAX_UPLOAD_BYTES`.
+- **Body size and timeouts.** Keep `client_max_body_size` slightly above `AXIOM_MAX_UPLOAD_BYTES`, so Axiom reports its own limit. Timeouts are set per location in `axiom.conf`.
 - **Paths not to expose.**
-  - Do not proxy `/api/v1/metrics` to the internet. Scrape it from inside the network, with its token.
-  - `/api/v1/ready` and `/api/v1/health` are safe for the proxy's own health checks. They show only check names and booleans.
+  - nginx returns 404 for all of `/api/v1/` and for `/api/axiom/metrics`, and the BFF refuses the metrics path too. Scrape metrics on each host over loopback, or through the private metrics block in `axiom.conf`, with the token.
+  - Probe `/api/v1/ready` and `/api/v1/health` on the API's loopback address. They show only check names and booleans.
 
 ## Processes (systemd example, Linux)
 
@@ -180,7 +182,9 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 
 ## Checklist before a team deployment
 
-- [ ] HTTPS `AXIOM_PUBLIC_URL`, proxy with TLS, HSTS and rate limits; `/metrics` not exposed
+- [ ] `deploy/nginx` installed per https-reverse-proxy.md: https-origin `AXIOM_PUBLIC_URL`, TLS 1.2+, HSTS, rate limits; `/api/v1/` and metrics return 404 from outside
+- [ ] web server bound to `127.0.0.1` with `IPAddressDeny=any`; firewall opens only 80/443; ports 3000/8000 unreachable from another machine
+- [ ] `AXIOM_ALLOW_LOOPBACK_HTTP` not set anywhere; `AXIOM_METRICS_TOKEN` differs from the service token
 - [ ] proxy appends to `X-Forwarded-For`; `AXIOM_TRUSTED_PROXY_HOPS` set on the web server; brute-force protection on in the identity provider
 - [ ] OIDC client registered; `AXIOM_OIDC_ALLOWED_DOMAINS` and `AXIOM_ADMIN_EMAILS` set
 - [ ] PostgreSQL with TLS (`AXIOM_DATABASE_CA_FILE` if private CA), its own role, encrypted storage, backups

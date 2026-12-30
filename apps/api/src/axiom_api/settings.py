@@ -36,6 +36,38 @@ BACKUP_ENCRYPTION_MODES = ("auto", "required", "off")
 POOL_NAME = r"[a-z0-9][a-z0-9_-]{0,63}"
 
 
+def _check_https_url(name: str, url: str, loopback_http: bool, *, origin: bool = False) -> None:
+    """ADR-021: an absolute https URL (an origin only, if ``origin``); never a silent http.
+
+    http is accepted only for a loopback host and only with AXIOM_ALLOW_LOOPBACK_HTTP=1.
+    """
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError(f"{name} is not a valid URL") from exc
+    if not parts.hostname or parts.username is not None or parts.password is not None:
+        raise ValueError(f"{name} must be an absolute URL with a host and no credentials")
+    if parts.query or parts.fragment or "#" in url:
+        raise ValueError(f"{name} must not contain a query or a fragment")
+    if origin and parts.path not in ("", "/"):
+        raise ValueError(f"{name} must be an origin only, e.g. https://axiom.example.org")
+    if port == 0:
+        raise ValueError(f"{name} has an invalid port")
+    if parts.scheme == "https":
+        return
+    if parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS and loopback_http:
+        return
+    if parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS:
+        raise ValueError(
+            f"{name} must use https; http on this computer needs AXIOM_ALLOW_LOOPBACK_HTTP=1"
+            " (testing only)"
+        )
+    raise ValueError(f"{name} must use https")
+
+
 def _choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
     raw = os.environ.get(name) or default
     if raw not in allowed:
@@ -91,6 +123,9 @@ class Settings:
     # sign in with an OpenID Connect provider and see only the projects they are members of.
     auth_mode: str = "local"
     public_url: str = ""  # e.g. https://axiom.example.org, the address users open
+    # Server mode needs https addresses. "1" also accepts http://127.0.0.1 / localhost
+    # addresses, for testing on one computer only (ADR-021); never set it on a server.
+    allow_loopback_http: bool = False
     oidc_issuer: str = ""
     oidc_client_id: str = ""
     oidc_client_secret: str | None = field(default=None, repr=False)
@@ -203,6 +238,7 @@ class Settings:
             ai_price_out=_float("AXIOM_AI_PRICE_OUT", None),
             auth_mode=_choice("AXIOM_AUTH", "local", AUTH_MODES),
             public_url=(os.environ.get("AXIOM_PUBLIC_URL") or "").rstrip("/"),
+            allow_loopback_http=os.environ.get("AXIOM_ALLOW_LOOPBACK_HTTP", "") == "1",
             oidc_issuer=(os.environ.get("AXIOM_OIDC_ISSUER") or "").rstrip("/"),
             oidc_client_id=os.environ.get("AXIOM_OIDC_CLIENT_ID", ""),
             oidc_client_secret=os.environ.get("AXIOM_OIDC_CLIENT_SECRET") or None,
@@ -293,16 +329,8 @@ class Settings:
         ]
         if missing:
             raise ValueError(f"AXIOM_AUTH=oidc needs {', '.join(missing)}")
-        from urllib.parse import urlsplit  # noqa: PLC0415
-
-        for name, url in (
-            ("AXIOM_PUBLIC_URL", self.public_url),
-            ("AXIOM_OIDC_ISSUER", self.oidc_issuer),
-        ):
-            parts = urlsplit(url)
-            loopback = parts.hostname in LOOPBACK_HOSTS
-            if parts.scheme != "https" and not (parts.scheme == "http" and loopback):
-                raise ValueError(f"{name} must use https (http is allowed only on this computer)")
+        _check_https_url("AXIOM_PUBLIC_URL", self.public_url, self.allow_loopback_http, origin=True)
+        _check_https_url("AXIOM_OIDC_ISSUER", self.oidc_issuer, self.allow_loopback_http)
         return self
 
     def _validate_storage(self) -> None:

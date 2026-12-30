@@ -35,6 +35,13 @@ export const CROSS_SITE_GET_PATHS = new Set(["/api/v1/auth/callback"]);
 // ADR-019: the client address sent to the API (which accepts it only with the service token).
 export const CLIENT_IP_HEADER = "x-axiom-client-ip";
 
+// ADR-021: API paths the BFF never proxies. Metrics are for the monitoring network only.
+export const BLOCKED_UPSTREAM = new Set(["metrics"]);
+
+const LOOPBACK_URL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const HSTS_MAX = 63_072_000; // two years
+const HSTS_PRELOAD_MIN = 31_536_000; // the preload list's minimum: one year
+
 export interface ServerConfig {
   /** Public origin, e.g. https://axiom.example.org; null in local mode. */
   publicUrl: URL | null;
@@ -42,6 +49,64 @@ export interface ServerConfig {
   issuer?: URL | null;
   /** Reverse proxies in front of this server that append to X-Forwarded-For (0 = none). */
   trustedProxyHops?: number;
+  /** ADR-021: the public URL is https, so every request must have arrived over https. */
+  requireHttps?: boolean;
+  /** Strict-Transport-Security value for https responses; null = not sent. */
+  hsts?: string | null;
+}
+
+/**
+ * ADR-021: an absolute https URL (an origin only, if `origin`). http is accepted only for a
+ * loopback host and only with AXIOM_ALLOW_LOOPBACK_HTTP=1 (testing on one computer).
+ */
+export function httpsUrl(name: string, raw: string, loopbackHttp: boolean, origin = false): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${name} is not a valid URL`);
+  }
+  if (!url.hostname || url.username || url.password) {
+    throw new Error(`${name} must be an absolute URL with a host and no credentials`);
+  }
+  if (url.search || url.hash || raw.includes("#") || raw.includes("?")) {
+    throw new Error(`${name} must not contain a query or a fragment`);
+  }
+  if (origin && url.pathname !== "/") {
+    throw new Error(`${name} must be an origin only, e.g. https://axiom.example.org`);
+  }
+  if (url.protocol === "https:") return url;
+  if (url.protocol === "http:" && LOOPBACK_URL_HOSTS.has(url.hostname)) {
+    if (loopbackHttp) return url;
+    throw new Error(`${name} must use https; http on this computer needs AXIOM_ALLOW_LOOPBACK_HTTP=1 (testing only)`);
+  }
+  throw new Error(`${name} must use https`);
+}
+
+function wholeNumber(name: string, raw: string, max: number): number {
+  if (!/^\d+$/.test(raw) || Number(raw) > max) {
+    throw new Error(`${name} must be a whole number from 0 to ${max}`);
+  }
+  return Number(raw);
+}
+
+/** The Strict-Transport-Security value from AXIOM_HSTS_* (ADR-021); null when max-age is 0. */
+export function hstsValue(env: Record<string, string | undefined>): string | null {
+  const maxAge = wholeNumber("AXIOM_HSTS_MAX_AGE", env.AXIOM_HSTS_MAX_AGE ?? "31536000", HSTS_MAX);
+  const flag = (name: string): boolean => {
+    const v = env[name] ?? "0";
+    if (v !== "0" && v !== "1") throw new Error(`${name} must be 0 or 1`);
+    return v === "1";
+  };
+  const sub = flag("AXIOM_HSTS_INCLUDE_SUBDOMAINS");
+  const preload = flag("AXIOM_HSTS_PRELOAD");
+  if (preload && (!sub || maxAge < HSTS_PRELOAD_MIN)) {
+    throw new Error(
+      "AXIOM_HSTS_PRELOAD=1 needs AXIOM_HSTS_INCLUDE_SUBDOMAINS=1 and AXIOM_HSTS_MAX_AGE of at least 31536000",
+    );
+  }
+  if (maxAge === 0) return null;
+  return `max-age=${maxAge}${sub ? "; includeSubDomains" : ""}${preload ? "; preload" : ""}`;
 }
 
 /** Read server-mode settings from the environment (null publicUrl = local mode). */
@@ -51,12 +116,63 @@ export function serverConfig(env: Record<string, string | undefined>): ServerCon
   if (!raw) throw new Error("AXIOM_PUBLIC_URL is required when AXIOM_AUTH=oidc");
   const issuer = env.AXIOM_OIDC_ISSUER;
   if (!issuer) throw new Error("AXIOM_OIDC_ISSUER is required when AXIOM_AUTH=oidc");
-  const hopsRaw = env.AXIOM_TRUSTED_PROXY_HOPS ?? "0";
-  const hops = Number(hopsRaw);
-  if (!/^\d+$/.test(hopsRaw) || hops > 10) {
-    throw new Error("AXIOM_TRUSTED_PROXY_HOPS must be a whole number from 0 to 10");
+  const loopbackHttp = (env.AXIOM_ALLOW_LOOPBACK_HTTP ?? "") === "1";
+  const publicUrl = httpsUrl("AXIOM_PUBLIC_URL", raw.replace(/\/+$/, ""), loopbackHttp, true);
+  const issuerUrl = httpsUrl("AXIOM_OIDC_ISSUER", issuer, loopbackHttp);
+  const hops = wholeNumber("AXIOM_TRUSTED_PROXY_HOPS", env.AXIOM_TRUSTED_PROXY_HOPS ?? "0", 10);
+  const requireHttps = publicUrl.protocol === "https:";
+  // This server does not terminate TLS, so an https address means a proxy in front of it; only
+  // a trusted proxy's X-Forwarded-Proto can say a request arrived over https (fail closed).
+  if (requireHttps && hops < 1) {
+    throw new Error(
+      "An https AXIOM_PUBLIC_URL needs AXIOM_TRUSTED_PROXY_HOPS of at least 1 (the TLS proxy in front of this server)",
+    );
   }
-  return { publicUrl: new URL(raw), issuer: new URL(issuer), trustedProxyHops: hops };
+  return {
+    publicUrl,
+    issuer: issuerUrl,
+    trustedProxyHops: hops,
+    requireHttps,
+    hsts: requireHttps ? hstsValue(env) : null,
+  };
+}
+
+/** The scheme the trusted proxy reported, or null if absent, repeated or not http(s). */
+export function forwardedProto(header: string | null): "https" | "http" | null {
+  if (!header) return null;
+  const v = header.trim().toLowerCase();
+  return v === "https" || v === "http" ? v : null;
+}
+
+export type TransportDecision =
+  | { action: "next" }
+  | { action: "redirect"; location: string }
+  | { action: "deny"; status: number; code: string; message: string };
+
+/**
+ * ADR-021, for every request in server mode: arrive over https (as the trusted proxy reports
+ * in X-Forwarded-Proto) at the public host. GET and HEAD are redirected to the canonical
+ * https address; anything else is refused, so a request body is never sent twice or in clear.
+ * The redirect target is built from AXIOM_PUBLIC_URL only, never from request headers.
+ */
+export function transportDecision(
+  f: { method: string; host: string | null; forwardedProto: string | null; pathname: string; search: string },
+  server: ServerConfig,
+): TransportDecision {
+  if (!server.publicUrl || !server.requireHttps) return { action: "next" };
+  const https = forwardedProto(f.forwardedProto) === "https";
+  const hostOk = (f.host ?? "").toLowerCase() === server.publicUrl.host.toLowerCase();
+  if (https && hostOk) return { action: "next" };
+  if (f.method === "GET" || f.method === "HEAD") {
+    // Set as components, never parsed as a URL, so "//evil" or "/\\evil" cannot change the host.
+    const target = new URL(server.publicUrl.origin);
+    target.pathname = f.pathname.startsWith("/") ? f.pathname : "/";
+    target.search = f.search;
+    return { action: "redirect", location: target.toString() };
+  }
+  return https
+    ? { action: "deny", status: 403, code: "forbidden_host", message: "Requests must target this site's public address." }
+    : { action: "deny", status: 403, code: "https_required", message: "Use the site's https address." };
 }
 
 /**
@@ -120,6 +236,7 @@ export function upstreamPath(segments: readonly string[]): string | null {
   for (const s of segments) {
     if (!SEGMENT.test(s)) return null;
   }
+  if (BLOCKED_UPSTREAM.has((segments[0] ?? "").toLowerCase())) return null;
   return "/api/v1/" + segments.join("/");
 }
 

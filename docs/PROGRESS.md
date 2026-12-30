@@ -4,7 +4,59 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Session 17 added go-live hardening (ADR-018 to ADR-021). Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+
+## Session 17 — 2026-12-30 (go-live hardening: ADR-018 to ADR-021)
+
+The owner asked what remained before Axiom goes live, then asked for the in-repo blockers to be closed, and then for production HTTPS and reverse-proxy security. Items that depend on outside infrastructure (an external audit store, IdP single sign-out, HSM/KMS) are documented, not imitated. Axiom is **not** claimed to be production ready: see the threat model's open items and the limitations below.
+
+- [x] **Fix: creating documents from a large dataset stopped the app** (`65b00b6`). Text files are now staged before the write transaction, and the runner survives a locked database during recovery. Regression tests: `test_dataset_documents_stage_text_without_holding_the_write_lock` (fails on the old code) and `test_periodic_recovery_survives_a_locked_database`.
+- [x] **ADR-018 Linux job memory limits with cgroup v2** (`7f2cdc0`).
+  - Each job gets its own cgroup with `memory.max`, no swap and `oom.group`; peak memory comes from `memory.peak`, and an OOM kill is reported as `memory_limit_exceeded`.
+  - Setting `AXIOM_JOB_CGROUP=auto|required|off`. `required` refuses to start without a delegated cgroup, and a job that cannot be placed fails closed (`memory_limit_unavailable`).
+  - Native thread pools are capped and `MALLOC_ARENA_MAX=2` is set.
+  - This fixes the Linux CI failures since the move to 4-vCPU runners: `RLIMIT_AS` counted reserved address space, measured at VmPeak 3.97 GB against VmHWM 0.31 GB on 8 CPUs.
+- [x] **ADR-019 rate limits and sign-in lock-out** (`d6672d4`).
+  - Per-user read/write token buckets, plus a per-address sign-in bucket.
+  - An address is locked out for 15 minutes after 10 failed sign-ins.
+  - The client address comes from the BFF via `AXIOM_TRUSTED_PROXY_HOPS`, and the API accepts it only with the service token. `429` responses carry `Retry-After`. Metrics and redacted logs.
+- [x] **ADR-020 encrypted backups** (`d6672d4`): `backup-keygen`; X25519 + HKDF-SHA256 + AES-256-GCM STREAM over the signed zip; `AXIOM_BACKUP_ENCRYPTION=required` fails closed; `verify` and `restore` take `--identity`.
+- [x] **ADR-021 HTTPS and the reverse proxy** (this commit).
+  - Shipped `deploy/nginx/` (config plus TLS, header and proxy snippets), tested by running it in Docker.
+  - Both servers require an https-origin `AXIOM_PUBLIC_URL`; loopback http needs `AXIOM_ALLOW_LOOPBACK_HTTP=1`.
+  - The web server's proxy hook (`src/proxy.ts`) redirects or refuses requests that did not arrive over https through the trusted proxy, and sends HSTS (`AXIOM_HSTS_*`). An https address needs `AXIOM_TRUSTED_PROXY_HOPS ≥ 1`.
+  - The BFF never proxies `metrics`, and the API refuses a metrics token equal to the service token.
+  - uvicorn runs with `proxy_headers=False`.
+  - Guide: `docs/deployment/https-reverse-proxy.md`.
+- Defects found by the new nginx test before commit: a duplicate `proxy_read_timeout` (nginx refused the config), and `^~` prefixes that stopped the metrics block from matching, so `/api/axiom/metrics` reached the upstream. Both are fixed, and the test covers them.
+
+### Commands executed and results (Windows 11, this computer)
+
+| Command | Result |
+| --- | --- |
+| `uv run ruff check .` / `uv run ruff format --check .` | clean / 337 files formatted |
+| `uv run mypy` | no issues in 190 source files |
+| `uv run pytest` | 688 passed, 33 skipped (Docker/PostgreSQL/S3/Linux-only tests) |
+| `AXIOM_TEST_SERVICES=1 uv run pytest tests/integration/test_nginx_proxy.py` | 15 passed (`nginx:1.28-alpine`, shipped config unchanged) |
+| `AXIOM_TEST_SERVICES=1 uv run pytest tests/integration/test_keycloak.py` | 2 passed |
+| `corepack pnpm lint` / `typecheck` / `check:types` / `test` / `build` | clean / clean / in sync / 52 passed / built (`ƒ Proxy (Middleware)` listed) |
+| `corepack pnpm test:e2e:server` (Keycloak from `deploy/test/compose.yaml`) | 2 passed |
+| Built web server in server mode, probed with curl | plain http → 308 to `https://axiom.example.org/…`; spoofed Host → canonical redirect; http POST → 403 `https_required`; HSTS only on https; `/api/axiom/metrics` refused |
+| Linux container (`axiom-lnx`, unprivileged) for ADR-018/019/020 tests | 69 passed, 1 skipped (kernel cgroup test needs CI) |
+
+CI: runs for `a25e48c`, `57dc7c4` and `65b00b6` failed on Linux because of the `RLIMIT_AS` issue that ADR-018 fixes. The runs for `7f2cdc0` and `d6672d4` stayed queued while GitHub Actions reported degraded performance; the first was cancelled by the next push. **The Linux cgroup path (`test_cgroup_limits_resident_memory_and_is_removed`) and the nginx test in CI have not run on GitHub yet.**
+
+### Known limitations
+
+- Rate limits are per API process; account lock-out belongs to the identity provider.
+- Backup key custody is the operator's. Verify and restore write a temporary plaintext copy.
+- Axiom cannot check the TLS settings of proxies it does not ship. There is no TLS between the proxy and the web server, so they must share a host or a private network.
+- Certificates, DNS and HSTS preload are the operator's.
+- Still open from the threat model: audit forwarding to an external append-only store, single sign-out at the IdP, and HSM/KMS key custody.
+
+### Next task
+
+Confirm the CI run on GitHub (Linux cgroup test, nginx test, server storage). Then the owner decides between a team deployment (follow `https-reverse-proxy.md` and the server-review checklist) and staying local-only.
 
 ## Session 16 — 2026-12-28 (P8.5: observability, signed outputs, load test, deployment review)
 

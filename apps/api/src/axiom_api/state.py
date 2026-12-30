@@ -13,7 +13,7 @@ from starlette.requests import Request  # not FastAPI: each job process imports 
 from axiom_api.observability import HttpMetrics
 from axiom_api.persistence.db import begin_session, engine_for, make_session_factory
 from axiom_api.ratelimit import Limits, RateLimiter
-from axiom_api.security import ensure_service_token
+from axiom_api.security import ensure_service_token, token_matches
 from axiom_api.settings import Settings
 from axiom_engine.execution.context import ResourceLimits
 from axiom_engine.storage.local import LocalArtifactStore
@@ -74,12 +74,17 @@ class AppState:
             from axiom_api.persistence.migrate import upgrade  # noqa: PLC0415
 
             upgrade(engine)
+        token = ensure_service_token(settings)
+        if settings.metrics_token and token_matches(settings.metrics_token, token):
+            # The BFF sends the service token on every request; the same value would let any
+            # signed-in browser read /metrics through it (ADR-021).
+            raise ValueError("AXIOM_METRICS_TOKEN must differ from the service token")
         return cls(
             settings=settings,
             engine=engine,
             sessions=make_session_factory(engine),
             store=LocalArtifactStore(settings.home, remote),
-            token=ensure_service_token(settings),
+            token=token,
         )
 
 

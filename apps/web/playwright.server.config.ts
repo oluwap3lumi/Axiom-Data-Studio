@@ -38,6 +38,8 @@ export default defineConfig({
       AXIOM_WEB_PORT: String(WEB_PORT),
       AXIOM_AUTH: "oidc",
       AXIOM_PUBLIC_URL: `http://127.0.0.1:${WEB_PORT}`,
+      // One computer, no TLS proxy: http only with this explicit test-only switch (ADR-021).
+      AXIOM_ALLOW_LOOPBACK_HTTP: "1",
       AXIOM_OIDC_ISSUER: `${keycloak}/realms/axiom-test`,
       AXIOM_OIDC_CLIENT_ID: "axiom",
       AXIOM_OIDC_CLIENT_SECRET: "test-only-client-secret",

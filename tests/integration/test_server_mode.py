@@ -56,6 +56,7 @@ def server_settings(settings: Settings) -> Settings:
         settings,
         auth_mode="oidc",
         public_url="http://127.0.0.1:3000",
+        allow_loopback_http=True,
         oidc_issuer=ISSUER,
         oidc_client_id=CLIENT_ID,
         admin_emails=("admin@example.org",),
@@ -670,6 +671,34 @@ def test_local_mode_is_unchanged(client: TestClient) -> None:
     assert client.get(f"{V1}/projects/{pid}/members").status_code == 409
 
 
+def test_https_deployment_uses_the_canonical_origin_and_secure_cookies(
+    server_settings: Settings, idp: FakeIdp
+) -> None:
+    """ADR-021: callbacks use the https public origin; cookies are Secure, HttpOnly, Lax."""
+    https = replace(server_settings, public_url="https://axiom.example.org").validated()
+    state = AppState.build(https)
+    state.oidc_client = OidcClient(https, http=idp.http())
+    with TestClient(create_app(https, state), headers={"Authorization": f"Bearer {TOKEN}"}) as c:
+        res = c.get(f"{V1}/auth/login", follow_redirects=False)
+        cookies = res.headers.get_list("set-cookie")
+        login_raw = next(x for x in cookies if x.startswith("axiom_login="))
+        url = res.headers["location"]
+        q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        assert q["redirect_uri"] == "https://axiom.example.org/api/axiom/auth/callback"
+        for attr in ("Secure", "HttpOnly", "SameSite=lax"):
+            assert attr in login_raw, login_raw
+        code, st = idp.approve(url, "sub-h", "h@example.org", name="H")
+        done = finish(c, code, st, _set_cookies(res)["axiom_login"])
+        assert done.status_code == 302
+        session_raw = next(
+            x for x in done.headers.get_list("set-cookie") if x.startswith("__Host-axiom_session=")
+        )
+        for attr in ("Secure", "HttpOnly", "SameSite=lax", "Path=/"):
+            assert attr in session_raw, session_raw
+        assert "domain=" not in session_raw.lower()  # __Host-: host-only
+        assert not any(x.startswith("axiom_session=") for x in done.headers.get_list("set-cookie"))
+
+
 def test_server_mode_settings_are_checked(settings: Settings) -> None:
     base = replace(settings, auth_mode="oidc", oidc_client_id="axiom")
     with pytest.raises(ValueError, match="AXIOM_PUBLIC_URL"):
@@ -684,6 +713,84 @@ def test_server_mode_settings_are_checked(settings: Settings) -> None:
         base, public_url="https://axiom.example.org", oidc_issuer="https://idp.example.org"
     ).validated()
     assert ok.secure_cookies
+
+
+@pytest.mark.parametrize(
+    ("public_url", "message"),
+    [
+        ("http://127.0.0.1:3000", "AXIOM_ALLOW_LOOPBACK_HTTP"),  # loopback http needs opt-in
+        ("http://localhost", "AXIOM_ALLOW_LOOPBACK_HTTP"),
+        ("http://axiom.example.org", "must use https"),
+        ("ftp://axiom.example.org", "must use https"),
+        ("axiom.example.org", "absolute URL"),
+        ("https://", "absolute URL"),
+        ("https://user:pw@axiom.example.org", "no credentials"),
+        ("https://axiom.example.org/axiom", "origin only"),
+        ("https://axiom.example.org?x=1", "query"),
+        ("https://axiom.example.org#top", "fragment"),
+        ("https://axiom.example.org:99999", "not a valid URL"),
+    ],
+)
+def test_public_url_must_be_an_https_origin(
+    settings: Settings, public_url: str, message: str
+) -> None:
+    """ADR-021: server mode never falls back to http silently."""
+    base = replace(
+        settings,
+        auth_mode="oidc",
+        oidc_client_id="axiom",
+        oidc_issuer="https://idp.example.org",
+        public_url=public_url,
+    )
+    with pytest.raises(ValueError, match=message):
+        base.validated()
+
+
+def test_loopback_http_needs_the_test_switch(settings: Settings) -> None:
+    base = replace(
+        settings,
+        auth_mode="oidc",
+        oidc_client_id="axiom",
+        oidc_issuer="http://127.0.0.1:8180/realms/x",
+        public_url="http://127.0.0.1:3000",
+    )
+    with pytest.raises(ValueError, match="AXIOM_ALLOW_LOOPBACK_HTTP"):
+        base.validated()
+    ok = replace(base, allow_loopback_http=True).validated()
+    assert not ok.secure_cookies  # honest: no Secure cookies over plain http
+    # The switch never makes a non-loopback http address acceptable.
+    with pytest.raises(ValueError, match="must use https"):
+        replace(ok, public_url="http://axiom.example.org").validated()
+
+
+def test_from_env_reads_the_loopback_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AXIOM_ALLOW_LOOPBACK_HTTP", "1")
+    assert Settings.from_env().allow_loopback_http
+    monkeypatch.setenv("AXIOM_ALLOW_LOOPBACK_HTTP", "yes")  # only the exact value "1"
+    assert not Settings.from_env().allow_loopback_http
+
+
+def test_metrics_token_must_differ_from_the_service_token(settings: Settings) -> None:
+    assert settings.service_token == TOKEN
+    with pytest.raises(ValueError, match="differ from the service token"):
+        AppState.build(replace(settings, metrics_token=TOKEN).validated())
+
+
+def test_api_server_ignores_forwarded_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR-021: uvicorn must not rewrite the client or scheme from X-Forwarded-*."""
+    import uvicorn
+
+    from axiom_api import main
+
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(main, "create_app", lambda _settings: object())
+    monkeypatch.setattr(main.observability, "configure_logging", lambda *_a: None)
+    monkeypatch.setattr(uvicorn, "run", lambda _app, **kw: seen.update(kw))
+    monkeypatch.setenv("AXIOM_API_HOST", "127.0.0.1")
+    main.run()
+    assert seen["proxy_headers"] is False
+    assert seen["forwarded_allow_ips"] == ""
+    assert seen["host"] == "127.0.0.1"
 
 
 def test_decide_refuses_unclassified_routes(sstate: AppState) -> None:

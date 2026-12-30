@@ -162,4 +162,8 @@ def run() -> None:
         log_level="info",
         log_config=None,  # keep Axiom's logging (JSON in server mode)
         access_log=False,
+        # ADR-021: nothing in the API trusts X-Forwarded-*; the BFF passes the client address
+        # in its own header, accepted only with the service token (ADR-019).
+        proxy_headers=False,
+        forwarded_allow_ips="",
     )

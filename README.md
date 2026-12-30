@@ -120,6 +120,8 @@ uv run pytest                                                     # each test: o
 
 Rate limits ([ADR-019](docs/adr/ADR-019-rate-limits.md)): in server mode each signed-in user has a read and a write budget, and each client address has a sign-in budget with a 15-minute lock-out after 10 failed sign-ins (`429` with `Retry-After`). Set `AXIOM_TRUSTED_PROXY_HOPS` on the web server so it can tell clients apart behind your proxy.
 
+HTTPS ([ADR-021](docs/adr/ADR-021-https-reverse-proxy.md)): a tested nginx configuration is in [`deploy/nginx/`](deploy/nginx/), with a step-by-step guide in [docs/deployment/https-reverse-proxy.md](docs/deployment/https-reverse-proxy.md). In server mode `AXIOM_PUBLIC_URL` must be an `https://` origin. The web server redirects or refuses anything that did not arrive over https through the trusted proxy, and sends HSTS (`AXIOM_HSTS_*`). Testing on one computer over `http://127.0.0.1` needs `AXIOM_ALLOW_LOOPBACK_HTTP=1`.
+
 Job isolation between projects (P8.3, [ADR-015](docs/adr/ADR-015-worker-pools-job-sandbox.md)):
 
 - Job code only sees its own project's records and files, in every mode.
