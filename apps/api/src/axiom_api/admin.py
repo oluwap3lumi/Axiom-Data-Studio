@@ -10,6 +10,10 @@ uv run axiom-admin verify  backups/axiom.zip.enc --identity backup-identity.key
 uv run axiom-admin audit-verify [--home .axiom]   # exit 1 if the audit hash chain is broken
 uv run axiom-admin pools                          # worker pools, their projects and queues
 uv run axiom-admin set-pool <project id> <pool>   # move a project (and its queued jobs)
+uv run axiom-admin users | admins                 # ADR-022: accounts and administrator grants
+uv run axiom-admin user-disable <user id>         # also ends all of its sessions
+uv run axiom-admin user-enable | sessions-revoke | admin-grant | admin-revoke <user id>
+uv run axiom-admin project-owner <project id> <user id>   # first owner of an ownerless project
 """
 
 from __future__ import annotations
@@ -75,7 +79,31 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("project_id")
     sp.add_argument("pool")
     sp.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
+    for name, help_text in (
+        ("users", "list accounts: e-mail, verified, disabled, administrator, live sessions"),
+        ("admins", "list administrator grants and whether each is in effect"),
+    ):
+        cmd = sub.add_parser(name, help=help_text)
+        cmd.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
+    for name, help_text in (
+        ("user-disable", "disable an account and end all of its sessions"),
+        ("user-enable", "allow a disabled account to sign in again"),
+        ("sessions-revoke", "end all sessions of an account (sign it out everywhere)"),
+        ("admin-grant", "make an account an administrator (its verified e-mail must be listed)"),
+        ("admin-revoke", "remove an account's administrator grant"),
+    ):
+        cmd = sub.add_parser(name, help=help_text)
+        cmd.add_argument("user_id")
+        cmd.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
+    po = sub.add_parser("project-owner", help="give a project that has no owner its first owner")
+    po.add_argument("project_id")
+    po.add_argument("user_id")
+    po.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
     args = p.parse_args(argv)
+    from axiom_api import admin_accounts  # noqa: PLC0415
+
+    if args.cmd in admin_accounts.COMMANDS:
+        return admin_accounts.run(_settings(args.home), args.cmd, args)
     if args.cmd == "audit-verify":
         return _audit_verify(_settings(args.home))
     if args.cmd in ("pools", "set-pool"):

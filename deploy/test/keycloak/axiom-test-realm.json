@@ -25,7 +25,7 @@
       "webOrigins": [],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "+"
+        "post.logout.redirect.uris": "http://127.0.0.1:3000/sign-in?signed_out=1##http://127.0.0.1:3013/sign-in?signed_out=1"
       }
     }
   ],

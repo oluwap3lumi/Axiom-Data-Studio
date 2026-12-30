@@ -233,6 +233,7 @@
           "auth"
         ],
         "summary": "Logout",
+        "description": "End this browser's session (or, with ``everywhere``, all of the account's sessions).\n\nThe cookie is cleared whatever its state. The provider's sign-out page is returned for the\nbrowser to visit next; Axiom's sessions are already ended either way.",
         "operationId": "logout_api_v1_auth_logout_post",
         "parameters": [
           {
@@ -252,6 +253,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SignOutRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -9543,6 +9561,10 @@
             "type": "boolean",
             "title": "Disabled"
           },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -9568,6 +9590,7 @@
           "email_verified",
           "name",
           "disabled",
+          "is_admin",
           "created_at",
           "last_login_at"
         ],
@@ -20226,6 +20249,17 @@
         "title": "SemanticStatus",
         "description": "Outcome of the *method*, separate from job lifecycle state."
       },
+      "SignOutRequest": {
+        "properties": {
+          "everywhere": {
+            "type": "boolean",
+            "title": "Everywhere",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "SignOutRequest"
+      },
       "SignatureCheck": {
         "properties": {
           "artifact_id": {
@@ -20303,6 +20337,22 @@
           "signed_out": {
             "type": "boolean",
             "title": "Signed Out"
+          },
+          "sessions_ended": {
+            "type": "integer",
+            "title": "Sessions Ended",
+            "default": 0
+          },
+          "provider_logout_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Logout Url"
           }
         },
         "type": "object",

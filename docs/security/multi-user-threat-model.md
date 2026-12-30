@@ -86,6 +86,22 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 | Spoofed addresses exhaust the limiter's memory | at most 50,000 keys per table, least recently used dropped | `test_bucket_memory_is_bounded` |
 | Logs collect client addresses | lock-outs are logged with a hashed address only | `test_redacted_keys_do_not_reveal_the_address` |
 
+## Threats and controls (ADR-022, accounts, administrators and sign-out)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| A second account (reassigned or self-set address) presents an administrator's verified e-mail | administrator = an active grant bound to the first account **and** a verified, listed address; refused grants are audited | `test_admin_rights_are_bound_to_the_first_verified_identity`, `test_an_address_shared_by_verified_accounts_needs_the_operator` |
+| An unverified address claims administrator rights or a domain | unverified addresses never match `AXIOM_ADMIN_EMAILS` or `AXIOM_OIDC_ALLOWED_DOMAINS` | `test_unverified_or_unlisted_addresses_never_become_administrators`, `test_allowed_domains_and_unverified_addresses`, live `test_real_provider_refusals` |
+| Accounts are merged by e-mail | accounts are (issuer, subject); nothing links automatically; member invitations refuse shared addresses | `test_shared_addresses_are_never_resolved_by_guessing` |
+| A user raises their own role, or an administrator reads project data | roles change only through project owners; administrators have no project access | `test_users_cannot_raise_their_own_roles` |
+| A planted or leftover session cookie survives sign-in (session fixation) | a completed sign-in ends the session the browser sent | `test_signing_in_ends_the_browsers_previous_session` |
+| A leaver keeps access | `axiom-admin user-disable` ends every session and blocks sign-in; domain removal ends sessions on the next request | `test_disable_enable_and_revoke_with_the_cli`, `test_removing_a_domain_signs_its_users_out`, live `test_real_provider_admin_grant_and_disabled_accounts` |
+| Sign-out leaves the provider session, so the next sign-in is silent | RP-initiated logout after Axiom's own sign-out; only an https `end_session_endpoint` | `test_sign_out_ends_the_session_and_offers_the_providers_page`, `test_provider_logout_can_be_off_or_absent`, live `test_real_provider_logout_ends_the_provider_session_too`, browser E2E |
+| An old ID token is replayed into a new attempt, or a token without `kid` matches the wrong key | `iat` at most 10 minutes old and not in the future; no `kid` only with a single key | `test_tokens_issued_long_ago_or_in_the_future_are_refused`, `test_a_token_without_kid_needs_an_unambiguous_key` |
+| Malformed provider answers or http endpoints | non-JSON or missing tokens refused; endpoints must be https | `test_malformed_provider_answers_are_refused`, `test_provider_endpoints_must_be_https` |
+| Projects from local mode become reachable by the wrong person | they have no members (invisible to all, administrators included); only `axiom-admin project-owner`, and only for ownerless projects | `test_ownerless_projects_get_an_owner_only_through_the_cli`, `test_existing_accounts_get_no_rights_from_the_migration` |
+| Audit events leak tokens or claims | events carry ids and reason codes only | `test_authentication_events_hold_no_tokens_or_claims` |
+
 ## Threats and controls (ADR-021, HTTPS and the reverse proxy)
 
 | Threat | Control | Test |
@@ -156,7 +172,7 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 4. **Rate limiting** (partly closed by ADR-019): Axiom limits each signed-in user and each client address on sign-in, and locks an address out after repeated failed sign-ins. Open: the limits are per API process (several processes multiply them); unauthenticated requests other than sign-in are limited only by the reverse proxy; account lock-out is the identity provider's job; without `AXIOM_TRUSTED_PROXY_HOPS` all clients share one sign-in budget.
 5. **Audit integrity against the operator:** the hash chain detects edits but an operator can rewrite the whole chain. Forwarding events to an external append-only store is not implemented.
 6. **Audit completeness:** events for allowed changes are written after the change commits; a crash in between loses the event (failures are logged).
-7. **Single sign-out** at the provider and back-channel logout are not implemented.
+7. **Single sign-out** (narrowed by ADR-022): signing out of Axiom ends its session (or every session) and then sends the browser to the provider's sign-out page (RP-initiated logout). Open: no back-channel or front-channel logout, so an account disabled or deleted at the provider keeps its Axiom sessions until they idle out or expire, unless an operator runs `axiom-admin user-disable`; no `id_token_hint` (ID tokens are not stored), so providers may ask to confirm; providers without `email_verified` (Microsoft Entra ID, untested) cannot use the domain or administrator lists.
 8. **HSTS and TLS settings** (narrowed by ADR-021): a tested nginx configuration ships in `deploy/nginx`. The web server refuses requests that did not arrive over https through the trusted proxy, and sends HSTS. Both servers refuse a non-https public URL. Open: Axiom cannot check the TLS settings of a proxy it does not ship (other proxies, cloud load balancers); certificates, DNS and HSTS preload are the operator's; there is no TLS between the proxy and the web server, so they must share a host or a private network.
 9. **Load evidence is limited:** one computer, up to 50 simulated users, the API without the BFF or a proxy, and a short Linux run in CI ([deployment review](../deployment/server-review.md#load-evidence-this-computer)). Abuse testing (hostile clients, very large audit logs, slow-request attacks) has not been done.
 10. **Signing key custody:** the signing key sits in the environment or a key file on each API host and runner; there is no HSM or KMS integration. Anyone who can read it can sign as the deployment. `signed_at` is the host's clock, not a trusted timestamp.

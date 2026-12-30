@@ -186,7 +186,9 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 - [ ] web server bound to `127.0.0.1` with `IPAddressDeny=any`; firewall opens only 80/443; ports 3000/8000 unreachable from another machine
 - [ ] `AXIOM_ALLOW_LOOPBACK_HTTP` not set anywhere; `AXIOM_METRICS_TOKEN` differs from the service token
 - [ ] proxy appends to `X-Forwarded-For`; `AXIOM_TRUSTED_PROXY_HOPS` set on the web server; brute-force protection on in the identity provider
-- [ ] OIDC client registered; `AXIOM_OIDC_ALLOWED_DOMAINS` and `AXIOM_ADMIN_EMAILS` set
+- [ ] OIDC client registered per [oidc.md](oidc.md) (exact redirect and post-logout URIs, PKCE S256, standard flow only); `AXIOM_OIDC_ALLOWED_DOMAINS` and `AXIOM_ADMIN_EMAILS` set; `AXIOM_ADMIN_PROVISIONING` chosen; the checklist at the end of oidc.md passes against your provider
+- [ ] leaver process: disable at the provider **and** `axiom-admin user-disable` (Axiom has no back-channel logout)
+- [ ] projects created in local mode given an owner with `axiom-admin project-owner`
 - [ ] PostgreSQL with TLS (`AXIOM_DATABASE_CA_FILE` if private CA), its own role, encrypted storage, backups
 - [ ] S3 bucket private, with server-side encryption (`AXIOM_S3_SSE`), versioning or object lock if required
 - [ ] all keys in the table above generated, stored in a secret manager, and backed up apart from data backups

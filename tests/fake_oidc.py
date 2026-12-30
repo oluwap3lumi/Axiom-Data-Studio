@@ -88,6 +88,9 @@ class FakeIdp:
                     "authorization_endpoint": f"{self.issuer}/auth",
                     "token_endpoint": f"{self.issuer}/token",
                     "jwks_uri": f"{self.issuer}/certs",
+                    **self.tamper.get(
+                        "metadata", {"end_session_endpoint": f"{self.issuer}/logout"}
+                    ),
                 },
             )
         if path == f"{base}/certs":

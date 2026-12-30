@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 
-import { apiPost } from "@/lib/api/client";
+import { type Schemas, apiPost } from "@/lib/api/client";
 import { useMe, useProject } from "@/lib/api/hooks";
 
 export function Providers({ children }: { children: ReactNode }) {
@@ -118,18 +118,24 @@ function ProjectNav({ projectId, pathname, serverMode }: { projectId: string; pa
   );
 }
 
+type SignedOut = Schemas["SignedOut"];
+
 function Account() {
   const me = useMe();
   const [busy, setBusy] = useState(false);
   if (me.data?.mode !== "oidc") {
     return <p className="text-[11px] leading-snug text-ink-3">Local workspace · loopback only</p>;
   }
-  const signOut = async () => {
+  // ADR-022: Axiom's session ends first; then the identity provider's sign-out page, when it
+  // has one, so the provider does not sign the person straight back in.
+  const signOut = async (everywhere: boolean) => {
     setBusy(true);
+    let next = "/sign-in?signed_out=1";
     try {
-      await apiPost("/auth/logout", {});
+      const out = await apiPost<SignedOut>("/auth/logout", { everywhere });
+      if (out.provider_logout_url && /^https?:\/\//.test(out.provider_logout_url)) next = out.provider_logout_url;
     } finally {
-      window.location.assign("/sign-in?signed_out=1");
+      window.location.assign(next);
     }
   };
   return (
@@ -137,9 +143,20 @@ function Account() {
       <p className="truncate text-[12px] text-ink-2" title={me.data.user.email ?? undefined}>
         Signed in as <span className="font-medium text-ink">{me.data.user.name || me.data.user.email}</span>
       </p>
-      <button type="button" onClick={signOut} disabled={busy} className="rounded-md border border-line px-2 py-1 text-[12px] text-ink-2 hover:bg-surface-2">
-        Sign out
-      </button>
+      <div className="flex flex-wrap gap-1">
+        <button type="button" onClick={() => void signOut(false)} disabled={busy} className="rounded-md border border-line px-2 py-1 text-[12px] text-ink-2 hover:bg-surface-2">
+          Sign out
+        </button>
+        <button
+          type="button"
+          onClick={() => void signOut(true)}
+          disabled={busy}
+          title="End your Axiom sessions on every device"
+          className="rounded-md px-2 py-1 text-[12px] text-ink-3 underline hover:text-ink-2"
+        >
+          Sign out everywhere
+        </button>
+      </div>
     </div>
   );
 }

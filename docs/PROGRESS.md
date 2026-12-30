@@ -4,9 +4,9 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Session 17 added go-live hardening (ADR-018 to ADR-021). Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Session 17 added go-live hardening (ADR-018 to ADR-022). Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
 
-## Session 17 — 2026-12-30 (go-live hardening: ADR-018 to ADR-021)
+## Session 17 — 2026-12-30/31 (go-live hardening: ADR-018 to ADR-022)
 
 The owner asked what remained before Axiom goes live, then asked for the in-repo blockers to be closed, and then for production HTTPS and reverse-proxy security. Items that depend on outside infrastructure (an external audit store, IdP single sign-out, HSM/KMS) are documented, not imitated. Axiom is **not** claimed to be production ready: see the threat model's open items and the limitations below.
 
@@ -30,6 +30,17 @@ The owner asked what remained before Axiom goes live, then asked for the in-repo
   - Guide: `docs/deployment/https-reverse-proxy.md`.
 - Defects found by the new nginx test before commit: a duplicate `proxy_read_timeout` (nginx refused the config), and `^~` prefixes that stopped the metrics block from matching, so `/api/axiom/metrics` reached the upstream. Both are fixed, and the test covers them.
 
+- [x] **ADR-022 OpenID Connect hardening.**
+  - Administrators need a grant bound to their account (migration `0017_admin_grants`) as well as a verified address on `AXIOM_ADMIN_EMAILS`. `AXIOM_ADMIN_PROVISIONING=sign_in|cli`.
+  - Accounts are (issuer, subject) and are never linked by e-mail; member invitations refuse shared addresses.
+  - `axiom-admin` gains `users`, `admins`, `user-disable`, `user-enable`, `sessions-revoke`, `admin-grant`, `admin-revoke` and `project-owner` (ownerless projects only).
+  - A completed sign-in ends the browser's previous session (session fixation). Removing a domain ends its sessions.
+  - Sign-out can end every session (`everywhere`), and then RP-initiated logout at the provider (`AXIOM_OIDC_PROVIDER_LOGOUT`).
+  - Token checks: https endpoints, no `kid` only with a single key, `iat` within 10 minutes and not in the future, bounded `sub`/e-mail, non-JSON answers refused.
+  - Audit events `account_created`, `admin_grant` and `admin <command>`, with no tokens or claims.
+  - Guide: `docs/deployment/oidc.md` (generic provider, Keycloak, untested Entra ID notes).
+- Defects found while testing ADR-022: the job project-scope guard refused the new table until it was classified (it now sits with the other account tables, invisible to jobs), and the browser sign-out test needed the exact button name and Keycloak's confirmation step.
+
 ### Commands executed and results (Windows 11, this computer)
 
 | Command | Result |
@@ -41,6 +52,12 @@ The owner asked what remained before Axiom goes live, then asked for the in-repo
 | `AXIOM_TEST_SERVICES=1 uv run pytest tests/integration/test_keycloak.py` | 2 passed |
 | `corepack pnpm lint` / `typecheck` / `check:types` / `test` / `build` | clean / clean / in sync / 52 passed / built (`ƒ Proxy (Middleware)` listed) |
 | `corepack pnpm test:e2e:server` (Keycloak from `deploy/test/compose.yaml`) | 2 passed |
+| ADR-022: `uv run pytest` (full, SQLite) | 721 passed, 35 skipped |
+| ADR-022: `tests/integration/test_identity.py` on SQLite / on PostgreSQL + S3 (Docker) | 33 passed / 33 passed |
+| ADR-022: storage, identity, server-mode, Keycloak and backup tests on PostgreSQL + S3 with Keycloak | 92 passed, 1 failed (a test-setup issue: the CLI test did not pass the database URL; fixed, then 33/33) |
+| ADR-022: `AXIOM_TEST_SERVICES=1 pytest tests/integration/test_keycloak.py` (Keycloak 26.8.4, real tokens) | 4 passed (incl. provider logout ending Keycloak's session; admin grant bound to Keycloak's subject; disable/enable) |
+| ADR-022: `corepack pnpm test:e2e:server` after rebuilding | 2 passed (sign-out through Keycloak's confirmation page) |
+| ADR-022: web `lint` / `typecheck` / `check:types` / `test` / `build`; mypy (193 files); ruff | all clean |
 | Built web server in server mode, probed with curl | plain http → 308 to `https://axiom.example.org/…`; spoofed Host → canonical redirect; http POST → 403 `https_required`; HSTS only on https; `/api/axiom/metrics` refused |
 | Linux container (`axiom-lnx`, unprivileged) for ADR-018/019/020 tests | 69 passed, 1 skipped (kernel cgroup test needs CI) |
 
@@ -52,7 +69,8 @@ CI: runs for `a25e48c`, `57dc7c4` and `65b00b6` failed on Linux because of the `
 - Backup key custody is the operator's. Verify and restore write a temporary plaintext copy.
 - Axiom cannot check the TLS settings of proxies it does not ship. There is no TLS between the proxy and the web server, so they must share a host or a private network.
 - Certificates, DNS and HSTS preload are the operator's.
-- Still open from the threat model: audit forwarding to an external append-only store, single sign-out at the IdP, and HSM/KMS key custody.
+- Still open from the threat model: audit forwarding to an external append-only store, back-channel logout from the IdP (an account disabled at the provider keeps its Axiom sessions until idle/maximum expiry unless `axiom-admin user-disable` is run), and HSM/KMS key custody.
+- ADR-022 was tested against Keycloak only. Microsoft Entra ID is documented from its public documentation, not tested; without `email_verified` it cannot use the domain or administrator lists.
 
 ### Next task
 

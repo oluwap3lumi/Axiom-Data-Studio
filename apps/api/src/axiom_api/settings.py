@@ -32,6 +32,7 @@ AI_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 JOB_SANDBOX_MODES = ("auto", "required", "off")
 JOB_CGROUP_MODES = ("auto", "required", "off")
 RATE_LIMIT_MODES = ("auto", "on", "off")
+ADMIN_PROVISIONING_MODES = ("sign_in", "cli")
 BACKUP_ENCRYPTION_MODES = ("auto", "required", "off")
 POOL_NAME = r"[a-z0-9][a-z0-9_-]{0,63}"
 
@@ -132,6 +133,13 @@ class Settings:
     oidc_scopes: str = "openid email profile"
     oidc_allowed_domains: tuple[str, ...] = ()  # verified e-mail domains allowed to sign in
     admin_emails: tuple[str, ...] = ()  # verified e-mails of deployment administrators
+    # ADR-022: how an address on admin_emails becomes an administrator. "sign_in": the first
+    # identity that signs in with it verified is granted (and bound to it); "cli": only
+    # `axiom-admin admin-grant`. Either way the address must stay listed and verified.
+    admin_provisioning: str = "sign_in"
+    # ADR-022: send people to the provider's end_session_endpoint after signing out of Axiom
+    # ("auto": when the provider publishes one; "off": sign out of Axiom only).
+    oidc_provider_logout: str = "auto"
     project_creators: str = "everyone"  # "everyone" | "admins"
     session_idle_minutes: int = 60
     session_max_hours: int = 12
@@ -245,6 +253,10 @@ class Settings:
             oidc_scopes=os.environ.get("AXIOM_OIDC_SCOPES", "openid email profile"),
             oidc_allowed_domains=_list("AXIOM_OIDC_ALLOWED_DOMAINS"),
             admin_emails=_list("AXIOM_ADMIN_EMAILS"),
+            admin_provisioning=_choice(
+                "AXIOM_ADMIN_PROVISIONING", "sign_in", ADMIN_PROVISIONING_MODES
+            ),
+            oidc_provider_logout=_choice("AXIOM_OIDC_PROVIDER_LOGOUT", "auto", ("auto", "off")),
             project_creators=_choice("AXIOM_PROJECT_CREATORS", "everyone", ("everyone", "admins")),
             session_idle_minutes=_int("AXIOM_SESSION_IDLE_MINUTES", 60),
             session_max_hours=_int("AXIOM_SESSION_MAX_HOURS", 12),
@@ -329,6 +341,18 @@ class Settings:
         ]
         if missing:
             raise ValueError(f"AXIOM_AUTH=oidc needs {', '.join(missing)}")
+        if self.admin_provisioning not in ADMIN_PROVISIONING_MODES:
+            raise ValueError("AXIOM_ADMIN_PROVISIONING must be sign_in or cli")
+        if self.oidc_provider_logout not in ("auto", "off"):
+            raise ValueError("AXIOM_OIDC_PROVIDER_LOGOUT must be auto or off")
+        for address in self.admin_emails:
+            if address.count("@") != 1 or not all(address.split("@")):
+                raise ValueError("AXIOM_ADMIN_EMAILS must be full e-mail addresses")
+        for domain in self.oidc_allowed_domains:
+            if "@" in domain or not domain or domain.startswith(".") or "." not in domain:
+                raise ValueError(
+                    "AXIOM_OIDC_ALLOWED_DOMAINS must be domain names, e.g. example.org"
+                )
         _check_https_url("AXIOM_PUBLIC_URL", self.public_url, self.allow_loopback_http, origin=True)
         _check_https_url("AXIOM_OIDC_ISSUER", self.oidc_issuer, self.allow_loopback_http)
         return self

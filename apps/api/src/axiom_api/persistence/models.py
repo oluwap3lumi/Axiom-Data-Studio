@@ -712,6 +712,23 @@ class UserSession(Base):
     revoked_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
 
 
+class AdminGrant(Base):
+    """ADR-022: a deployment administrator, bound to one identity (issuer + subject).
+
+    Created at sign-in (AXIOM_ADMIN_PROVISIONING=sign_in) or by ``axiom-admin admin-grant``.
+    It counts only while the user's verified e-mail is still on AXIOM_ADMIN_EMAILS and the
+    grant is not revoked. At most one active grant per e-mail address (checked when granting).
+    """
+
+    __tablename__ = "admin_grants"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    granted_by: Mapped[str] = mapped_column(String(16), nullable=False)  # sign_in | cli
+    granted_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+    revoked_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
+
+
 class AuthRequest(Base):
     """One sign-in attempt: OIDC state, nonce and PKCE verifier, usable once."""
 

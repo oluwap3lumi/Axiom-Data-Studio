@@ -91,11 +91,21 @@ def set_member(
     _server(state)
     get_project(session, project_id)
     email = body.email.strip().lower()
-    user = session.scalars(
-        select(User).where(
-            User.email == email, User.email_verified.is_(True), User.disabled_at.is_(None)
+    matches = session.scalars(
+        select(User)
+        .where(User.email == email, User.email_verified.is_(True), User.disabled_at.is_(None))
+        .limit(2)
+    ).all()
+    if len(matches) > 1:
+        # ADR-022: two accounts (e.g. from different subjects) share this verified address.
+        # Picking one would give access to whoever happens to come first.
+        raise ApiError(
+            409,
+            "ambiguous_user",
+            "Several accounts use this e-mail address. Ask an administrator to disable the"
+            " one that should not be used (axiom-admin users).",
         )
-    ).first()
+    user = matches[0] if matches else None
     if user is None:
         raise ApiError(
             404,

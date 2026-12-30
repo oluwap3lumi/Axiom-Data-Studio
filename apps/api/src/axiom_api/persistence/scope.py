@@ -32,6 +32,7 @@ from sqlalchemy.sql.elements import ColumnElement, TextClause
 from axiom_api.jobs import NEXT_QUEUE_SEQ
 from axiom_api.persistence.db import make_session_factory, session_scope
 from axiom_api.persistence.models import (
+    AdminGrant,
     AnalysisResult,
     Artifact,
     ArtifactSignature,
@@ -120,6 +121,7 @@ VIA: dict[type[Base], tuple[str, type[Base]]] = {
 # decrypts the one secret a connector job needs and hands it to that job. Signatures are
 # written by the runner process after a job finishes, never by job code (P8.5).
 DENIED: tuple[type[Base], ...] = (
+    AdminGrant,
     ArtifactSignature,
     AuditEvent,
     AuthRequest,

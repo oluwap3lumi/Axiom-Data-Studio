@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
+from axiom_api.auth import identity
 from axiom_api.auth.oidc import sha256_hex
 from axiom_api.errors import ApiError
 from axiom_api.persistence import models as m
@@ -53,8 +54,9 @@ def cookie_name(settings: Settings) -> str:
     return "__Host-axiom_session" if settings.secure_cookies else "axiom_session"
 
 
-def is_admin(settings: Settings, user: m.User) -> bool:
-    return bool(user.email and user.email_verified and user.email in settings.admin_emails)
+def is_admin(session: Session, settings: Settings, user: m.User) -> bool:
+    """ADR-022: an active grant bound to this account and a verified, still-listed address."""
+    return identity.is_admin(settings, user, identity.active_grant(session, user.id))
 
 
 def _signed_out() -> ApiError:
@@ -62,7 +64,8 @@ def _signed_out() -> ApiError:
 
 
 def principal_for_session(session: Session, settings: Settings, token: str | None) -> Principal:
-    """Look up a session cookie. Expired, idle, revoked or disabled sessions sign the user out."""
+    """Look up a session cookie. Expired, idle, revoked or disabled sessions sign the user out,
+    and so does an address no longer in AXIOM_OIDC_ALLOWED_DOMAINS (ADR-022)."""
     if not token or len(token) > 200:
         raise _signed_out()
     rec = session.scalar(select(m.UserSession).where(m.UserSession.token_hash == sha256_hex(token)))
@@ -74,10 +77,12 @@ def principal_for_session(session: Session, settings: Settings, token: str | Non
     user = session.get(m.User, rec.user_id)
     if user is None or user.disabled_at is not None:
         raise _signed_out()
+    if not identity.email_allowed(settings, user.email, user.email_verified):
+        raise _signed_out()
     if (now - rec.last_seen_at).total_seconds() > SESSION_TOUCH_S:
         rec.last_seen_at = now  # sliding idle timeout, written at most once a minute
         session.commit()
-    return Principal(user.id, user.email, user.name, is_admin(settings, user))
+    return Principal(user.id, user.email, user.name, is_admin(session, settings, user))
 
 
 # --- which project does a path resource belong to? --------------------------------------

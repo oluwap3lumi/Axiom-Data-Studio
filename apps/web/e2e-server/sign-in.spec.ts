@@ -61,7 +61,10 @@ test("sign in, share a project read-only, see the audit log, sign out", async ({
   await expect(audit).toContainText("POST /projects/{project_id}/members");
   expect(await axeViolations(ada)).toEqual([]);
 
-  await grace.getByRole("button", { name: "Sign out" }).click();
+  await grace.getByRole("button", { name: "Sign out", exact: true }).click();
+  // ADR-022: then the provider's own sign-out (Keycloak asks to confirm without an ID token).
+  await grace.waitForURL(/\/protocol\/openid-connect\/logout/);
+  await grace.locator("#kc-logout").click();
   await grace.waitForURL(/\/sign-in\?signed_out=1/);
   await expect(grace.getByText("You have signed out.")).toBeVisible();
   expect(await axeViolations(grace)).toEqual([]);

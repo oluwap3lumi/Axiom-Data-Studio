@@ -2,6 +2,15 @@
 
 ## Unreleased (P8, in development)
 
+- **Sign-in hardening (ADR-022).**
+  - Administrators now need a grant bound to their account, as well as a verified address on `AXIOM_ADMIN_EMAILS`. A second account showing the same address is never an administrator. `AXIOM_ADMIN_PROVISIONING=sign_in` (default) or `cli`.
+  - New `axiom-admin` commands: `users`, `admins`, `user-disable` (ends all sessions), `user-enable`, `sessions-revoke`, `admin-grant`, `admin-revoke`, and `project-owner` (only for projects with no owner, e.g. made in local mode).
+  - Signing in ends the browser's previous session. Sign-out can end every session (`everywhere`) and then sends the browser to the provider's sign-out page (`AXIOM_OIDC_PROVIDER_LOGOUT`).
+  - Member invitations refuse addresses shared by several accounts, and removing an allowed domain ends its sessions.
+  - Stricter token checks: https endpoints, no `kid` only with one key, issue time within 10 minutes, bounded claims.
+  - More audit events: `account_created`, `admin_grant` and operator commands, with no tokens or claims.
+  - Database migration `0017`. **Upgrade note:** existing administrators regain their rights at their next sign-in (or through `admin-grant`). Register `https://<host>/sign-in?signed_out=1` as a post-logout redirect URI at the provider.
+  - Guide: `docs/deployment/oidc.md`.
 - **HTTPS and reverse proxy (ADR-021).**
   - A production nginx configuration in `deploy/nginx/`, run for real in CI. It covers TLS 1.2/1.3, an http→https redirect, HSTS and security headers, forwarding headers replaced rather than trusted, `/api/v1/` and metrics blocked, and limits on body size, timeouts and request rate. Guide: `docs/deployment/https-reverse-proxy.md`.
   - The web server now refuses requests that did not arrive over https at the public host: GET/HEAD are redirected (`308`) and other methods get `403 https_required`. It sends HSTS (`AXIOM_HSTS_MAX_AGE`, `AXIOM_HSTS_INCLUDE_SUBDOMAINS`, `AXIOM_HSTS_PRELOAD`). The BFF never proxies the metrics endpoint.

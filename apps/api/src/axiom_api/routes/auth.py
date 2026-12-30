@@ -2,7 +2,10 @@
 
 The browser reaches these through the BFF at /api/axiom/auth/*. A sign-in attempt is bound
 to the browser that started it by a short-lived cookie, so a sign-in link made by someone
-else cannot sign this browser in to their account (login CSRF).
+else cannot sign this browser in to their account (login CSRF). A completed sign-in always
+issues a new session token and ends any session the browser already had (session
+fixation). Accounts, administrators and sessions follow ``axiom_api.auth.identity``
+(ADR-022).
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from axiom_api.auth import audit
+from axiom_api.auth import audit, identity
 from axiom_api.auth.access import cookie_name, is_admin
 from axiom_api.auth.oidc import Identity, random_token, sha256_hex
 from axiom_api.errors import ApiError
@@ -54,6 +57,14 @@ class MeOut(BaseModel):
 
 class SignedOut(BaseModel):
     signed_out: bool
+    sessions_ended: int = 0
+    # The identity provider's sign-out page, when it has one (AXIOM_OIDC_PROVIDER_LOGOUT).
+    provider_logout_url: str | None = None
+
+
+class SignOutRequest(BaseModel):
+    # True: end every session of this account, on every device.
+    everywhere: bool = False
 
 
 class AdminUser(BaseModel):
@@ -62,6 +73,7 @@ class AdminUser(BaseModel):
     email_verified: bool
     name: str | None
     disabled: bool
+    is_admin: bool
     created_at: dt.datetime
     last_login_at: dt.datetime | None
 
@@ -171,10 +183,7 @@ def _fail(
 
 
 def _allowed(state: AppState, ident: Identity) -> bool:
-    domains = state.settings.oidc_allowed_domains
-    if not domains:
-        return True
-    return bool(ident.email and ident.email_verified and ident.email.rsplit("@", 1)[-1] in domains)
+    return identity.email_allowed(state.settings, ident.email, ident.email_verified)
 
 
 @router.get("/auth/callback", response_class=RedirectResponse, status_code=302)
@@ -205,14 +214,22 @@ def callback(
         return _fail(state, request, "not_allowed")
     token = random_token()
     now = utcnow()
+    request_id = getattr(request.state, "request_id", None)
+    previous = request.cookies.get(cookie_name(state.settings))
+    created = False
+    grant: identity.GrantDecision | None = None
     with session_scope(state.sessions) as s:
+        # The account is the (issuer, subject) pair. A matching e-mail never links accounts.
         user = s.scalar(
             select(User).where(User.issuer == ident.issuer, User.subject == ident.subject)
         )
         if user is None:
             user = User(issuer=ident.issuer, subject=ident.subject)
             s.add(user)
+            created = True
         user.email, user.email_verified, user.name = ident.email, ident.email_verified, ident.name
+        if previous and len(previous) <= 200:
+            identity.revoke_session_token(s, sha256_hex(previous))  # session fixation
         if user.disabled_at is not None:
             disabled_id = user.id
         else:
@@ -227,9 +244,40 @@ def callback(
                     expires_at=now + dt.timedelta(hours=state.settings.session_max_hours),
                 )
             )
+            if state.settings.admin_provisioning == "sign_in":
+                grant = identity.grant_admin(s, state.settings, user, by="sign_in")
         user_id = user.id
+    if created:
+        audit.record(
+            state.sessions,
+            audit.Event(
+                action="account_created",
+                outcome="ok",
+                status=302,
+                user_id=user_id,
+                target={"email_verified": str(ident.email_verified).lower()},
+                request_id=request_id,
+            ),
+        )
     if disabled_id is not None:
         return _fail(state, request, "disabled", disabled_id)
+    if grant is not None and grant.outcome in ("granted", "refused"):
+        audit.record(
+            state.sessions,
+            audit.Event(
+                action="admin_grant",
+                outcome="ok" if grant.outcome == "granted" else "denied",
+                status=302,
+                user_id=user_id,
+                target={"by": "sign_in", **({"reason": grant.reason} if grant.reason else {})},
+                request_id=request_id,
+            ),
+        )
+        if grant.outcome == "refused":
+            log.warning(
+                "administrator grant refused at sign-in",
+                extra={"fields": {"user_id": user_id, "reason": grant.reason}},
+            )
     audit.record(
         state.sessions,
         audit.Event(
@@ -237,7 +285,7 @@ def callback(
             outcome="ok",
             status=302,
             user_id=user_id,
-            request_id=getattr(request.state, "request_id", None),
+            request_id=request_id,
         ),
     )
     res = RedirectResponse(attempt.return_to, status_code=302)
@@ -254,24 +302,45 @@ def callback(
 
 
 @router.post("/auth/logout", response_model=SignedOut)
-def logout(request: Request, response: Response, state: StateDep) -> SignedOut:
+def logout(
+    request: Request, response: Response, state: StateDep, body: SignOutRequest | None = None
+) -> SignedOut:
+    """End this browser's session (or, with ``everywhere``, all of the account's sessions).
+
+    The cookie is cleared whatever its state. The provider's sign-out page is returned for the
+    browser to visit next; Axiom's sessions are already ended either way.
+    """
     if not state.settings.server_mode:
         return SignedOut(signed_out=False)
+    everywhere = bool(body and body.everywhere)
     token = request.cookies.get(cookie_name(state.settings))
     user_id = None
-    if token:
+    ended = 0
+    if token and len(token) <= 200:
         with session_scope(state.sessions) as s:
-            rec = s.scalar(select(UserSession).where(UserSession.token_hash == sha256_hex(token)))
-            if rec is not None and rec.revoked_at is None:
-                rec.revoked_at = utcnow()
-                user_id = rec.user_id
+            user_id = identity.revoke_session_token(s, sha256_hex(token))
+            ended = 1 if user_id else 0
+            if user_id and everywhere:
+                ended += identity.revoke_sessions(s, user_id)
+    provider = state.oidc().end_session_url() if user_id else None
     if user_id:
         audit.record(
             state.sessions,
-            audit.Event(action="sign_out", outcome="ok", status=200, user_id=user_id),
+            audit.Event(
+                action="sign_out",
+                outcome="ok",
+                status=200,
+                user_id=user_id,
+                target={
+                    "scope": "everywhere" if everywhere else "this_browser",
+                    "sessions": str(ended),
+                    "provider_logout": "yes" if provider else "no",
+                },
+                request_id=getattr(request.state, "request_id", None),
+            ),
         )
     response.delete_cookie(cookie_name(state.settings), path="/")
-    return SignedOut(signed_out=True)
+    return SignedOut(signed_out=True, sessions_ended=ended, provider_logout_url=provider)
 
 
 @router.get("/me", response_model=MeOut)
@@ -284,7 +353,7 @@ def me(state: StateDep, access: AccessDep) -> MeOut:
 
 
 @router.get("/admin/users", response_model=Page[AdminUser])
-def admin_users(session: SessionDep, page: PageParams) -> Page[AdminUser]:
+def admin_users(session: SessionDep, state: StateDep, page: PageParams) -> Page[AdminUser]:
     total = session.scalar(select(func.count()).select_from(User)) or 0
     rows = session.scalars(
         select(User).order_by(User.created_at, User.id).limit(page.limit).offset(page.offset)
@@ -297,6 +366,7 @@ def admin_users(session: SessionDep, page: PageParams) -> Page[AdminUser]:
                 email_verified=u.email_verified,
                 name=u.name,
                 disabled=u.disabled_at is not None,
+                is_admin=is_admin(session, state.settings, u),
                 created_at=u.created_at,
                 last_login_at=u.last_login_at,
             )

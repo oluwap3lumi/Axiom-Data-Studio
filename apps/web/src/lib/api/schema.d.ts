@@ -81,7 +81,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Logout */
+        /**
+         * Logout
+         * @description End this browser's session (or, with ``everywhere``, all of the account's sessions).
+         *
+         *     The cookie is cleared whatever its state. The provider's sign-out page is returned for the
+         *     browser to visit next; Axiom's sessions are already ended either way.
+         */
         post: operations["logout_api_v1_auth_logout_post"];
         delete?: never;
         options?: never;
@@ -2322,6 +2328,8 @@ export interface components {
             name: string | null;
             /** Disabled */
             disabled: boolean;
+            /** Is Admin */
+            is_admin: boolean;
             /**
              * Created At
              * Format: date-time
@@ -6282,6 +6290,14 @@ export interface components {
          * @enum {string}
          */
         SemanticStatus: "succeeded" | "invalid_input" | "assumption_warning" | "not_identified" | "infeasible";
+        /** SignOutRequest */
+        SignOutRequest: {
+            /**
+             * Everywhere
+             * @default false
+             */
+            everywhere: boolean;
+        };
         /**
          * SignatureCheck
          * @description ``verified`` needs all three: a valid signature, a trusted key and matching content.
@@ -6319,6 +6335,13 @@ export interface components {
         SignedOut: {
             /** Signed Out */
             signed_out: boolean;
+            /**
+             * Sessions Ended
+             * @default 0
+             */
+            sessions_ended: number;
+            /** Provider Logout Url */
+            provider_logout_url?: string | null;
         };
         /** SigningKeyOut */
         SigningKeyOut: {
@@ -7285,7 +7308,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SignOutRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
