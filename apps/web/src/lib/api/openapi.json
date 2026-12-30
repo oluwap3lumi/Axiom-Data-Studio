@@ -5099,7 +5099,7 @@
           "qualitative"
         ],
         "summary": "Documents From Dataset",
-        "description": "One document per row of an imported (validated) dataset version: transcript text, a\nrespondent id and optional attribute columns (demographics).",
+        "description": "One document per row of an imported (validated) dataset version: transcript text, a\nrespondent id and optional attribute columns (demographics).\n\nThe request's write transaction holds the SQLite write lock, so it is kept short: rows are\nread and every new text blob is placed in the store first, under a read-only session, and\nonly the metadata rows are written under the lock (a long lock stalls the runner).",
         "operationId": "documents_from_dataset_api_v1_projects__project_id__documents_from_dataset_post",
         "parameters": [
           {

@@ -1276,6 +1276,10 @@ export interface paths {
          * Documents From Dataset
          * @description One document per row of an imported (validated) dataset version: transcript text, a
          *     respondent id and optional attribute columns (demographics).
+         *
+         *     The request's write transaction holds the SQLite write lock, so it is kept short: rows are
+         *     read and every new text blob is placed in the store first, under a read-only session, and
+         *     only the metadata rows are written under the lock (a long lock stalls the runner).
          */
         post: operations["documents_from_dataset_api_v1_projects__project_id__documents_from_dataset_post"];
         delete?: never;
