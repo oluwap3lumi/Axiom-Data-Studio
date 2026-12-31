@@ -13,9 +13,14 @@ Pools and scope (P8.3): a runner claims only jobs of its ``worker_pool``. Every 
 either mode, gets sessions and an artifact store limited to its project; isolated jobs also
 run inside the OS sandbox of :mod:`axiom_runner.sandbox`.
 
-Concurrency: up to ``max_concurrent_jobs`` jobs run at once (default 1, Build.md §3.2).
+Concurrency: up to ``max_concurrent_jobs`` jobs run at once (default 1, Build.md §3.2),
+and at most ``max_jobs_per_project`` of them for one project across the pool (ADR-026).
 A job is recorded ``cancelled`` only once its work has actually stopped (cooperatively or
 because the process was terminated).
+
+Production (server mode, ADR-026): the runner refuses to start unless the host checks of
+:mod:`axiom_runner.hardening` pass, job processes get memory, task and CPU limits from their
+cgroup, a staging-disk limit enforced here, and the sandbox report of every job is checked.
 """
 
 from __future__ import annotations
@@ -43,7 +48,8 @@ from axiom_api.state import AppState
 from axiom_engine.environment import environment_fingerprint, environment_hash
 from axiom_engine.errors import EngineError, OperationCancelledError
 from axiom_engine.execution.context import ExecutionContext
-from axiom_runner import cgroups, sandbox
+from axiom_engine.storage.local import force_rmtree
+from axiom_runner import cgroups, hardening, sandbox
 from axiom_runner.child import ChildSpec, child_main
 from axiom_runner.handlers import HANDLERS, Handler, JobContext
 from axiom_runner.isolation import (
@@ -121,6 +127,111 @@ def connector_access(
     return secrets_store.decrypt(ring, secret_id, project_id, blob, stored_key), (port,)
 
 
+# <home>/staging-owners/<dir>: "<host> <pid>" of the runner using staging/<dir> (ADR-026).
+# Outside staging/, where no job sandbox can write.
+OWNERS_DIR = "staging-owners"
+
+
+def _mark_staging(staging: Path) -> Path:
+    """Record which runner process uses a job's staging directory (ADR-026). The record
+    sits outside the directory, where the job's sandbox cannot write."""
+    owners = staging.parent.parent / OWNERS_DIR
+    owners.mkdir(mode=0o700, exist_ok=True)
+    owner_file = owners / staging.name
+    owner_file.write_text(f"{socket.gethostname()} {os.getpid()}\n", encoding="utf-8")
+    return owner_file
+
+
+def pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if WINDOWS:
+        import ctypes  # noqa: PLC0415
+
+        k32: Any = getattr(ctypes, "windll").kernel32  # noqa: B009 - Windows only
+        handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            k32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    if LINUX:  # a zombie (exited, not yet reaped by its new parent) is not running
+        with contextlib.suppress(OSError, IndexError):
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
+            return stat.rpartition(")")[2].split()[0] not in ("Z", "X")
+    return True
+
+
+def cleanup_abandoned_staging(staging_root: Path) -> int:
+    """Remove staging directories of jobs whose runner process on this host has died
+    (killed, crashed, host power loss). Directories of live runners, of other hosts and
+    without a record (API uploads) are left to the age-based cleanup."""
+    owners = staging_root.parent / OWNERS_DIR
+    if not owners.is_dir():
+        return 0
+    host = socket.gethostname()
+    removed = 0
+    for record in owners.iterdir():
+        try:
+            owner_host, _, raw_pid = record.read_text(encoding="utf-8").strip().partition(" ")
+            pid = int(raw_pid)
+        except (OSError, ValueError):
+            continue
+        if owner_host != host or pid_alive(pid):
+            continue
+        target = staging_root / record.name
+        if target.is_symlink() or (target.exists() and not target.is_dir()):
+            continue
+        if force_rmtree(target):
+            with contextlib.suppress(OSError):
+                record.unlink()
+            removed += 1
+    return removed
+
+
+def sandbox_held(mode: str, report: Any) -> bool:
+    """Whether a job's own sandbox report satisfies ``AXIOM_JOB_SANDBOX`` (ADR-026)."""
+    if mode != "required":
+        return True
+    if not isinstance(report, dict):
+        return False
+    mechanism = str(report.get("mechanism", ""))
+    if LINUX:
+        return mechanism.startswith("landlock") and "system_calls" in report
+    return mechanism == "windows job object"
+
+
+def disk_usage(path: Path) -> int:
+    """Bytes allocated below ``path``; never follows symbolic links."""
+    total = 0
+    stack = [path]
+    while stack:
+        current = stack.pop()
+        try:
+            entries = list(os.scandir(current))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                st = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                stack.append(Path(entry.path))
+            blocks = getattr(st, "st_blocks", None)
+            total += blocks * 512 if blocks is not None else st.st_size
+    return total
+
+
 def duckdb_budget(job_memory_mb: int, configured: str) -> str:
     """DuckDB's memory target inside a job: at most 60% of the job's hard budget."""
     return f"{max(256, int(job_memory_mb * 0.6))}MiB" if job_memory_mb else configured
@@ -151,8 +262,28 @@ class Runner:
             for name, value in native_thread_env(settings.duckdb_threads).items():
                 os.environ.setdefault(name, value)
             self.job_root, self.cgroup_reason = self._job_cgroup_root()
+            if self.job_root is not None:
+                left = cgroups.sweep(self.job_root)
+                if left:
+                    log.warning("removed %d job cgroup(s) left by an earlier runner", left)
         else:
             self.kinds = sorted(self.inline_handlers)
+        if settings.server_mode and not settings.allow_unsandboxed_jobs:
+            self._production_checks()
+
+    def _production_checks(self) -> None:
+        """ADR-026: never serve a multi-user deployment from an unsafe host."""
+        checks = hardening.run_checks(self.state.settings, self.job_root, create_marker=True)
+        for check in checks:
+            if check.warning and not check.ok:
+                log.warning("runner check %s: %s", check.name, check.detail)
+        failed = hardening.failures(checks)
+        if failed:
+            raise RuntimeError(
+                "the runner's host checks failed: "
+                + "; ".join(f"{c.name}: {c.detail}" for c in failed)
+                + " (axiom-runner --check; docs/deployment/runner.md)"
+            )
 
     job_root: cgroups.JobRoot | None = None
     cgroup_reason: str | None = None
@@ -167,9 +298,19 @@ class Runner:
             reason = "cgroup memory limits need Linux"
         else:
             try:
-                return cgroups.prepare(settings.job_cgroup_root), None
+                root = cgroups.prepare(settings.job_cgroup_root)
             except cgroups.CgroupError as exc:
                 reason = str(exc)
+            else:
+                missing = [c for c in cgroups.LIMIT_CONTROLLERS if c not in root.controllers]
+                if missing and settings.job_cgroup == "required":
+                    raise RuntimeError(
+                        "AXIOM_JOB_CGROUP=required, but the delegated cgroup lacks the "
+                        f"{', '.join(missing)} controller(s) (task and CPU limits)"
+                    )
+                for name in missing:
+                    log.warning("job cgroups have no %s controller; that limit is off", name)
+                return root, None
         if settings.job_cgroup == "required":
             raise RuntimeError(
                 f"AXIOM_JOB_CGROUP=required, but job cgroups are unavailable: {reason}"
@@ -196,6 +337,9 @@ class Runner:
 
     def maintenance(self) -> None:
         """Startup housekeeping: remove stale scratch dirs; report (never delete) orphans."""
+        abandoned = cleanup_abandoned_staging(self.state.store.staging_root)
+        if abandoned:
+            log.warning("removed %d staging director(ies) of jobs whose runner died", abandoned)
         removed = cleanup_stale_staging(self.state.store)
         if removed:
             log.info("removed %d stale staging director(ies)", removed)
@@ -228,6 +372,7 @@ class Runner:
                 lease_seconds=settings.job_lease_seconds,
                 kinds=self.kinds,
                 pool=settings.worker_pool,
+                per_project=settings.effective_max_jobs_per_project,
             )
             if job is None:
                 return None
@@ -242,6 +387,7 @@ class Runner:
     ) -> None:
         log.info("claimed job=%s kind=%s", job_id, kind)
         staging = self.state.store.new_staging_dir()
+        owner_file = _mark_staging(staging)
         env = environment_fingerprint()
         try:
             try:
@@ -255,6 +401,8 @@ class Runner:
                 outcome = self._run_process(claim) if self.isolated else self._run_inline(claim)
         finally:
             self.state.store.remove_staging_dir(staging)  # temporary artifacts never linger
+            with contextlib.suppress(OSError):
+                owner_file.unlink()
         if outcome.lease_lost:
             log.error("job=%s lost its lease; result discarded", job_id)
             return
@@ -411,7 +559,13 @@ class Runner:
         job_cgroup: cgroups.JobCgroup | None = None
         if self.job_root is not None:
             try:
-                job_cgroup = cgroups.JobCgroup(self.job_root, job_id, limit_bytes)
+                job_cgroup = cgroups.JobCgroup(
+                    self.job_root,
+                    job_id,
+                    limit_bytes,
+                    max_tasks=settings.job_max_tasks,
+                    cpus=settings.effective_job_cpus,
+                )
             except cgroups.CgroupError as exc:
                 log.error("job cgroup unavailable: %s", exc)
                 return Outcome(
@@ -447,6 +601,8 @@ class Runner:
         killed_reason: str | None = None
         lease_lost = False
         last_beat = time.monotonic()
+        disk_limit = settings.job_disk_mb * MiB
+        staging_peak = 0
 
         def kill() -> None:
             if job_object is not None:
@@ -474,6 +630,11 @@ class Runner:
                 now = time.monotonic()
                 if now - last_beat >= settings.job_heartbeat_seconds:
                     last_beat = now
+                    staging_peak = max(staging_peak, disk_usage(staging))
+                    if staging_peak > disk_limit:
+                        killed_reason = "disk_limit_exceeded"
+                        kill()
+                        break
                     cancel = self._heartbeat(job_id)
                     if cancel is None:
                         lease_lost, killed_reason = True, "lease_lost"
@@ -495,11 +656,14 @@ class Runner:
             if proc.is_alive():  # should not happen after terminate; last resort
                 proc.kill()
                 proc.join(5)
+            staging_peak = max(staging_peak, disk_usage(staging))  # sampled; and at the end
             peak = job_object.peak_memory() if job_object is not None else None
             oom_killed = False
+            cgroup_usage: dict[str, Any] = {}
             if job_cgroup is not None:
                 job_cgroup.kill()  # anything the job left running
                 peak, oom_killed = job_cgroup.peak_memory(), job_cgroup.oom_killed()
+                cgroup_usage = {"limits": job_cgroup.limits, **job_cgroup.accounting()}
         finally:
             control_w.close()
             results_r.close()
@@ -521,7 +685,14 @@ class Runner:
             "project_scope": PROJECT_SCOPE,
             "sandbox": (message or {}).get("sandbox")
             or {"mode": settings.job_sandbox, "mechanism": "unknown (process ended early)"},
+            "disk_limit_bytes": disk_limit,
+            "staging_peak_bytes": staging_peak,
+            "disk_enforcement": "hard: staging size checked every heartbeat; per-file RLIMIT_FSIZE"
+            if not WINDOWS
+            else "staging size checked every heartbeat",
         }
+        if cgroup_usage:
+            usage["cgroup"] = cgroup_usage
         if peak is not None:
             usage |= {
                 "peak_memory_bytes": peak,
@@ -557,6 +728,13 @@ class Runner:
                 message="The job exceeded its memory budget.",
                 usage=usage,
             )
+        if killed_reason == "disk_limit_exceeded":
+            return Outcome(
+                jobq.JobState.FAILED,
+                code="disk_limit_exceeded",
+                message=f"The job wrote more than {settings.job_disk_mb} MiB and was stopped.",
+                usage=usage,
+            )
         if killed_reason == "job_timeout":
             return Outcome(
                 jobq.JobState.FAILED,
@@ -583,6 +761,15 @@ class Runner:
             )
             return Outcome(jobq.JobState.FAILED, code=code, message=text, usage=usage)
         status = message["status"]
+        if status == "succeeded" and not sandbox_held(settings.job_sandbox, message.get("sandbox")):
+            # Defence in depth: the child fails closed itself; never accept a result from a
+            # job that reports no sandbox when one is required.
+            return Outcome(
+                jobq.JobState.FAILED,
+                code="sandbox_unavailable",
+                message="The job sandbox was not confirmed, so the result was discarded.",
+                usage=usage,
+            )
         if status == "succeeded":
             return Outcome(jobq.JobState.SUCCEEDED, result=message.get("result"), usage=usage)
         if status == "cancelled":

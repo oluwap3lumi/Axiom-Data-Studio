@@ -129,6 +129,7 @@ Job isolation between projects (P8.3, [ADR-015](docs/adr/ADR-015-worker-pools-jo
 - On Windows, a job can't start other processes, but its file and network access is not restricted.
 - `AXIOM_JOB_SANDBOX=required` makes the runner refuse to start without the full sandbox.
 - `AXIOM_JOB_CGROUP=required` makes a Linux runner refuse to start without a delegated cgroup for per-job memory limits (ADR-018).
+- Production runners ([ADR-026](docs/adr/ADR-026-job-execution-hardening.md), guide [docs/deployment/runner.md](docs/deployment/runner.md)): server mode requires `AXIOM_JOB_SANDBOX=required` and `AXIOM_JOB_CGROUP=required`. A seccomp filter stops jobs creating processes (fork bombs), namespaces or non-IP sockets. Each job gets memory, task, CPU and disk limits (`AXIOM_JOB_MAX_TASKS`, `AXIOM_JOB_CPUS`, `AXIOM_JOB_DISK_MB`), and one project gets at most `AXIOM_MAX_JOBS_PER_PROJECT` running jobs per pool. `deploy/runner/` has a systemd unit per pool, a provisioning script and an nftables example. `axiom-runner --check` verifies the host.
 - Projects can be put in separate worker pools. Run one runner per pool, ideally as its own OS user with its own `AXIOM_HOME`:
 
 ```powershell

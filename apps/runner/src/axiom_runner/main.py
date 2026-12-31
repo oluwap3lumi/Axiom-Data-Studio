@@ -1,10 +1,17 @@
-"""Runner entry point: ``axiom-runner``. Stops gracefully on SIGINT/SIGTERM/SIGBREAK."""
+"""Runner entry point: ``axiom-runner``. Stops gracefully on SIGINT/SIGTERM/SIGBREAK.
+
+``axiom-runner --check`` prints the production host checks (ADR-026) as JSON without
+starting the runner or changing anything; exit code 1 when a check fails.
+"""
 
 from __future__ import annotations
 
+import argparse
+import json
 import logging
 import os
 import signal
+import sys
 from types import FrameType
 
 from axiom_api import observability
@@ -26,8 +33,29 @@ UNNEEDED_SECRETS = (
 )
 
 
-def main() -> None:
+def check(settings: Settings) -> int:
+    """Read-only: the host checks a production runner must pass (axiom-runner --check)."""
+    from axiom_runner import cgroups, hardening  # noqa: PLC0415
+
+    root = None
+    try:
+        root = cgroups.inspect(settings.job_cgroup_root)
+    except cgroups.CgroupError as exc:
+        print(f"job cgroups: {exc}", file=sys.stderr)
+    result = hardening.report(hardening.run_checks(settings, root, create_marker=False))
+    print(json.dumps(result, indent=2))
+    return 0 if result["ok"] else 1
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="axiom-runner", description="Axiom job runner")
+    parser.add_argument(
+        "--check", action="store_true", help="print the production host checks and exit"
+    )
+    args = parser.parse_args(argv)
     settings = Settings.from_env()
+    if args.check:
+        raise SystemExit(check(settings))
     observability.configure_logging(settings, "runner")
     for name in UNNEEDED_SECRETS:
         os.environ.pop(name, None)

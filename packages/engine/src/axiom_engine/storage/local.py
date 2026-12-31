@@ -16,6 +16,7 @@ only then moves it into the cache. Engine code keeps working with local, verifie
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -31,6 +32,35 @@ from axiom_engine.errors import EngineError
 
 _LOCATOR_RE = re.compile(r"^blobs/sha256/([0-9a-f]{2})/([0-9a-f]{62})$")
 _CHUNK = 1024 * 1024
+
+
+def force_rmtree(path: Path) -> bool:
+    """Remove a scratch tree even if a job removed its own permissions (ADR-026).
+
+    Never follows symbolic links (``shutil.rmtree`` removes links, not their targets).
+    Directories a job made unreadable or unwritable get owner permissions back and the
+    removal is retried. Returns whether the tree is gone."""
+
+    def retry(func: object, failed: str, _exc: object) -> None:
+        for target in (os.path.dirname(failed), failed):
+            try:
+                st = os.lstat(target)
+            except OSError:
+                continue
+            if stat.S_ISDIR(st.st_mode):
+                with contextlib.suppress(OSError):
+                    os.chmod(target, stat.S_IRWXU)
+        with contextlib.suppress(OSError):
+            if os.path.isdir(failed) and not os.path.islink(failed):
+                shutil.rmtree(failed, ignore_errors=True)
+            else:
+                os.unlink(failed)
+
+    for _ in range(3):
+        if not os.path.lexists(path):
+            return True
+        shutil.rmtree(path, onerror=retry)
+    return not os.path.lexists(path)
 
 
 @dataclass(frozen=True)
@@ -87,7 +117,7 @@ class LocalArtifactStore:
         staging_root = self.staging_root
         if resolved.parent != staging_root:
             raise EngineError("unsafe_path", "Refusing to remove a path outside staging.")
-        shutil.rmtree(resolved, ignore_errors=True)
+        force_rmtree(resolved)
 
     def write_stream_to_staging(
         self, chunks: Iterable[bytes], max_bytes: int, staging_dir: Path

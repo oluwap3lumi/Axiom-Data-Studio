@@ -10,6 +10,10 @@ back, and blobs committed without metadata are reported (never deleted) by maint
 P8.3: the child connects to storage, then applies the OS sandbox (``axiom_runner.sandbox``)
 before any job code runs, and hands the handler sessions and a store limited to the job's
 project (``axiom_api.persistence.scope``). It never loads the API service token.
+
+ADR-026: the sandbox is applied while the process has a single thread (Landlock restricts
+only the calling thread), so the cancellation listener starts afterwards; a cancel sent
+earlier waits in the pipe. Files are limited to the job's disk budget (``RLIMIT_FSIZE``).
 """
 
 from __future__ import annotations
@@ -35,7 +39,7 @@ from axiom_api.settings import Settings
 from axiom_engine.errors import EngineError, OperationCancelledError
 from axiom_engine.execution.context import ExecutionContext, ResourceLimits
 from axiom_runner import cgroups, sandbox
-from axiom_runner.isolation import apply_child_limits, self_peak_memory
+from axiom_runner.isolation import LINUX, apply_child_limits, self_peak_memory
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,32 @@ class ChildSpec:
 
 
 _OOM_MARKERS = ("failed to map segment", "cannot allocate memory", "out of memory")
+_EFBIG = 27  # Linux: a write beyond RLIMIT_FSIZE (Python ignores SIGXFSZ)
+_DISK_ERROR: tuple[str, str, dict[str, Any]] = (
+    "disk_limit_exceeded",
+    "The job wrote a file larger than its disk limit.",
+    {},
+)
+
+
+def _is_file_too_large(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, OSError) and cur.errno == _EFBIG:
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
+
+
+def _limit_file_size(limit_bytes: int) -> None:
+    if not LINUX or limit_bytes <= 0:
+        return
+    resource: Any = importlib.import_module("resource")  # POSIX only
+    _soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    cap = limit_bytes if hard == resource.RLIM_INFINITY else min(hard, limit_bytes)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (cap, cap))
 
 
 def _is_out_of_memory(exc: BaseException) -> bool:
@@ -149,6 +179,7 @@ def child_main(control: Connection, results: Connection, spec: ChildSpec) -> Non
             results.close()
         return
     apply_child_limits(spec.memory_limit_bytes, address_space=spec.cgroup is None)
+    _limit_file_size(spec.settings.job_disk_mb * 1024 * 1024)
     # Temporary files of Python, SQLite and libraries go to the job's own staging directory.
     for name in ("TMPDIR", "TEMP", "TMP", "SQLITE_TMPDIR"):
         os.environ[name] = spec.staging
@@ -171,7 +202,6 @@ def child_main(control: Connection, results: Connection, spec: ChildSpec) -> Non
         except (EOFError, OSError):
             return
 
-    threading.Thread(target=listen, name="cancel-listener", daemon=True).start()
     message: dict[str, Any]
     report: dict[str, Any] = {"mode": spec.settings.job_sandbox, "mechanism": "not reached"}
     keeper: DbConnection | None = None
@@ -179,6 +209,7 @@ def child_main(control: Connection, results: Connection, spec: ChildSpec) -> Non
         handlers = importlib.import_module(spec.handlers_module)
         sessions, store, keeper = _storage(spec)
         report = _sandbox(spec)
+        threading.Thread(target=listen, name="cancel-listener", daemon=True).start()
         job_context = handlers.JobContext(
             job_id=spec.job_id,
             run_id=spec.run_id,
@@ -203,7 +234,9 @@ def child_main(control: Connection, results: Connection, spec: ChildSpec) -> Non
         }
     except Exception as exc:  # job boundary: safe error only, details stay in the local log
         log.exception("job %s failed unexpectedly", spec.job_id)
-        if spec.memory_limit_bytes and _is_out_of_memory(exc):
+        if _is_file_too_large(exc):
+            message = {"status": "failed", "error": _DISK_ERROR}
+        elif spec.memory_limit_bytes and _is_out_of_memory(exc):
             message = {
                 "status": "failed",
                 "error": ("memory_limit_exceeded", "The job exceeded its memory budget.", {}),

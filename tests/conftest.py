@@ -23,6 +23,8 @@ SERVER_KEYS: dict[str, Any] = {
     "secrets_key": "v01LcVQdvAwPRrx4s05gujYvPIs1Z6s1MGCcD8a8oYw=",
     "signing_key": "My9yXq8R3D1jHLr769/G+w1o3GR6vSDf60/0ImfQtPw=",
     "allow_test_secrets": True,
+    # ADR-026: server-mode tests run jobs inline or on hosts without the production sandbox.
+    "allow_unsandboxed_jobs": True,
 }
 
 

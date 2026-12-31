@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import shutil
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -20,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from axiom_api.persistence.models import Artifact
-from axiom_engine.storage.local import LocalArtifactStore
+from axiom_engine.storage.local import LocalArtifactStore, force_rmtree
 
 STALE_STAGING_SECONDS = 24 * 3600
 
@@ -40,7 +39,7 @@ def cleanup_stale_staging(
     removed = 0
     for entry in root.iterdir():
         if entry.is_dir() and not entry.is_symlink() and entry.stat().st_mtime < cutoff:
-            shutil.rmtree(entry, ignore_errors=True)
+            force_rmtree(entry)
             removed += 1
     return removed
 

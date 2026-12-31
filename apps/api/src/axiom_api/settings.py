@@ -31,6 +31,7 @@ def _list(name: str) -> tuple[str, ...]:
 AI_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 JOB_SANDBOX_MODES = ("auto", "required", "off")
 JOB_CGROUP_MODES = ("auto", "required", "off")
+JOB_NETWORK_MODES = ("landlock", "host")
 RATE_LIMIT_MODES = ("auto", "on", "off")
 ADMIN_PROVISIONING_MODES = ("sign_in", "cli")
 BACKUP_ENCRYPTION_MODES = ("auto", "required", "off")
@@ -178,6 +179,16 @@ class Settings:
     job_cgroup_root: str | None = None  # explicit delegated cgroup for job cgroups
     # P8.3 worker pool this runner serves; each project belongs to one pool.
     worker_pool: str = "default"
+    # ADR-026 job limits beyond memory and time (see axiom_runner.cgroups and the runner guide).
+    job_max_tasks: int = 128  # pids.max of each job cgroup: threads and processes together
+    job_cpus: float = 0.0  # cpu.max of each job cgroup in CPUs; 0 = duckdb_threads
+    job_disk_mb: int = 10240  # bytes a job may keep in its staging directory (and per file)
+    max_jobs_per_project: int = 0  # running jobs per project in this pool; 0 = slots - 1 (min 1)
+    # Outgoing connections of jobs: "landlock" needs Landlock ABI 4 (kernel 6.7+) in server
+    # mode; "host" states that a host firewall restricts the pool user's traffic instead.
+    job_network: str = "landlock"
+    # Tests only: server mode otherwise requires sandboxed, cgroup-limited job processes.
+    allow_unsandboxed_jobs: bool = False
     scheduler_enabled: bool = True  # the runner's local scheduler thread
     scheduler_poll_seconds: float = 15.0
     # Optional AI copilot: "off" (default), "anthropic", or "stub" (tests; not an AI model).
@@ -344,6 +355,12 @@ class Settings:
             job_cgroup=_choice("AXIOM_JOB_CGROUP", "auto", JOB_CGROUP_MODES),
             job_cgroup_root=os.environ.get("AXIOM_JOB_CGROUP_ROOT") or None,
             worker_pool=os.environ.get("AXIOM_WORKER_POOL") or "default",
+            job_max_tasks=_int("AXIOM_JOB_MAX_TASKS", 128),
+            job_cpus=_float("AXIOM_JOB_CPUS", 0.0) or 0.0,
+            job_disk_mb=_int("AXIOM_JOB_DISK_MB", 10240),
+            max_jobs_per_project=_int("AXIOM_MAX_JOBS_PER_PROJECT", 0),
+            job_network=_choice("AXIOM_JOB_NETWORK", "landlock", JOB_NETWORK_MODES),
+            allow_unsandboxed_jobs=os.environ.get("AXIOM_ALLOW_UNSANDBOXED_JOBS", "") == "1",
             scheduler_enabled=os.environ.get("AXIOM_SCHEDULER", "on") != "off",
             ai_provider=_choice("AXIOM_AI_PROVIDER", "off", AI_PROVIDERS),
             ai_model=os.environ.get("AXIOM_AI_MODEL") or None,
@@ -446,6 +463,7 @@ class Settings:
             raise ValueError("AXIOM_JOB_CGROUP=required needs AXIOM_JOB_ISOLATION=process")
         if self.job_cgroup not in JOB_CGROUP_MODES:
             raise ValueError(f"AXIOM_JOB_CGROUP must be one of: {', '.join(JOB_CGROUP_MODES)}")
+        self._validate_job_limits()
         if self.backup_encryption not in BACKUP_ENCRYPTION_MODES:
             raise ValueError(
                 f"AXIOM_BACKUP_ENCRYPTION must be one of: {', '.join(BACKUP_ENCRYPTION_MODES)}"
@@ -496,8 +514,51 @@ class Settings:
                 )
         _check_https_url("AXIOM_PUBLIC_URL", self.public_url, self.allow_loopback_http, origin=True)
         _check_https_url("AXIOM_OIDC_ISSUER", self.oidc_issuer, self.allow_loopback_http)
+        self._validate_production_jobs()
         self._validate_production_secrets()
         return self
+
+    def _validate_job_limits(self) -> None:
+        """ADR-026: per-job limits must be usable values."""
+        if self.job_network not in JOB_NETWORK_MODES:
+            raise ValueError(f"AXIOM_JOB_NETWORK must be one of: {', '.join(JOB_NETWORK_MODES)}")
+        for name, value, low in (
+            ("AXIOM_JOB_MAX_TASKS", self.job_max_tasks, 16),
+            ("AXIOM_JOB_DISK_MB", self.job_disk_mb, 64),
+            ("AXIOM_MAX_JOBS_PER_PROJECT", self.max_jobs_per_project, 0),
+            ("AXIOM_MAX_CONCURRENT_JOBS", self.max_concurrent_jobs, 1),
+        ):
+            if value < low:
+                raise ValueError(f"{name} must be at least {low}")
+        if self.job_cpus < 0 or self.job_cpus > 1024:
+            raise ValueError("AXIOM_JOB_CPUS must be between 0 (= AXIOM_DUCKDB_THREADS) and 1024")
+
+    def _validate_production_jobs(self) -> None:
+        """ADR-026: in server mode, jobs run only in sandboxed, cgroup-limited processes."""
+        if self.allow_unsandboxed_jobs:
+            return
+        wrong = [
+            f"{name}={want}"
+            for name, have, want in (
+                ("AXIOM_JOB_ISOLATION", self.job_isolation, "process"),
+                ("AXIOM_JOB_SANDBOX", self.job_sandbox, "required"),
+                ("AXIOM_JOB_CGROUP", self.job_cgroup, "required"),
+            )
+            if have != want
+        ]
+        if wrong:
+            raise ValueError(
+                f"Server mode needs {', '.join(wrong)}: jobs must not run without the sandbox "
+                "and resource limits (docs/deployment/runner.md)"
+            )
+
+    @property
+    def effective_job_cpus(self) -> float:
+        return self.job_cpus or float(max(1, self.duckdb_threads))
+
+    @property
+    def effective_max_jobs_per_project(self) -> int:
+        return self.max_jobs_per_project or max(1, self.max_concurrent_jobs - 1)
 
     def _validate_database(self) -> None:
         """ADR-023: PostgreSQL addresses, TLS, roles, migrations and pool bounds."""

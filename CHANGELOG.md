@@ -2,6 +2,15 @@
 
 ## Unreleased (P8, in development)
 
+- **Job execution hardening (ADR-026).**
+  - A seccomp-bpf filter on every thread of a job process: no new processes (fork bombs, `subprocess`), namespaces, `ptrace`, mounts, `bpf`, `io_uring`, keyrings or modules, and only IPv4/IPv6 sockets. x86_64 and aarch64.
+  - Landlock is now applied while the job process has a single thread: before, the cancellation listener thread stayed unrestricted. `/etc` is granted entry by entry (certificates, name resolution, time zone, …) instead of whole. Job processes are not dumpable and write no core dumps.
+  - Per-job limits beyond memory: tasks (`AXIOM_JOB_MAX_TASKS`, cgroup `pids.max`), CPU (`AXIOM_JOB_CPUS`, `cpu.max`) and staging disk (`AXIOM_JOB_DISK_MB`, checked every heartbeat; `RLIMIT_FSIZE` per file; `disk_limit_exceeded`). Usage records the limits, CPU time, throttling and task counts.
+  - At most `AXIOM_MAX_JOBS_PER_PROJECT` running jobs per project in a pool (default: slots − 1, at least 1).
+  - Server mode requires `AXIOM_JOB_ISOLATION=process`, `AXIOM_JOB_SANDBOX=required` and `AXIOM_JOB_CGROUP=required`. The runner refuses to start unless its host checks pass: not root, no capabilities, no host-control groups or container sockets, a private `AXIOM_HOME` claimed by its pool, Landlock with TCP rules (`AXIOM_JOB_NETWORK=landlock`, or `host` with a firewall), and delegated memory/pids/cpu controllers within the service's `MemoryMax`/`TasksMax`. `axiom-runner --check` prints the checks. A result whose job reports no sandbox is discarded.
+  - The next runner removes the staging of a runner that died and sweeps its job cgroups; staging removal survives permissions a job removed.
+  - `deploy/runner/`: systemd unit per pool, provisioning script, environment examples and an nftables egress example. Guide: `docs/deployment/runner.md`. CI runs the unit under systemd with a real job.
+  - **Breaking:** server mode refuses unsandboxed or unlimited jobs (`AXIOM_ALLOW_UNSANDBOXED_JOBS=1` for test suites only); `AXIOM_JOB_CGROUP=required` also needs the pids and cpu controllers; jobs cannot start processes. No migration; no new dependency.
 - **Secrets and key lifecycle (ADR-025).**
   - Every secret setting also accepts `NAME_FILE`, the path of a file holding it. That works with systemd credentials, Docker and Kubernetes secrets, Vault Agent and the cloud secret-store CSI drivers. The file must be absolute, regular and not writable by others. The web server's `AXIOM_SERVICE_TOKEN_FILE` and the copilot's `ANTHROPIC_API_KEY_FILE` work the same way.
   - Server mode requires `AXIOM_SECRETS_KEY` and `AXIOM_SIGNING_KEY` (no keys generated next to the data), and refuses secrets marked as test or placeholder values. In every mode, malformed keys stop start-up.

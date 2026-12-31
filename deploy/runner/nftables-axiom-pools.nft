@@ -1,0 +1,45 @@
+#!/usr/sbin/nft -f
+# Outgoing traffic of Axiom worker pools (ADR-026). A second layer next to the unit's
+# IPAddressDeny=/IPAddressAllow=, or the only one with AXIOM_JOB_NETWORK=host. It matches the
+# pool users' sockets (meta skuid), so the runner and all its jobs are covered, UDP included,
+# and nothing else on the host is affected.
+#
+# CHANGE: one "meta skuid" line per pool user, and the addresses and ports this host's pools
+# need (database, object store, DNS resolver). Load: nft -f /etc/nftables.d/axiom-pools.nft
+# The user names must exist when the file is loaded (provision-pool.sh first).
+
+table inet axiom_pools {
+	# address . port pairs pools may connect to over TCP
+	set allowed_tcp_v4 {
+		type ipv4_addr . inet_service
+		elements = { 10.0.10.5 . 5432, 10.0.10.6 . 443 }
+	}
+	set allowed_tcp_v6 {
+		type ipv6_addr . inet_service
+		elements = { fd00:10::5 . 5432 }
+	}
+	set resolvers_v4 {
+		type ipv4_addr
+		elements = { 10.0.0.2 }
+	}
+
+	chain output {
+		type filter hook output priority filter; policy accept;
+		meta skuid "axiom-pool-default" jump pool_egress
+	}
+
+	chain pool_egress {
+		# Cloud metadata services and link-local addresses: never.
+		ip daddr 169.254.0.0/16 counter reject
+		ip6 daddr { fe80::/10, fd00:ec2::254 } counter reject
+		ct state established,related accept
+		ip daddr . tcp dport @allowed_tcp_v4 accept
+		ip6 daddr . tcp dport @allowed_tcp_v6 accept
+		ip daddr @resolvers_v4 udp dport 53 accept
+		ip daddr @resolvers_v4 tcp dport 53 accept
+		# Loopback only for systemd-resolved's stub resolver; other local services are refused.
+		ip daddr 127.0.0.53 udp dport 53 accept
+		ip daddr 127.0.0.53 tcp dport 53 accept
+		counter reject
+	}
+}

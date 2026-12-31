@@ -14,10 +14,11 @@ job + run linked through ``retry_of``.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, func, select, text, update
 from sqlalchemy.orm import Session
 
 from axiom_api.persistence.db import new_id, utcnow
@@ -117,17 +118,34 @@ def claim_next(
     lease_seconds: int,
     kinds: list[str] | None = None,
     pool: str = "default",
+    per_project: int | None = None,
 ) -> Job | None:
     """Atomically claim the oldest queued job of ``pool``.
 
     A single UPDATE ... WHERE id = (subquery) AND state='queued' RETURNING statement in a
     write transaction (serialised on SQLite and PostgreSQL alike), so two concurrent claimers
     can never both win the same job.
+
+    ``per_project`` (ADR-026): skip projects that already have that many running jobs in the
+    pool, so one project cannot take every slot. On PostgreSQL the claims of a pool are
+    serialised with a transaction-scoped advisory lock so the count cannot be raced; SQLite
+    serialises write transactions already.
     """
     now = utcnow()
     candidate = select(Job.id).where(Job.state == JobState.QUEUED, Job.pool == pool)
     if kinds:
         candidate = candidate.where(Job.kind.in_(kinds))
+    if per_project:
+        bind = session.get_bind()
+        if bind.dialect.name == "postgresql":
+            session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _pool_lock(pool)})
+        busy = (
+            select(Job.project_id)
+            .where(Job.state == JobState.RUNNING, Job.pool == pool)
+            .group_by(Job.project_id)
+            .having(func.count() >= per_project)
+        )
+        candidate = candidate.where(Job.project_id.not_in(busy))
     # Enqueue order; timestamps can tie at coarse clock resolution.
     oldest = candidate.order_by(Job.queue_seq).limit(1).scalar_subquery()
     stmt = (
@@ -152,6 +170,12 @@ def claim_next(
         update(Run).where(Run.id == job.run_id).values(status=JobState.RUNNING, started_at=now)
     )
     return job
+
+
+def _pool_lock(pool: str) -> int:
+    """A stable signed 64-bit advisory-lock key for one pool's claims."""
+    digest = hashlib.sha256(b"axiom-claim\n" + pool.encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
 
 
 def heartbeat(session: Session, *, job_id: str, owner: str, lease_seconds: int) -> bool | None:

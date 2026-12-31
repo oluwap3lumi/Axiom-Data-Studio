@@ -156,6 +156,7 @@ def start(args: argparse.Namespace, work: Path) -> Deployment:
         "AXIOM_SIGNING_KEY": base64.b64encode(os.urandom(32)).decode(),
         "AXIOM_SECRETS_KEY": base64.b64encode(os.urandom(32)).decode(),
         "AXIOM_ALLOW_TEST_SECRETS": "1",  # the test services' passwords are marked test-only
+        "AXIOM_ALLOW_UNSANDBOXED_JOBS": "1",  # Windows and CI hosts lack the production runner
         "AXIOM_DATABASE_URL": url,
         "AXIOM_DATABASE_MIGRATIONS": "external",
         "AXIOM_DATABASE_ALLOW_LOOPBACK_PLAINTEXT": "1",

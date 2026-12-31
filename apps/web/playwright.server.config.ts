@@ -50,6 +50,7 @@ export default defineConfig({
       AXIOM_SECRETS_KEY: randomBytes(32).toString("base64"),
       AXIOM_SIGNING_KEY: randomBytes(32).toString("base64"),
       AXIOM_ALLOW_TEST_SECRETS: "1",
+      AXIOM_ALLOW_UNSANDBOXED_JOBS: "1",
     },
   },
 });

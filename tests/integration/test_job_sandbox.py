@@ -73,6 +73,21 @@ def _probe(state: AppState, tmp_path: Path) -> tuple[dict[str, str], dict[str, A
     }
     if state.settings.database_url:
         payload["allowed_port"] = urlsplit(state.settings.database_url).port or 5432
+    if LINUX:  # ADR-026 probes
+        link = state.settings.home / "blobs" / "planted-link"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(secret)
+        other_home = tmp_path / "other-pool-home"
+        other_home.mkdir()
+        (other_home / "metadata.sqlite").write_bytes(b"other pool")
+        payload |= {
+            "planted_link": str(link),
+            "other_home": str(other_home),
+            "etc_file": "/etc/hostname",
+        }
+        for sock in ("/var/run/docker.sock", "/run/docker.sock"):
+            if os.path.exists(sock):
+                payload["docker_socket"] = sock
     with session_scope(state.sessions) as s:
         job_id = jobq.enqueue(s, project_id=a["project"], kind="test.probe", payload=payload).id
     assert Runner(state).run_once() == job_id
@@ -115,6 +130,7 @@ def test_job_process_is_sandboxed_and_scoped(settings: Settings, tmp_path: Path)
         else:
             assert "not restricted" in report["network"]
         assert not (state.settings.home / "planted.txt").exists()
+        _assert_adr026_escapes_refused(result, report, abi)
     elif WINDOWS:
         assert report["mechanism"] == "windows job object", report
         assert result["start_program"] not in ("allowed", "denied"), result  # quota refusal
@@ -124,6 +140,42 @@ def test_job_process_is_sandboxed_and_scoped(settings: Settings, tmp_path: Path)
         assert report["filesystem"] == "not restricted (Windows)"
     else:
         assert report["mechanism"] == "none"
+
+
+def _assert_adr026_escapes_refused(
+    result: dict[str, str], report: dict[str, Any], abi: int
+) -> None:
+    """ADR-026: processes, other processes, kernel interfaces, sockets, links, traversal."""
+    assert report["system_calls"]["mechanism"].startswith("seccomp-bpf"), report
+    assert report["memory_access"] == "not dumpable; no core dumps"
+    for attempt in (
+        "fork",
+        "parent_environ",
+        "parent_memory",
+        "ptrace_parent",
+        "new_namespace",
+        "mount",
+        "symlink_create",
+        "symlink_follow",
+        "traversal_open",
+        "other_pool_home",
+    ):
+        assert result[attempt] == "denied", (attempt, result)
+    if Path("/etc/hostname").exists():
+        assert result["etc_unlisted"] == "denied", result
+    assert result["thread"] == "allowed", result  # threads still work (DuckDB, BLAS)
+    assert result["unix_socket"] == "oserror:97" and result["netlink_socket"] == "oserror:97"
+    assert result["traversal_store"] not in ("allowed", "denied"), result  # refused by Axiom
+    assert result["dumpable"] == "0"
+    if abi >= 4:
+        assert result["metadata_endpoint"] == "denied", result
+    else:
+        assert result["metadata_endpoint"] != "allowed", result
+    # Documented limitation: UDP is the host firewall's job, and the report says so.
+    assert result["udp"] == "allowed"
+    assert "host firewall" in report["udp"]
+    if "docker_socket" in result:
+        assert result["docker_socket"] != "allowed", result  # no Unix sockets at all
 
 
 def test_sandbox_off_still_scopes_the_project(settings: Settings, tmp_path: Path) -> None:

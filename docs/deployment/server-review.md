@@ -18,7 +18,7 @@ browser ──TLS──► reverse proxy (TLS, HSTS, rate limits)
   - `AXIOM_DATABASE_URL`;
   - the S3 settings;
   - `AXIOM_SERVICE_TOKEN`, `AXIOM_SECRETS_KEY`, `AXIOM_SIGNING_KEY` and `AXIOM_METRICS_TOKEN`.
-- **Runners.** Runners need no inbound ports. Run them on Linux with `AXIOM_JOB_SANDBOX=required` ([ADR-015](../adr/ADR-015-worker-pools-job-sandbox.md)).
+- **Runners.** Runners need no inbound ports. Run them on Linux with the shipped systemd unit, one OS user and `AXIOM_HOME` per pool: **[runner.md](runner.md)** (ADR-015, ADR-018, ADR-026). Server mode refuses jobs without the sandbox and cgroup limits.
 - **Object storage.** Private bucket, encryption confirmed per upload, start-up exposure checks, versioning, and owner-approved deletion of unreferenced content: **[object-storage.md](object-storage.md)** (ADR-024).
 - **Database roles.** The API connects as the app role and the runners as the worker role, both with `AXIOM_DATABASE_MIGRATIONS=external`; only `axiom-migrate` uses the owner role. Setup, TLS, pools and the upgrade path: **[postgresql.md](postgresql.md)** (ADR-023).
 
@@ -53,31 +53,9 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 Restart=on-failure
 ```
 
-Settings for runners:
+Runners: use `deploy/runner/axiom-runner@.service` (one instance per pool) and `deploy/runner/provision-pool.sh`, following **[runner.md](runner.md)**. The unit sets the pool's user and `AXIOM_HOME`, `AXIOM_JOB_SANDBOX=required` and `AXIOM_JOB_CGROUP=required`, `Delegate=memory pids cpu`, `MemoryMax`, `TasksMax`, `CPUQuota`, systemd sandboxing and an IP allowlist, and runs `axiom-runner --check` before starting. `ExecStart` must start the runner directly, not through a shell or `uv run`: the runner must be the only process in the service's cgroup, because it moves itself into the leaf `axiom-runner` and creates job cgroups beside it.
 
-- `User=axiom-runner-<pool>`, `AXIOM_WORKER_POOL=<pool>`, `AXIOM_JOB_SANDBOX=required` and `AXIOM_JOB_CGROUP=required`.
-- A separate `AXIOM_HOME` per pool.
-- `TasksMax=` and `MemoryMax=`. Landlock does not limit `fork()`, so the task limit matters.
-- `Delegate=memory` (or `Delegate=yes`), so each job gets its own cgroup with `memory.max` set to `AXIOM_JOB_MEMORY_MB` (ADR-018). `ExecStart` must start the runner directly, not through a shell or `uv run`: the runner must be the only process in the service's cgroup, because it moves itself into the leaf `axiom-runner` and creates job cgroups beside it. Set `MemoryMax=` to at least `AXIOM_MAX_CONCURRENT_JOBS × AXIOM_JOB_MEMORY_MB` plus about 1 GB for the runner.
-
-```ini
-[Service]
-User=axiom-runner-default
-# runner.env sets AXIOM_JOB_SANDBOX=required and AXIOM_JOB_CGROUP=required
-EnvironmentFile=/etc/axiom/runner.env
-ExecStart=/opt/axiom/.venv/bin/axiom-runner
-Delegate=memory
-MemoryMax=10G
-TasksMax=512
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-ReadWritePaths=/var/lib/axiom
-Restart=on-failure
-```
-
-Check after start: the log line `runner ... started (...)` reports `enforcement=hard: cgroup v2 memory.max ...`, and each run's `resource_usage.memory_enforcement` says the same. Without delegation, `AXIOM_JOB_CGROUP=required` stops the runner with the reason.
+Check after start: the log line `runner ... started (...)` reports `enforcement=hard: cgroup v2 memory.max ...`, and each run's `resource_usage` shows `sandbox.mechanism` = `landlock …`, `sandbox.system_calls` (seccomp) and `cgroup.limits` with `memory.max`, `pids.max` and `cpu.max`.
 
 The scheduler should run on one API host only (`AXIOM_SCHEDULER`). Occurrences are idempotent, but one ticker is simpler to reason about.
 
@@ -198,8 +176,10 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 - [ ] API and runner S3 credentials cannot delete; `storage-delete-orphans` runs with a separate maintenance identity
 - [ ] all keys in the table above generated with `axiom-admin keygen`, delivered from a secret manager (`_FILE`), and escrowed with `axiom-admin keys-escrow` for a recipient other than the backup recipient ([secrets.md](secrets.md), ADR-025)
 - [ ] `axiom-admin secrets-check` exits 0 on every API and runner host; no `connector_key` or `artifact_signing_key` left in `AXIOM_HOME/secrets/`
-- [ ] runners on Linux, `AXIOM_JOB_SANDBOX=required`, one OS user and `AXIOM_HOME` per pool, `TasksMax`/`MemoryMax` set
-- [ ] runners with `Delegate=memory` and `AXIOM_JOB_CGROUP=required`; the start-up log shows `enforcement=hard: cgroup v2`
+- [ ] runners on Linux from `deploy/runner/axiom-runner@.service`, provisioned with `provision-pool.sh` (one OS user and `AXIOM_HOME` per pool), kernel 6.7+ or `AXIOM_JOB_NETWORK=host` with a host firewall ([runner.md](runner.md), ADR-026)
+- [ ] `axiom-runner --check` passes inside each unit (the unit's `ExecStartPre`); the start-up log shows `enforcement=hard: cgroup v2`
+- [ ] each pool's `IPAddressAllow=` lists only its database, object store and resolver; `169.254.0.0/16` is not reachable from pool users
+- [ ] projects that must not see each other's data are in different pools
 - [ ] JSON logs collected; metrics scraped; the alerts above configured
 - [ ] scheduled `axiom-admin backup` with `AXIOM_BACKUP_ENCRYPTION=required` + `verify --identity … --require-signature`, and a tested restore
 - [ ] backup identity (private key) created offline, stored in two places, and never on a server

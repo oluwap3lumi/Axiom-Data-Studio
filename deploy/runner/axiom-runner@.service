@@ -1,0 +1,105 @@
+# Axiom Data Studio job runner, one instance per worker pool (ADR-026).
+#
+#   systemctl enable --now axiom-runner@<pool>
+#
+# Each instance runs as its own OS user (axiom-pool-<pool>) with its own AXIOM_HOME
+# (/var/lib/axiom/pools/<pool>). provision-pool.sh creates both. Settings shared by every
+# pool go in /etc/axiom/runner.env, pool-specific ones in /etc/axiom/pools/<pool>.env
+# (both root-owned, mode 0600: systemd reads them, the runner's user cannot).
+# Guide: docs/deployment/runner.md. Needs systemd 250 or later (the %d specifier) and
+# cgroup v2. Values marked CHANGE are examples.
+
+[Unit]
+Description=Axiom Data Studio job runner (worker pool %i)
+Documentation=file:///opt/axiom/docs/deployment/runner.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=axiom-pool-%i
+Group=axiom-pool-%i
+EnvironmentFile=/etc/axiom/runner.env
+EnvironmentFile=/etc/axiom/pools/%i.env
+Environment=AXIOM_WORKER_POOL=%i
+Environment=AXIOM_HOME=/var/lib/axiom/pools/%i
+# The production profile: the runner refuses to start without it in server mode.
+Environment=AXIOM_JOB_ISOLATION=process
+Environment=AXIOM_JOB_SANDBOX=required
+Environment=AXIOM_JOB_CGROUP=required
+# Secrets as files (ADR-025): systemd copies them to a directory only this service can read.
+# Uncomment what this pool needs; the runner never needs the OIDC, metrics or service secrets.
+#LoadCredential=database_url:/etc/axiom/credentials/%i/database_url
+#Environment=AXIOM_DATABASE_URL_FILE=%d/database_url
+#LoadCredential=secrets_key:/etc/axiom/credentials/secrets_key
+#Environment=AXIOM_SECRETS_KEY_FILE=%d/secrets_key
+#LoadCredential=signing_key:/etc/axiom/credentials/signing_key
+#Environment=AXIOM_SIGNING_KEY_FILE=%d/signing_key
+#LoadCredential=s3_secret:/etc/axiom/credentials/%i/s3_secret_access_key
+#Environment=AXIOM_S3_SECRET_ACCESS_KEY_FILE=%d/s3_secret
+ExecStartPre=/opt/axiom/venv/bin/axiom-runner --check
+ExecStart=/opt/axiom/venv/bin/axiom-runner
+Restart=on-failure
+RestartSec=5s
+# SIGTERM lets running jobs finish their grace period; then everything in the unit's
+# cgroup, job processes included, is killed.
+KillMode=control-group
+TimeoutStopSec=90s
+
+# --- Resources of the whole pool (runner + all its jobs) ---------------------------------
+# The runner checks at start that MemoryMax holds AXIOM_MAX_CONCURRENT_JOBS x
+# AXIOM_JOB_MEMORY_MB + 512 MiB and TasksMax holds slots x AXIOM_JOB_MAX_TASKS + 64.
+# Each job additionally gets its own memory.max, pids.max and cpu.max below this unit.
+Delegate=memory pids cpu
+MemoryMax=10G
+MemorySwapMax=0
+TasksMax=512
+CPUQuota=400%
+LimitCORE=0
+LimitNOFILE=8192
+
+# --- Filesystem ----------------------------------------------------------------------------
+ProtectSystem=strict
+ReadWritePaths=/var/lib/axiom/pools/%i
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+# Other users' processes (other pools, the API) are invisible in /proc.
+ProtectProc=invisible
+# Not ProcSubset=pid: DuckDB and numeric libraries read /proc/meminfo and /proc/cpuinfo.
+# Not ProtectControlGroups=yes: it would make the delegated cgroup read-only.
+
+# --- Privileges and kernel interfaces --------------------------------------------------------
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RemoveIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+SystemCallArchitectures=native
+# The job sandbox needs Landlock and seccomp; systemd before 253 has no @sandbox group, so
+# they are listed by name.
+SystemCallFilter=@system-service landlock_create_ruleset landlock_add_rule landlock_restrict_self seccomp
+SystemCallFilter=~@privileged @mount @debug @module @reboot @swap @raw-io @clock @cpu-emulation @obsolete
+SystemCallErrorNumber=EPERM
+# Not MemoryDenyWriteExecute=yes: ctypes/libffi callbacks need writable+executable memory.
+
+# --- Network (applies to job processes too: they live in this unit's cgroup) ---------------
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+# CHANGE: the database, the object store and the DNS resolver this pool needs. Nothing else,
+# in particular not 169.254.169.254 (cloud metadata) or other internal services.
+IPAddressAllow=localhost
+#IPAddressAllow=10.0.10.5/32
+#IPAddressAllow=10.0.10.6/32
+
+[Install]
+WantedBy=multi-user.target

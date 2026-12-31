@@ -5,7 +5,8 @@ before any job code runs. What it does depends on the operating system, and the 
 ``resource_usage`` records what was actually applied:
 
 * **Linux with Landlock** (kernel 5.19 or later; https://docs.kernel.org/userspace-api/landlock.html)
-  - Files: read-only access to the Python runtime and system libraries; read-write access
+  - Files: read-only access to the Python runtime, system libraries and an allowlist of
+    ``/etc`` entries (certificates, name resolution, time zone); read-write access
     only to the job's own staging directory and the shared blob cache (plus the metadata
     database files in local SQLite mode); read access to the model signing key. Everything
     else (other users' files, the API service token, other pools' data directories, the
@@ -16,19 +17,27 @@ before any job code runs. What it does depends on the operating system, and the 
   - Signals and abstract sockets (ABI 6, kernel 6.12+): the job cannot signal or connect to
     processes outside its sandbox (such as the runner).
   - ``no_new_privs`` is set, so set-uid programs cannot raise privileges.
+  - ADR-026: a seccomp-bpf filter (:mod:`axiom_runner.seccomp`) on every thread refuses new
+    processes (fork bombs), namespaces, ``ptrace``, kernel interfaces and non-IP sockets.
+    The process is made non-dumpable and core dumps are off, so its memory (which may hold
+    a connector secret) cannot be read through ``/proc`` or a core file.
+  - Landlock restricts only the calling thread, so the sandbox is applied while the job
+    process has a single thread, and refuses to apply otherwise.
 * **Windows**: the job's Job Object forbids creating child processes (see
   :mod:`axiom_runner.isolation`). Files and network are **not** restricted.
 * **Elsewhere**: nothing.
 
 The sandbox limits what a compromised job can reach on this host. It is not a boundary
 between projects served by the same runner: all of them share the database credentials
-and the blob cache. Separate worker pools (separate runner processes, ideally separate OS
-users or hosts) are that boundary.
+and the blob cache. Separate worker pools (separate runner processes with their own OS
+user and AXIOM_HOME, ADR-026) are that boundary. It does not restrict UDP or destination
+addresses (only TCP ports); the host firewall does (``docs/deployment/runner.md``).
 """
 
 from __future__ import annotations
 
 import ctypes
+import importlib
 import os
 import sys
 from dataclasses import dataclass, field
@@ -36,6 +45,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from axiom_runner import seccomp
 from axiom_runner.isolation import LINUX, WINDOWS
 
 # Syscall numbers are the same on every Linux architecture (asm-generic, since 5.13).
@@ -43,6 +53,7 @@ _SYS_CREATE_RULESET, _SYS_ADD_RULE, _SYS_RESTRICT_SELF = 444, 445, 446
 _CREATE_RULESET_VERSION = 1
 _RULE_PATH_BENEATH, _RULE_NET_PORT = 1, 2
 _PR_SET_NO_NEW_PRIVS = 38
+_PR_SET_DUMPABLE = 4
 
 # Filesystem access rights (linux/landlock.h).
 EXECUTE = 1 << 0
@@ -82,6 +93,7 @@ class Policy:
     write_files: tuple[str, ...] = ()  # single files, read-write
     tcp_ports: tuple[int, ...] = ()  # allowed outgoing TCP ports
     dropped: tuple[str, ...] = field(default=())  # read paths refused (contain the data home)
+    unix_sockets: bool = False  # the database is reached through a Unix socket
 
 
 class _RulesetAttr(ctypes.Structure):
@@ -118,6 +130,33 @@ def landlock_abi() -> int:
     except (OSError, AttributeError):
         return 0
     return max(abi, 0)
+
+
+# /etc entries a job may read (ADR-026). Everything else in /etc (service configuration,
+# environment files, credentials of other software) cannot be opened.
+ETC_ALLOWED = (
+    "/etc/ssl",
+    "/etc/pki",
+    "/etc/ca-certificates",
+    "/etc/ca-certificates.conf",
+    "/etc/crypto-policies",
+    "/etc/resolv.conf",
+    "/etc/hosts",
+    "/etc/host.conf",
+    "/etc/nsswitch.conf",
+    "/etc/gai.conf",
+    "/etc/services",
+    "/etc/protocols",
+    "/etc/localtime",
+    "/etc/timezone",
+    "/etc/ld.so.cache",
+    "/etc/ld.so.conf",
+    "/etc/ld.so.conf.d",
+    "/etc/passwd",
+    "/etc/group",
+    "/etc/mime.types",
+    "/etc/os-release",
+)
 
 
 def capability() -> str:
@@ -158,7 +197,7 @@ def policy_for(
         "/lib",
         "/lib32",
         "/lib64",
-        "/etc",
+        *ETC_ALLOWED,
         "/proc/self",
         "/proc/thread-self",
         "/proc/meminfo",
@@ -202,13 +241,31 @@ def policy_for(
         if not s3_keys:
             ports.add(80)  # instance metadata service for role credentials
     ports |= {p for p in extra_ports if 0 < p < 65536}
+    unix = bool(database_url) and _unix_socket_database(database_url or "")
     return Policy(
+        unix_sockets=unix,
         read=tuple(dict.fromkeys(read)),
         write=(str(staging.resolve()), str((home / "blobs").resolve())),
         write_files=tuple(write_files),
         tcp_ports=tuple(sorted(ports)),
         dropped=tuple(dropped),
     )
+
+
+def _unix_socket_database(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return not parts.hostname or "unix_sock" in parts.query or "host=%2F" in parts.query
+
+
+def thread_count() -> int:
+    """Threads of this process (Linux), from /proc/self/task."""
+    try:
+        return len(os.listdir("/proc/self/task"))
+    except OSError:
+        return 0
 
 
 def apply(policy: Policy) -> dict[str, Any]:
@@ -230,6 +287,10 @@ def apply(policy: Policy) -> dict[str, Any]:
             if abi == 0
             else f"Landlock ABI {abi} is too old (needs {MIN_ABI})"
         )
+    threads = thread_count()
+    if threads != 1:
+        # Landlock restricts the calling thread only: another thread would stay unrestricted.
+        raise SandboxError(f"the job process has {threads} threads; the sandbox needs one")
     libc = _libc()
     fs_mask = (1 << 13) - 1 | REFER
     if abi >= 3:
@@ -268,17 +329,35 @@ def apply(policy: Policy) -> dict[str, Any]:
             raise SandboxError(f"landlock_restrict_self failed: {os.strerror(ctypes.get_errno())}")
     finally:
         os.close(ruleset)
+    try:
+        filter_report = seccomp.apply(allow_unix=policy.unix_sockets)
+    except seccomp.SeccompError as exc:
+        raise SandboxError(str(exc)) from exc
+    _not_dumpable()
     return {
         "mechanism": f"landlock (ABI {abi})",
         "filesystem": "restricted to the runtime, the job's staging and the blob cache",
-        "child_processes": "no program can be started",
+        "child_processes": "no program can be started; no new processes (seccomp)",
         "network": (
             f"outgoing TCP only to ports {list(policy.tcp_ports)}; no listening; UDP not covered"
             if abi >= 4
             else "not restricted (Landlock ABI below 4)"
         ),
         "signals": "scoped to the sandbox" if abi >= 6 else "not scoped (Landlock ABI below 6)",
+        "network_restricted": abi >= 4,
+        "udp": "not restricted in the process (host firewall)",
+        "system_calls": filter_report,
+        "memory_access": "not dumpable; no core dumps",
     }
+
+
+def _not_dumpable() -> None:
+    """No core dumps, and other processes of the same user cannot read this one through
+    /proc (PR_SET_DUMPABLE=0): its memory may hold a decrypted connector secret."""
+    resource: Any = importlib.import_module("resource")  # POSIX only
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    if _libc().prctl(_PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
+        raise SandboxError("prctl(PR_SET_DUMPABLE) failed")
 
 
 def _add_path(libc: Any, ruleset: int, path: str, access: int) -> None:

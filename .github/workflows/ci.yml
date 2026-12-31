@@ -53,6 +53,9 @@ jobs:
           # P8.3: on Linux the job sandbox (Landlock) must be enforced, not skipped.
           AXIOM_TEST_REQUIRE_SANDBOX: '1'
         run: bash scripts/ci-job-cgroup.sh uv run --locked pytest
+      - name: Runner service under systemd (ADR-026; shipped unit and provisioning, a real job, egress rules)
+        if: runner.os == 'Linux'
+        run: sudo env "PATH=$PATH" bash scripts/ci-runner-service.sh
 
   web:
     name: Web + E2E · ${{ matrix.os }}
