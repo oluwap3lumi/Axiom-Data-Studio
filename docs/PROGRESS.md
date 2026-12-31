@@ -98,6 +98,8 @@ CI: runs for `a25e48c`, `57dc7c4` and `65b00b6` failed on Linux because of the `
 - Server mode services: 30 passed (nginx in Docker, live Keycloak, SQL connectors), 4 skipped (storage tests, which need the storage job); browser sign-in E2E 2 passed; load smoke run.
 - Web + E2E on Ubuntu and Windows, release packages on both, dependency vulnerabilities and licenses: all passed.
 
+CI for ADR-023 (`162eef7`, run 52921080366) and ADR-024 (`ae4797e`, run 52927662447): **all nine jobs passed** on both.
+
 ### Known limitations
 
 - Rate limits are per API process; account lock-out belongs to the identity provider.
