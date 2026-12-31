@@ -61,7 +61,12 @@ The owner asked what remained before Axiom goes live, then asked for the in-repo
 | Built web server in server mode, probed with curl | plain http → 308 to `https://axiom.example.org/…`; spoofed Host → canonical redirect; http POST → 403 `https_required`; HSTS only on https; `/api/axiom/metrics` refused |
 | Linux container (`axiom-lnx`, unprivileged) for ADR-018/019/020 tests | 69 passed, 1 skipped (kernel cgroup test needs CI) |
 
-CI: runs for `a25e48c`, `57dc7c4` and `65b00b6` failed on Linux because of the `RLIMIT_AS` issue that ADR-018 fixes. The runs for `7f2cdc0` and `d6672d4` stayed queued while GitHub Actions reported degraded performance; the first was cancelled by the next push. **The Linux cgroup path (`test_cgroup_limits_resident_memory_and_is_removed`) and the nginx test in CI have not run on GitHub yet.**
+CI: runs for `a25e48c`, `57dc7c4` and `65b00b6` failed on Linux because of the `RLIMIT_AS` issue that ADR-018 fixes. The runs for `7f2cdc0` and `d6672d4` stayed queued while GitHub Actions reported degraded performance; the first was cancelled by the next push. The run for `586a789` (52858538657) covers ADR-018 to ADR-022 and **passed on all nine jobs**:
+- Python on Ubuntu: 721 passed, 35 skipped, with the kernel cgroup test (`test_cgroup_limits_resident_memory_and_is_removed`) run, not skipped.
+- Python on Windows: 721 passed, 35 skipped.
+- Server storage on PostgreSQL + S3: 724 passed, 32 skipped.
+- Server mode services: 30 passed (nginx in Docker, live Keycloak, SQL connectors), 4 skipped (storage tests, which need the storage job); browser sign-in E2E 2 passed; load smoke run.
+- Web + E2E on Ubuntu and Windows, release packages on both, dependency vulnerabilities and licenses: all passed.
 
 ### Known limitations
 
@@ -74,7 +79,7 @@ CI: runs for `a25e48c`, `57dc7c4` and `65b00b6` failed on Linux because of the `
 
 ### Next task
 
-Confirm the CI run on GitHub (Linux cgroup test, nginx test, server storage). Then the owner decides between a team deployment (follow `https-reverse-proxy.md` and the server-review checklist) and staying local-only.
+The owner decides between a team deployment (follow `https-reverse-proxy.md` and the server-review checklist) and staying local-only.
 
 ## Session 16 — 2026-12-28 (P8.5: observability, signed outputs, load test, deployment review)
 
