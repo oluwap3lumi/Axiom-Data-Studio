@@ -90,13 +90,66 @@ class TextFormatter(logging.Formatter):
         return line
 
 
+REDACTED = "[redacted]"
+
+
+def secret_values(settings: Settings) -> list[str]:
+    """Every configured secret value, for log redaction (ADR-025). Longest first, so a URL
+    is masked whole before its password part."""
+    from urllib.parse import unquote, urlsplit  # noqa: PLC0415
+
+    values = [
+        settings.service_token,
+        settings.oidc_client_secret,
+        settings.s3_secret_access_key,
+        settings.secrets_key,
+        *settings.secrets_previous_keys,
+        settings.metrics_token,
+        settings.signing_key,
+        _anthropic_key(),
+    ]
+    for url in (settings.database_url, settings.database_migration_url):
+        if url:
+            values.append(url)
+            password = urlsplit(url).password
+            if password:
+                values += [password, unquote(password)]
+    return sorted({v for v in values if v and len(v) >= 8}, key=len, reverse=True)
+
+
+def _anthropic_key() -> str | None:
+    from axiom_api.secret_sources import read_secret  # noqa: PLC0415
+
+    try:
+        return read_secret("ANTHROPIC_API_KEY")
+    except ValueError:
+        return None  # reported where the copilot uses it
+
+
+class RedactingFormatter(logging.Formatter):
+    """Masks known secret values anywhere in a formatted line, exception text included.
+
+    Defence in depth: Axiom does not log secrets on purpose (settings have ``repr=False``,
+    database errors hide parameters, S3 errors carry codes only). This catches what a
+    library or a future change might write by mistake."""
+
+    def __init__(self, inner: logging.Formatter, values: list[str]) -> None:
+        super().__init__()
+        self.inner, self.values = inner, values
+
+    def format(self, record: logging.LogRecord) -> str:
+        line = self.inner.format(record)
+        for value in self.values:
+            if value in line:
+                line = line.replace(value, REDACTED)
+        return line
+
+
 def configure_logging(settings: Settings, service: str) -> None:
     """Root logging for the API or runner process (replaces earlier handlers)."""
     handler = logging.StreamHandler(sys.stderr)
-    if settings.log_json:
-        handler.setFormatter(JsonFormatter(service))
-    else:
-        handler.setFormatter(TextFormatter())
+    inner: logging.Formatter = JsonFormatter(service) if settings.log_json else TextFormatter()
+    handler.setFormatter(RedactingFormatter(inner, secret_values(settings)))
     root = logging.getLogger()
     for h in list(root.handlers):
         root.removeHandler(h)

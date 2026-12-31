@@ -35,6 +35,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from axiom_engine import keyfiles
 from axiom_engine.errors import EngineError
 
 MAGIC = b"AXIOMENC1\n"
@@ -74,6 +75,7 @@ def load_recipient(text: str) -> X25519PublicKey:
 
 def load_identity(path: Path) -> X25519PrivateKey:
     try:
+        keyfiles.check_private(path, "backup identity file")  # owner-only (ADR-025)
         text = path.read_text(encoding="ascii")
     except (OSError, UnicodeDecodeError) as exc:
         raise EngineError("backup_key_invalid", "The backup identity file cannot be read.") from exc

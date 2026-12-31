@@ -12,6 +12,14 @@ it (a key id, not the key), so a wrong key is reported as such instead of as cor
 Secrets are never returned by the API, never logged and never written into job payloads:
 the runner decrypts the one secret a connector job needs and hands it to that job only.
 Backups contain the ciphertexts but not the key file (like the model signing key).
+
+ADR-025 key rotation: the format is unchanged (``nonce (12) | AES-256-GCM ciphertext+tag``,
+associated data ``axiom-secret\n<secret id>\n<project id>``, key id stored beside it). What
+changed is that decryption picks the key by that stored id from a keyring: the current key
+(``AXIOM_SECRETS_KEY``) and earlier ones (``AXIOM_SECRETS_PREVIOUS_KEYS``). New and rotated
+secrets always use the current key; ``rekey`` re-encrypts the rest, after which the earlier
+keys can be dropped. In server mode the key must come from the operator (settings refuse a
+missing one); the generated key file is for local mode only.
 """
 
 from __future__ import annotations
@@ -19,15 +27,17 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import os
 import secrets
-import stat
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from axiom_api.settings import Settings
+from axiom_engine import keyfiles
 from axiom_engine.errors import EngineError
 
 KEY_BYTES = 32
@@ -39,38 +49,58 @@ def _key_path(settings: Settings) -> Path:
     return settings.home / "secrets" / "connector_key"
 
 
+@dataclass(frozen=True)
+class Keyring:
+    current: bytes
+    by_id: dict[str, bytes]  # current and earlier keys
+
+    @property
+    def current_id(self) -> str:
+        return key_id(self.current)
+
+
+def _b64_key(text: str, what: str) -> bytes:
+    try:
+        key = base64.b64decode(text.strip(), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise EngineError("secrets_key_invalid", f"{what} is not base64.") from exc
+    if len(key) != KEY_BYTES:
+        raise EngineError("secrets_key_invalid", f"{what} must be 32 bytes.")
+    return key
+
+
 def load_key(settings: Settings, *, create: bool = True) -> bytes:
+    """The current key: ``AXIOM_SECRETS_KEY``, else (local mode) the workspace key file."""
     if settings.secrets_key:
-        try:
-            key = base64.b64decode(settings.secrets_key, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise EngineError("secrets_key_invalid", "AXIOM_SECRETS_KEY is not base64.") from exc
-        if len(key) != KEY_BYTES:
-            raise EngineError("secrets_key_invalid", "AXIOM_SECRETS_KEY must be 32 bytes.")
-        return key
+        return _b64_key(settings.secrets_key, "AXIOM_SECRETS_KEY")
+    if settings.server_mode:  # also refused by settings validation
+        raise EngineError("secrets_key_missing", "Server mode needs AXIOM_SECRETS_KEY.")
     path = _key_path(settings)
-    if path.is_file():
-        if path.is_symlink():
-            raise EngineError("unsafe_path", "The connector key is a symbolic link.")
+    if path.exists() or path.is_symlink():
         return _decode_file(path)
     if not create:
         raise EngineError("secrets_key_missing", "No key for connector secrets is configured.")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, stat.S_IRUSR | stat.S_IWUSR)
-    except FileExistsError:  # created concurrently by another process
-        return _decode_file(path)
     key = secrets.token_bytes(KEY_BYTES)
-    with os.fdopen(fd, "w", encoding="ascii") as fh:
-        fh.write(base64.b64encode(key).decode("ascii"))
+    if not keyfiles.create_private(path, base64.b64encode(key).decode("ascii")):
+        return _decode_file(path)  # created concurrently by another process
     return key
+
+
+def load_keyring(settings: Settings, *, create: bool = False) -> Keyring:
+    current = load_key(settings, create=create)
+    by_id = {key_id(current): current}
+    for i, text in enumerate(settings.secrets_previous_keys, 1):
+        old = _b64_key(text, f"AXIOM_SECRETS_PREVIOUS_KEYS entry {i}")
+        by_id.setdefault(key_id(old), old)
+    return Keyring(current, by_id)
 
 
 def _decode_file(path: Path) -> bytes:
-    key = base64.b64decode(path.read_text(encoding="ascii").strip())
-    if len(key) != KEY_BYTES:
-        raise EngineError("secrets_key_invalid", "The connector key file is damaged.")
-    return key
+    text = keyfiles.read_private(path, "connector key file")
+    try:
+        return _b64_key(text, "The connector key file")
+    except EngineError as exc:
+        raise EngineError("secrets_key_invalid", "The connector key file is damaged.") from exc
 
 
 def key_id(key: bytes) -> str:
@@ -89,12 +119,17 @@ def encrypt(key: bytes, secret_id: str, project_id: str, value: str) -> tuple[by
     return nonce + AESGCM(key).encrypt(nonce, data, _aad(secret_id, project_id)), key_id(key)
 
 
-def decrypt(key: bytes, secret_id: str, project_id: str, blob: bytes, stored_key_id: str) -> str:
-    if stored_key_id != key_id(key):
+def decrypt(
+    keys: Keyring | bytes, secret_id: str, project_id: str, blob: bytes, stored_key_id: str
+) -> str:
+    ring = keys if isinstance(keys, Keyring) else Keyring(keys, {key_id(keys): keys})
+    key = ring.by_id.get(stored_key_id)
+    if key is None:
         raise EngineError(
             "secrets_key_mismatch",
-            "This secret was stored with a different key; set the deployment's key or "
-            "store the secret again.",
+            f"This secret was stored with key {stored_key_id}, which is neither "
+            "AXIOM_SECRETS_KEY nor in AXIOM_SECRETS_PREVIOUS_KEYS; add that key or store the "
+            "secret again.",
         )
     try:
         plain = AESGCM(key).decrypt(
@@ -103,3 +138,46 @@ def decrypt(key: bytes, secret_id: str, project_id: str, blob: bytes, stored_key
     except InvalidTag as exc:
         raise EngineError("secret_corrupt", "A stored secret failed its integrity check.") from exc
     return plain.decode("utf-8")
+
+
+@dataclass
+class RekeyReport:
+    current_key_id: str
+    total: int = 0
+    rekeyed: int = 0
+    already_current: int = 0
+    unknown_key: dict[str, int] = field(default_factory=dict)  # key id -> count
+
+
+def key_counts(session: Session) -> dict[str, int]:
+    """Stored secrets per key id (ids only, never keys)."""
+    from axiom_api.persistence.models import ConnectorSecret  # noqa: PLC0415
+
+    rows = session.execute(
+        select(ConnectorSecret.key_id, func.count()).group_by(ConnectorSecret.key_id)
+    )
+    return {str(k): int(n) for k, n in rows}
+
+
+def rekey(session: Session, ring: Keyring, *, dry_run: bool = False) -> RekeyReport:
+    """Re-encrypt every secret not under the current key (new nonce, same associated data).
+
+    Runs in the caller's transaction: all secrets move or none do. A secret under a key that
+    is not in the keyring is left unchanged and counted, so nothing becomes unreadable."""
+    from axiom_api.persistence.models import ConnectorSecret  # noqa: PLC0415
+
+    report = RekeyReport(ring.current_id)
+    for row in session.scalars(select(ConnectorSecret).order_by(ConnectorSecret.id)):
+        report.total += 1
+        if row.key_id == ring.current_id:
+            report.already_current += 1
+            continue
+        if row.key_id not in ring.by_id:
+            report.unknown_key[row.key_id] = report.unknown_key.get(row.key_id, 0) + 1
+            continue
+        value = decrypt(ring, row.id, row.project_id, row.ciphertext, row.key_id)
+        if not dry_run:
+            row.ciphertext, row.key_id = encrypt(ring.current, row.id, row.project_id, value)
+        report.rekeyed += 1
+    session.flush()
+    return report

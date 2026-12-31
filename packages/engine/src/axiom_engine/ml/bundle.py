@@ -19,13 +19,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import io
-import os
 import pickle
 import secrets
-import stat
 from pathlib import Path
 from typing import Any
 
+from axiom_engine import keyfiles
 from axiom_engine.environment import environment_fingerprint, package_version
 from axiom_engine.errors import EngineError
 
@@ -53,21 +52,21 @@ class ModelSigner:
     def for_workspace(cls, root: Path) -> ModelSigner:
         """Load (or create once) the workspace key under ``<root>/secrets``."""
         path = root / "secrets" / "model_signing_key"
-        if path.is_file():
-            if path.is_symlink():
-                raise EngineError("unsafe_path", "The model signing key is a symbolic link.")
-            key = bytes.fromhex(path.read_text(encoding="ascii").strip())
-            return cls(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() or path.is_symlink():
+            text = keyfiles.read_private(path, "model signing key")  # owner-only (ADR-025)
+            try:
+                return cls(bytes.fromhex(text))
+            except ValueError as exc:
+                raise EngineError("key_file_invalid", "The model signing key is damaged.") from exc
         key = secrets.token_bytes(KEY_BYTES)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-        try:
-            fd = os.open(path, flags, stat.S_IRUSR | stat.S_IWUSR)
-        except FileExistsError:  # created concurrently by another process
+        if not keyfiles.create_private(path, key.hex()):  # created concurrently
             return cls.for_workspace(root)
-        with os.fdopen(fd, "w", encoding="ascii") as fh:
-            fh.write(key.hex())
         return cls(key)
+
+    @property
+    def key_id(self) -> str:
+        """Fingerprint of the key (never the key): sha256 of a label and the key, 16 hex."""
+        return hashlib.sha256(b"axiom-model-key\n" + self._key).hexdigest()[:16]
 
     def tag(self, data: bytes) -> str:
         return hmac.new(self._key, data, hashlib.sha256).hexdigest()

@@ -17,6 +17,8 @@ uv run axiom-admin project-owner <project id> <user id>   # first owner of an ow
 uv run axiom-admin database-check [--migration-role]  # ADR-023: role, TLS, extensions, schema
 uv run axiom-admin storage-check [--other-bucket NAME]   # ADR-024: bucket exposure, encryption
 uv run axiom-admin storage-orphans | storage-delete-orphans [--older-than-days N] [--confirm]
+uv run axiom-admin keygen secrets|signing [--out FILE]   # ADR-025: secrets and key lifecycle
+uv run axiom-admin secrets-check | secrets-rekey | signatures-resign | keys-escrow | keys-recover
 """
 
 from __future__ import annotations
@@ -111,14 +113,17 @@ def main(argv: list[str] | None = None) -> int:
     po.add_argument("project_id")
     po.add_argument("user_id")
     po.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
-    from axiom_api import admin_accounts, admin_storage  # noqa: PLC0415
+    from axiom_api import admin_accounts, admin_keys, admin_storage  # noqa: PLC0415
 
     admin_storage.add_parsers(sub)
+    admin_keys.add_parsers(sub)
     args = p.parse_args(argv)
     if args.cmd in admin_accounts.COMMANDS:
         return admin_accounts.run(_settings(args.home), args.cmd, args)
     if args.cmd in admin_storage.COMMANDS:
         return admin_storage.run(_settings(args.home), args.cmd, args)
+    if args.cmd in admin_keys.COMMANDS:
+        return admin_keys.run(_settings(args.home), args.cmd, args)
     if args.cmd == "audit-verify":
         return _audit_verify(_settings(args.home))
     if args.cmd == "database-check":
@@ -233,6 +238,13 @@ def _backup_keygen(path: Path) -> int:
     from axiom_api import backup_crypto  # noqa: PLC0415
 
     try:
+        home = Path(os.environ.get("AXIOM_HOME") or (Path.cwd() / ".axiom")).resolve()
+        if path.resolve().is_relative_to(home):
+            raise EngineError(
+                "key_inside_workspace",
+                "Keep the backup identity outside AXIOM_HOME (ADR-025): offline, apart from "
+                "the backups it opens.",
+            )
         public = backup_crypto.generate_identity(path)
     except EngineError as exc:
         print(f"error: {exc.code}: {exc.message}", file=sys.stderr)

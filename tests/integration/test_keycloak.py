@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from axiom_api.main import create_app
 from axiom_api.settings import Settings
 from axiom_api.state import AppState
-from tests.conftest import TOKEN
+from tests.conftest import SERVER_KEYS, TOKEN
 
 pytestmark = [
     pytest.mark.services,
@@ -49,6 +49,7 @@ def kc_client(settings: Settings) -> Iterator[TestClient]:
         oidc_client_secret="test-only-client-secret",
         oidc_allowed_domains=("example.org",),
         admin_emails=("ada@example.org",),
+        **SERVER_KEYS,
     ).validated()
     state = AppState.build(server)
     with TestClient(create_app(server, state), headers={"Authorization": f"Bearer {TOKEN}"}) as c:

@@ -4,6 +4,7 @@ import os
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,6 +17,13 @@ from tests import server_storage
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TOKEN = "test-token-" + "x" * 40
+# ADR-025: server mode needs operator-supplied keys and refuses test-marked secrets unless
+# told it is a test. Fixed, public test values (sha256 of a label): never use them elsewhere.
+SERVER_KEYS: dict[str, Any] = {
+    "secrets_key": "v01LcVQdvAwPRrx4s05gujYvPIs1Z6s1MGCcD8a8oYw=",
+    "signing_key": "My9yXq8R3D1jHLr769/G+w1o3GR6vSDf60/0ImfQtPw=",
+    "allow_test_secrets": True,
+}
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -83,6 +83,8 @@ The scheduler should run on one API host only (`AXIOM_SCHEDULER`). Occurrences a
 
 ## Keys and secrets to keep (and back up separately from data backups)
 
+Full inventory, delivery from a secret manager, rotation runbook and compromise response: **[secrets.md](secrets.md)** (ADR-025). Server mode requires `AXIOM_SECRETS_KEY` and `AXIOM_SIGNING_KEY` from you; the key files below are local mode only.
+
 | Secret | Where | If lost |
 | --- | --- | --- |
 | `AXIOM_SECRETS_KEY` (or `secrets/connector_key`) | env / key file | stored connector passwords and tokens cannot be decrypted; enter them again |
@@ -194,7 +196,8 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 - [ ] PostgreSQL per [postgresql.md](postgresql.md): `hostssl`-only `pg_hba`, roles from `provision.sql`, API as app role and runners as worker role with `AXIOM_DATABASE_MIGRATIONS=external`, `axiom-admin database-check` exits 0, encrypted storage and encrypted database backups
 - [ ] S3 bucket private, with server-side encryption (`AXIOM_S3_SSE`), versioning (`AXIOM_S3_VERSIONING=required`) and a lifecycle rule; `axiom-admin storage-check --other-bucket <another>` exits 0 ([object-storage.md](object-storage.md), ADR-024)
 - [ ] API and runner S3 credentials cannot delete; `storage-delete-orphans` runs with a separate maintenance identity
-- [ ] all keys in the table above generated, stored in a secret manager, and backed up apart from data backups
+- [ ] all keys in the table above generated with `axiom-admin keygen`, delivered from a secret manager (`_FILE`), and escrowed with `axiom-admin keys-escrow` for a recipient other than the backup recipient ([secrets.md](secrets.md), ADR-025)
+- [ ] `axiom-admin secrets-check` exits 0 on every API and runner host; no `connector_key` or `artifact_signing_key` left in `AXIOM_HOME/secrets/`
 - [ ] runners on Linux, `AXIOM_JOB_SANDBOX=required`, one OS user and `AXIOM_HOME` per pool, `TasksMax`/`MemoryMax` set
 - [ ] runners with `Delegate=memory` and `AXIOM_JOB_CGROUP=required`; the start-up log shows `enforcement=hard: cgroup v2`
 - [ ] JSON logs collected; metrics scraped; the alerts above configured

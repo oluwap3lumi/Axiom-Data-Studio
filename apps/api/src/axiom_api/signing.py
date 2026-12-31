@@ -21,6 +21,13 @@ in ``AXIOM_SIGNING_TRUSTED_KEYS`` so older signatures keep verifying after a rot
 A signature says "this deployment produced these exact bytes"; it does not make the content
 correct, and it is only as trustworthy as the private key is secret. Job processes never
 hold the key: the runner signs a run's outputs after the job has finished.
+
+ADR-025: in server mode the key must come from the operator (``AXIOM_SIGNING_KEY`` or
+``AXIOM_SIGNING_KEY_FILE``); the generated key file is for local mode only and must be
+owner-only. Key ids listed in ``AXIOM_SIGNING_REVOKED_KEYS`` are never trusted, even when a
+verifier names the key explicitly: after a compromise anyone can forge ``signed_at``, so every
+signature by that key is suspect. ``resign_artifacts`` re-signs stored artifacts with the
+current key after checking their content against the recorded digest.
 """
 
 from __future__ import annotations
@@ -31,9 +38,8 @@ import datetime as dt
 import hashlib
 import json
 import os
-import stat
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +51,7 @@ from sqlalchemy.orm import Session
 
 from axiom_api.persistence.models import Artifact, ArtifactSignature
 from axiom_api.settings import Settings
+from axiom_engine import keyfiles
 from axiom_engine.errors import EngineError
 from axiom_engine.storage.local import LocalArtifactStore
 
@@ -123,28 +130,39 @@ def _from_seed(seed: bytes, where: str) -> Signer:
 
 def load_signer(settings: Settings, *, create: bool = True) -> Signer:
     if settings.signing_key:
-        return _from_seed(_unb64(settings.signing_key, "signing key"), "AXIOM_SIGNING_KEY")
+        signer = _from_seed(_unb64(settings.signing_key, "signing key"), "AXIOM_SIGNING_KEY")
+    elif settings.server_mode:  # also refused by settings validation
+        raise EngineError("signing_key_missing", "Server mode needs AXIOM_SIGNING_KEY.")
+    else:
+        signer = _file_signer(settings, create=create)
+    if signer.key_id in settings.signing_revoked_keys:
+        raise EngineError("signing_key_revoked", "The signing key is revoked; configure a new one.")
+    return signer
+
+
+def _file_signer(settings: Settings, *, create: bool) -> Signer:
     path = _key_path(settings)
-    if path.is_symlink():
-        raise EngineError("unsafe_path", "The signing key is a symbolic link.")
-    if path.is_file():
-        return _from_seed(_unb64(path.read_text(encoding="ascii").strip(), "key"), "The key file")
+    if path.exists() or path.is_symlink():
+        text = keyfiles.read_private(path, "signing key file")
+        return _from_seed(_unb64(text, "key"), "The key file")
     if not create:
         raise EngineError("signing_key_missing", "No signing key is configured yet.")
-    path.parent.mkdir(parents=True, exist_ok=True)
     seed = os.urandom(32)
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, stat.S_IRUSR | stat.S_IWUSR)
-    except FileExistsError:  # created concurrently by another process
-        return load_signer(settings, create=False)
-    with os.fdopen(fd, "w", encoding="ascii") as fh:
-        fh.write(_b64(seed))
+    if not keyfiles.create_private(path, _b64(seed)):  # created concurrently
+        return _file_signer(settings, create=False)
     return _from_seed(seed, "The key file")
 
 
-def trusted_keys(settings: Settings, extra: list[str] | None = None) -> dict[str, bytes]:
-    """key id -> raw public key: this deployment's key, earlier keys, and explicit ones."""
-    out: dict[str, bytes] = {}
+class TrustedKeys(dict[str, bytes]):
+    """key id -> raw public key, plus the ids that must never be trusted (revoked)."""
+
+    revoked: frozenset[str] = frozenset()
+
+
+def trusted_keys(settings: Settings, extra: list[str] | None = None) -> TrustedKeys:
+    """This deployment's key, earlier keys and explicit ones, minus revoked key ids."""
+    out = TrustedKeys()
+    out.revoked = frozenset(settings.signing_revoked_keys)
     try:
         signer = load_signer(settings, create=False)
         out[signer.key_id] = signer.public_raw
@@ -154,7 +172,8 @@ def trusted_keys(settings: Settings, extra: list[str] | None = None) -> dict[str
         raw = _unb64(text, "trusted public key")
         if len(raw) != 32:
             raise EngineError("signature_malformed", "A trusted public key must be 32 bytes.")
-        out[key_id(raw)] = raw
+        if key_id(raw) not in out.revoked:
+            out[key_id(raw)] = raw
     return out
 
 
@@ -200,6 +219,8 @@ def verify_envelope(envelope: Any, trusted: dict[str, bytes]) -> Verdict:
     kid = key_id(public)
     if statement.get("key_id") != kid:
         return Verdict(False, False, kid, statement, "key id does not match the key")
+    if kid in getattr(trusted, "revoked", frozenset()):
+        return Verdict(True, False, kid, statement, "key revoked")
     trusted_ok = trusted.get(kid) == public
     return Verdict(True, trusted_ok, kid, statement, None if trusted_ok else "key not trusted")
 
@@ -346,3 +367,57 @@ def verify_detached(path: Path, envelope: Any, trusted: dict[str, bytes]) -> dic
     if verdict.valid and not matches:
         out["reason"] = "content differs from what was signed"
     return out
+
+
+@dataclass
+class ResignReport:
+    current_key_id: str
+    total: int = 0
+    resigned: int = 0
+    current: int = 0
+    content_mismatch: list[str] = field(default_factory=list)  # artifact ids
+
+
+def signature_counts(session: Session) -> dict[str, int]:
+    from sqlalchemy import func  # noqa: PLC0415
+
+    rows = session.execute(
+        select(ArtifactSignature.key_id, func.count()).group_by(ArtifactSignature.key_id)
+    )
+    return {str(k): int(n) for k, n in rows}
+
+
+def resign_artifacts(
+    session: Session,
+    signer: Signer,
+    store: LocalArtifactStore,
+    *,
+    only_keys: frozenset[str] | None = None,
+    dry_run: bool = False,
+) -> ResignReport:
+    """Replace signatures not made by ``signer`` (or only those by ``only_keys``).
+
+    Each artifact's content is hashed from storage and compared with its recorded digest and
+    size first: content that no longer matches is reported and its old signature kept, so a
+    re-signing never vouches for altered bytes."""
+    report = ResignReport(signer.key_id)
+    for row in session.scalars(select(ArtifactSignature).order_by(ArtifactSignature.artifact_id)):
+        report.total += 1
+        if row.key_id == signer.key_id:
+            report.current += 1
+            continue
+        if only_keys is not None and row.key_id not in only_keys:
+            continue
+        art = session.get(Artifact, row.artifact_id)
+        if art is None:
+            continue
+        digest, size = _file_sha256(store.resolve(art.locator))
+        if digest != art.digest.removeprefix("sha256:") or size != art.byte_size:
+            report.content_mismatch.append(art.id)
+            continue
+        if not dry_run:
+            row.envelope = signer.sign(artifact_statement(art))
+            row.key_id = signer.key_id
+        report.resigned += 1
+    session.flush()
+    return report

@@ -117,8 +117,8 @@ def connector_access(
         if row is None or row.project_id != project_id:
             raise EngineError("secret_missing", "The connection's secret no longer exists.")
         blob, stored_key = bytes(row.ciphertext), row.key_id
-    key = secrets_store.load_key(state.settings, create=False)
-    return secrets_store.decrypt(key, secret_id, project_id, blob, stored_key), (port,)
+    ring = secrets_store.load_keyring(state.settings)  # current and earlier keys (ADR-025)
+    return secrets_store.decrypt(ring, secret_id, project_id, blob, stored_key), (port,)
 
 
 def duckdb_budget(job_memory_mb: int, configured: str) -> str:
@@ -400,6 +400,7 @@ class Runner:
                 secrets_key=None,
                 metrics_token=None,
                 signing_key=None,
+                secrets_previous_keys=(),
             ),
             memory_limit_bytes=limit_bytes,
             duckdb_memory_limit=duckdb_budget(settings.job_memory_mb, settings.duckdb_memory_limit),

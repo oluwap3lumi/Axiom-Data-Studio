@@ -110,9 +110,13 @@ class AnthropicProvider:
             {"betas": [FALLBACK_BETA], "fallbacks": "default"} if self.fallbacks else {}
         )
         try:
-            # Credentials come from the SDK's own lookup (ANTHROPIC_API_KEY or `ant auth login`).
+            # Credentials come from the SDK's own lookup (ANTHROPIC_API_KEY or `ant auth login`),
+            # or from ANTHROPIC_API_KEY_FILE (ADR-025: a secret manager's file).
             if self._client is None:
-                self._client = sdk.Anthropic(max_retries=1)
+                from axiom_api.secret_sources import read_secret  # noqa: PLC0415
+
+                key = read_secret("ANTHROPIC_API_KEY") if _key_file_set() else None
+                self._client = sdk.Anthropic(max_retries=1, **({"api_key": key} if key else {}))
             res = self._client.with_options(timeout=timeout_s).beta.messages.create(
                 model=self.info.model,
                 max_tokens=max_tokens,
@@ -243,3 +247,9 @@ def make_provider(settings: Settings) -> Provider | None:
     if settings.ai_provider == "stub":
         return StubProvider()
     return None
+
+
+def _key_file_set() -> bool:
+    import os  # noqa: PLC0415
+
+    return bool(os.environ.get("ANTHROPIC_API_KEY_FILE"))

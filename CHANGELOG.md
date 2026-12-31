@@ -2,6 +2,17 @@
 
 ## Unreleased (P8, in development)
 
+- **Secrets and key lifecycle (ADR-025).**
+  - Every secret setting also accepts `NAME_FILE`, the path of a file holding it. That works with systemd credentials, Docker and Kubernetes secrets, Vault Agent and the cloud secret-store CSI drivers. The file must be absolute, regular and not writable by others. The web server's `AXIOM_SERVICE_TOKEN_FILE` and the copilot's `ANTHROPIC_API_KEY_FILE` work the same way.
+  - Server mode requires `AXIOM_SECRETS_KEY` and `AXIOM_SIGNING_KEY` (no keys generated next to the data), and refuses secrets marked as test or placeholder values. In every mode, malformed keys stop start-up.
+  - Connector-key rotation without data loss: `AXIOM_SECRETS_PREVIOUS_KEYS` (decrypt only), then `axiom-admin secrets-rekey --confirm`.
+  - Signing-key revocation: `AXIOM_SIGNING_REVOKED_KEYS` overrides trust. `axiom-admin signatures-resign` re-hashes each artifact before re-signing it.
+  - Key escrow separate from data backups: `axiom-admin keys-escrow` / `keys-recover`, for `AXIOM_KEY_ESCROW_RECIPIENT`, which must differ from the backup recipient.
+  - `axiom-admin keygen secrets|signing` and `axiom-admin secrets-check` (sources, key ids, stored items per key, problems; never values).
+  - Key files: owner-only, refused if others can read them or if they are symbolic links (POSIX); never created inside the workspace by `keygen`/`backup-keygen`/escrow.
+  - Configured secret values are masked in every log line and traceback.
+  - Guide with inventory, migration, rotation runbook and compromise response: `docs/deployment/secrets.md`. No encryption or signature format changed.
+  - **Breaking:** server mode needs `AXIOM_SECRETS_KEY` and `AXIOM_SIGNING_KEY` (move existing workspace keys as in the guide, §3); test-marked secrets are refused in server mode; key files readable by others are refused. No migration; no new dependency.
 - **Object storage hardening (ADR-024).**
   - The API and runner check the bucket at start-up. They refuse to start if anonymous requests can list or read it, or if it has public ACL grants or a public policy. Whatever the provider cannot report (public access block, ownership controls, default encryption) is shown as unverified: a warning with `AXIOM_S3_CHECKS=auto`, refused with `strict`. `axiom-admin storage-check [--other-bucket NAME]` prints every check and confirms the credentials are refused by other buckets.
   - `AXIOM_S3_SSE` is required in server mode (`AES256`, `aws:kms` or `none`). With a KMS key ARN, every upload must confirm that key. Content stored before encryption was configured is uploaded again, encrypted, when it is reused.

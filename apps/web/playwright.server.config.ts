@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -44,6 +45,11 @@ export default defineConfig({
       AXIOM_OIDC_CLIENT_ID: "axiom",
       AXIOM_OIDC_CLIENT_SECRET: "test-only-client-secret",
       AXIOM_ADMIN_EMAILS: "ada@example.org",
+      // ADR-025: server mode needs operator-supplied keys. Random per run; the client secret
+      // above is a marked test value, allowed only with this test-only switch.
+      AXIOM_SECRETS_KEY: randomBytes(32).toString("base64"),
+      AXIOM_SIGNING_KEY: randomBytes(32).toString("base64"),
+      AXIOM_ALLOW_TEST_SECRETS: "1",
     },
   },
 });

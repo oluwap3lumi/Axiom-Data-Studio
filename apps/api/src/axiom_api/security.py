@@ -8,27 +8,25 @@ The browser never receives it. Local mode is not a multi-tenant security boundar
 from __future__ import annotations
 
 import hmac
-import os
 import secrets
 from pathlib import Path
 
 from axiom_api.settings import Settings
+from axiom_engine import keyfiles
 
 
 def ensure_service_token(settings: Settings) -> str:
     if settings.service_token:
         return settings.service_token
     path: Path = settings.token_path
-    if path.exists():
-        token = path.read_text(encoding="utf-8").strip()
+    if path.exists() or path.is_symlink():
+        token = keyfiles.read_private(path, "service token file")  # owner-only (ADR-025)
         if len(token) >= 32:
             return token
-    path.parent.mkdir(parents=True, exist_ok=True)
+        path.unlink()  # too short to be one Axiom made: replace it
     token = secrets.token_urlsafe(32)
-    # Create with owner-only permissions where the OS supports POSIX modes.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(token)
+    if not keyfiles.create_private(path, token):  # created concurrently
+        return ensure_service_token(settings)
     return token
 
 

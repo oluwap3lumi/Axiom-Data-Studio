@@ -35,7 +35,7 @@ from axiom_api.persistence.models import (
 from axiom_api.settings import Settings
 from axiom_api.state import AppState
 from tests import server_storage
-from tests.conftest import TOKEN
+from tests.conftest import SERVER_KEYS, TOKEN
 from tests.fake_oidc import CLIENT_ID, ISSUER, FakeIdp
 from tests.integration.test_server_mode import As, _set_cookies, start
 
@@ -57,6 +57,7 @@ def base(settings: Settings) -> Settings:
         oidc_issuer=ISSUER,
         oidc_client_id=CLIENT_ID,
         admin_emails=("admin@example.org",),
+        **SERVER_KEYS,
     ).validated()
 
 

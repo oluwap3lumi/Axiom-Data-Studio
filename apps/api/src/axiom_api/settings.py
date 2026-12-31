@@ -97,6 +97,48 @@ def _check_database_url(name: str, url: str) -> None:
         raise ValueError(f"{name} must name a database")
 
 
+def _secret(name: str) -> str | None:
+    """``name`` or the file named by ``name_FILE`` (ADR-025, ``secret_sources``)."""
+    from axiom_api.secret_sources import read_secret  # noqa: PLC0415
+
+    return read_secret(name)
+
+
+def _secret_list(name: str) -> tuple[str, ...]:
+    raw = _secret(name) or ""
+    return tuple(k.strip() for k in raw.replace("\n", ",").split(",") if k.strip())
+
+
+def _b64_key(name: str, value: str) -> bytes:
+    import base64  # noqa: PLC0415
+    import binascii  # noqa: PLC0415
+
+    try:
+        raw = base64.b64decode(value.strip(), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"{name} is not valid base64") from exc
+    if len(raw) != 32:
+        raise ValueError(f"{name} must be 32 bytes (base64), not {len(raw)}")
+    return raw
+
+
+def signing_key_id(seed: bytes) -> str:
+    """Key id of an Ed25519 seed: sha256 of the raw public key, 16 hex (as ``signing``)."""
+    import hashlib  # noqa: PLC0415
+
+    from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: PLC0415
+        Ed25519PrivateKey,
+    )
+
+    public = (
+        Ed25519PrivateKey.from_private_bytes(seed)
+        .public_key()
+        .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    )
+    return hashlib.sha256(public).hexdigest()[:16]
+
+
 def _choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
     raw = os.environ.get(name) or default
     if raw not in allowed:
@@ -249,6 +291,15 @@ class Settings:
     # home/secrets is created on first use. Earlier public keys still accepted when verifying.
     signing_key: str | None = field(default=None, repr=False)
     signing_trusted_keys: tuple[str, ...] = ()
+    # ADR-025 key lifecycle. Earlier connector-secret keys (decrypt only, until
+    # axiom-admin secrets-rekey has moved every secret to secrets_key); key ids (16 hex) of
+    # signing keys whose signatures must no longer be trusted; the X25519 public key that key
+    # escrow archives are encrypted for (must differ from backup_recipient).
+    secrets_previous_keys: tuple[str, ...] = field(default=(), repr=False)
+    signing_revoked_keys: tuple[str, ...] = ()
+    key_escrow_recipient: str | None = None
+    # Tests only: server mode otherwise refuses secrets marked as test or placeholder values.
+    allow_test_secrets: bool = False
 
     @property
     def server_mode(self) -> bool:
@@ -284,7 +335,7 @@ class Settings:
             max_upload_bytes=_int("AXIOM_MAX_UPLOAD_BYTES", 100 * MiB),
             duckdb_threads=_int("AXIOM_DUCKDB_THREADS", 4),
             duckdb_memory_limit=os.environ.get("AXIOM_DUCKDB_MEMORY_LIMIT", "2GiB"),
-            service_token=os.environ.get("AXIOM_SERVICE_TOKEN") or None,
+            service_token=_secret("AXIOM_SERVICE_TOKEN"),
             job_isolation=os.environ.get("AXIOM_JOB_ISOLATION", "process"),
             job_timeout_s=_int("AXIOM_JOB_TIMEOUT_S", 3600),
             job_memory_mb=_int("AXIOM_JOB_MEMORY_MB", 4096),
@@ -307,7 +358,7 @@ class Settings:
             allow_loopback_http=os.environ.get("AXIOM_ALLOW_LOOPBACK_HTTP", "") == "1",
             oidc_issuer=(os.environ.get("AXIOM_OIDC_ISSUER") or "").rstrip("/"),
             oidc_client_id=os.environ.get("AXIOM_OIDC_CLIENT_ID", ""),
-            oidc_client_secret=os.environ.get("AXIOM_OIDC_CLIENT_SECRET") or None,
+            oidc_client_secret=_secret("AXIOM_OIDC_CLIENT_SECRET"),
             oidc_scopes=os.environ.get("AXIOM_OIDC_SCOPES", "openid email profile"),
             oidc_allowed_domains=_list("AXIOM_OIDC_ALLOWED_DOMAINS"),
             admin_emails=_list("AXIOM_ADMIN_EMAILS"),
@@ -318,7 +369,7 @@ class Settings:
             project_creators=_choice("AXIOM_PROJECT_CREATORS", "everyone", ("everyone", "admins")),
             session_idle_minutes=_int("AXIOM_SESSION_IDLE_MINUTES", 60),
             session_max_hours=_int("AXIOM_SESSION_MAX_HOURS", 12),
-            database_url=os.environ.get("AXIOM_DATABASE_URL") or None,
+            database_url=_secret("AXIOM_DATABASE_URL"),
             database_ca_file=os.environ.get("AXIOM_DATABASE_CA_FILE") or None,
             database_allow_loopback_plaintext=(
                 os.environ.get("AXIOM_DATABASE_ALLOW_LOOPBACK_PLAINTEXT", "") == "1"
@@ -326,7 +377,7 @@ class Settings:
             database_migrations=_choice(
                 "AXIOM_DATABASE_MIGRATIONS", "startup", DATABASE_MIGRATION_MODES
             ),
-            database_migration_url=os.environ.get("AXIOM_DATABASE_MIGRATION_URL") or None,
+            database_migration_url=_secret("AXIOM_DATABASE_MIGRATION_URL"),
             database_app_role=os.environ.get("AXIOM_DATABASE_APP_ROLE", ""),
             database_worker_role=os.environ.get("AXIOM_DATABASE_WORKER_ROLE", ""),
             database_pool_size=_int("AXIOM_DATABASE_POOL_SIZE", 5),
@@ -342,8 +393,8 @@ class Settings:
             s3_prefix=os.environ.get("AXIOM_S3_PREFIX", ""),
             s3_endpoint=(os.environ.get("AXIOM_S3_ENDPOINT") or "").rstrip("/"),
             s3_region=os.environ.get("AXIOM_S3_REGION", ""),
-            s3_access_key_id=os.environ.get("AXIOM_S3_ACCESS_KEY_ID") or None,
-            s3_secret_access_key=os.environ.get("AXIOM_S3_SECRET_ACCESS_KEY") or None,
+            s3_access_key_id=_secret("AXIOM_S3_ACCESS_KEY_ID"),
+            s3_secret_access_key=_secret("AXIOM_S3_SECRET_ACCESS_KEY"),
             s3_ca_file=os.environ.get("AXIOM_S3_CA_FILE") or None,
             s3_sse=_choice("AXIOM_S3_SSE", "", S3_SSE_MODES),
             s3_kms_key_id=os.environ.get("AXIOM_S3_KMS_KEY_ID", ""),
@@ -351,7 +402,7 @@ class Settings:
             s3_checks=_choice("AXIOM_S3_CHECKS", "auto", S3_CHECK_MODES),
             s3_versioning=_choice("AXIOM_S3_VERSIONING", "off", S3_VERSIONING_MODES),
             s3_orphan_grace_days=_int("AXIOM_S3_ORPHAN_GRACE_DAYS", 30),
-            secrets_key=os.environ.get("AXIOM_SECRETS_KEY") or None,
+            secrets_key=_secret("AXIOM_SECRETS_KEY"),
             connector_allowed_hosts=_list("AXIOM_CONNECTOR_ALLOWED_HOSTS"),
             connector_ca_file=os.environ.get("AXIOM_CONNECTOR_CA_FILE") or None,
             connector_timeout_s=_int("AXIOM_CONNECTOR_TIMEOUT_S", 60),
@@ -359,7 +410,7 @@ class Settings:
             connector_max_bytes=_int("AXIOM_CONNECTOR_MAX_BYTES", 1024 * MiB),
             log_format=_choice("AXIOM_LOG_FORMAT", "auto", ("auto", "json", "text")),
             log_level=_choice("AXIOM_LOG_LEVEL", "INFO", ("DEBUG", "INFO", "WARNING", "ERROR")),
-            metrics_token=os.environ.get("AXIOM_METRICS_TOKEN") or None,
+            metrics_token=_secret("AXIOM_METRICS_TOKEN"),
             backup_recipient=os.environ.get("AXIOM_BACKUP_RECIPIENT") or None,
             backup_encryption=_choice("AXIOM_BACKUP_ENCRYPTION", "auto", BACKUP_ENCRYPTION_MODES),
             rate_limit=_choice("AXIOM_RATE_LIMIT", "auto", RATE_LIMIT_MODES),
@@ -368,18 +419,23 @@ class Settings:
             rate_limit_signin_per_minute=_int("AXIOM_RATE_LIMIT_SIGNIN_PER_MINUTE", 20),
             signin_lockout_failures=_int("AXIOM_SIGNIN_LOCKOUT_FAILURES", 10),
             signin_lockout_minutes=_int("AXIOM_SIGNIN_LOCKOUT_MINUTES", 15),
-            signing_key=os.environ.get("AXIOM_SIGNING_KEY") or None,
+            signing_key=_secret("AXIOM_SIGNING_KEY"),
             # Base64 is case-sensitive: not parsed with _list (which lowercases).
             signing_trusted_keys=tuple(
                 k.strip()
                 for k in os.environ.get("AXIOM_SIGNING_TRUSTED_KEYS", "").split(",")
                 if k.strip()
             ),
+            secrets_previous_keys=_secret_list("AXIOM_SECRETS_PREVIOUS_KEYS"),
+            signing_revoked_keys=_list("AXIOM_SIGNING_REVOKED_KEYS"),
+            key_escrow_recipient=os.environ.get("AXIOM_KEY_ESCROW_RECIPIENT") or None,
+            allow_test_secrets=os.environ.get("AXIOM_ALLOW_TEST_SECRETS", "") == "1",
         ).validated()
 
     def validated(self) -> Settings:
         """Refuse configurations that would be unsafe or cannot work."""
         self._validate_storage()
+        self._validate_keys()
         import re  # noqa: PLC0415
 
         if not re.fullmatch(POOL_NAME, self.worker_pool):
@@ -440,6 +496,7 @@ class Settings:
                 )
         _check_https_url("AXIOM_PUBLIC_URL", self.public_url, self.allow_loopback_http, origin=True)
         _check_https_url("AXIOM_OIDC_ISSUER", self.oidc_issuer, self.allow_loopback_http)
+        self._validate_production_secrets()
         return self
 
     def _validate_database(self) -> None:
@@ -496,6 +553,87 @@ class Settings:
             # the statement keeps running (and holding locks) after the client has gone.
             raise ValueError(
                 "AXIOM_DATABASE_STATEMENT_TIMEOUT_S must be less than AXIOM_DATABASE_TIMEOUT_S"
+            )
+
+    def _validate_keys(self) -> None:
+        """ADR-025: malformed keys stop start-up instead of failing at first use."""
+        import re  # noqa: PLC0415
+
+        current = _b64_key("AXIOM_SECRETS_KEY", self.secrets_key) if self.secrets_key else None
+        seen = {current} if current else set()
+        for i, text in enumerate(self.secrets_previous_keys, 1):
+            raw = _b64_key(f"AXIOM_SECRETS_PREVIOUS_KEYS entry {i}", text)
+            if raw in seen:
+                raise ValueError(
+                    f"AXIOM_SECRETS_PREVIOUS_KEYS entry {i} repeats the current or an earlier key"
+                )
+            seen.add(raw)
+        if self.secrets_previous_keys and not self.secrets_key:
+            raise ValueError(
+                "AXIOM_SECRETS_PREVIOUS_KEYS needs AXIOM_SECRETS_KEY (the current key)"
+            )
+        for kid in self.signing_revoked_keys:
+            if not re.fullmatch(r"[0-9a-f]{16}", kid):
+                raise ValueError("AXIOM_SIGNING_REVOKED_KEYS holds 16-hex-digit key ids")
+        if self.signing_key:
+            seed = _b64_key("AXIOM_SIGNING_KEY", self.signing_key)
+            if signing_key_id(seed) in self.signing_revoked_keys:
+                raise ValueError("AXIOM_SIGNING_KEY is listed in AXIOM_SIGNING_REVOKED_KEYS")
+        for name, value in (
+            ("AXIOM_BACKUP_RECIPIENT", self.backup_recipient),
+            ("AXIOM_KEY_ESCROW_RECIPIENT", self.key_escrow_recipient),
+        ):
+            if value:
+                _b64_key(name, value)
+        if (
+            self.key_escrow_recipient
+            and self.backup_recipient
+            and self.key_escrow_recipient.strip() == self.backup_recipient.strip()
+        ):
+            raise ValueError(
+                "AXIOM_KEY_ESCROW_RECIPIENT must differ from AXIOM_BACKUP_RECIPIENT: whoever "
+                "holds the backup key must not also get the deployment's keys"
+            )
+
+    def _validate_production_secrets(self) -> None:
+        """ADR-025, server mode: keys come from the operator, never generated next to the
+        data, and no test or placeholder value is used."""
+        missing = [
+            name
+            for name, value in (
+                ("AXIOM_SECRETS_KEY", self.secrets_key),
+                ("AXIOM_SIGNING_KEY", self.signing_key),
+            )
+            if not value
+        ]
+        if missing:
+            raise ValueError(
+                f"Server mode needs {' and '.join(missing)} (or the _FILE form) from your "
+                "secret manager: keys generated inside AXIOM_HOME sit next to the data they "
+                "protect. Create them with `axiom-admin keygen` (docs/deployment/secrets.md)"
+            )
+        if self.allow_test_secrets:
+            return
+        from urllib.parse import urlsplit  # noqa: PLC0415
+
+        from axiom_api.secret_sources import looks_like_test_value  # noqa: PLC0415
+
+        values = {
+            "AXIOM_SERVICE_TOKEN": self.service_token,
+            "AXIOM_OIDC_CLIENT_SECRET": self.oidc_client_secret,
+            "AXIOM_S3_SECRET_ACCESS_KEY": self.s3_secret_access_key,
+            "AXIOM_METRICS_TOKEN": self.metrics_token,
+        }
+        for name, url in (
+            ("AXIOM_DATABASE_URL", self.database_url),
+            ("AXIOM_DATABASE_MIGRATION_URL", self.database_migration_url),
+        ):
+            values[name] = urlsplit(url).password if url else None
+        marked = [name for name, value in values.items() if looks_like_test_value(value)]
+        if marked:
+            raise ValueError(
+                f"{', '.join(marked)} hold a test or placeholder value; set real secrets "
+                "(AXIOM_ALLOW_TEST_SECRETS=1 is for the test suites only)"
             )
 
     def _validate_storage(self) -> None:

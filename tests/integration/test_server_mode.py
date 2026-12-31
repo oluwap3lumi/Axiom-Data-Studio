@@ -37,7 +37,7 @@ from axiom_api.settings import Settings
 from axiom_api.state import AppState
 from axiom_runner.worker import Runner
 from tests import server_storage
-from tests.conftest import FIXTURES, TOKEN, drain
+from tests.conftest import FIXTURES, SERVER_KEYS, TOKEN, drain
 from tests.fake_oidc import CLIENT_ID, ISSUER, FakeIdp
 from tests.integration.test_api_decisions import TEMPLATE
 from tests.integration.test_api_workflows import ORDER_TYPES, _import
@@ -61,6 +61,7 @@ def server_settings(settings: Settings) -> Settings:
         oidc_issuer=ISSUER,
         oidc_client_id=CLIENT_ID,
         admin_emails=("admin@example.org",),
+        **SERVER_KEYS,
     ).validated()
 
 
@@ -746,7 +747,7 @@ def test_https_deployment_uses_the_canonical_origin_and_secure_cookies(
 
 
 def test_server_mode_settings_are_checked(settings: Settings) -> None:
-    base = replace(settings, auth_mode="oidc", oidc_client_id="axiom")
+    base = replace(settings, auth_mode="oidc", oidc_client_id="axiom", **SERVER_KEYS)
     with pytest.raises(ValueError, match="AXIOM_PUBLIC_URL"):
         replace(base, oidc_issuer=ISSUER).validated()
     with pytest.raises(ValueError, match="https"):
@@ -799,6 +800,7 @@ def test_loopback_http_needs_the_test_switch(settings: Settings) -> None:
         oidc_client_id="axiom",
         oidc_issuer="http://127.0.0.1:8180/realms/x",
         public_url="http://127.0.0.1:3000",
+        **SERVER_KEYS,
     )
     with pytest.raises(ValueError, match="AXIOM_ALLOW_LOOPBACK_HTTP"):
         base.validated()
