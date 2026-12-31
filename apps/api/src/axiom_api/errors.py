@@ -50,6 +50,47 @@ def not_found(entity: str) -> ApiError:
     return ApiError(404, f"{entity}_not_found", f"The {entity.replace('_', ' ')} was not found.")
 
 
+# ADR-023: SQLSTATE classes and codes that mean "the database cannot serve this now" (not a
+# bug in the request): connection exceptions, too many connections, operator intervention,
+# statement and lock timeouts.
+UNAVAILABLE_SQLSTATE_CLASSES = ("08", "53", "57")
+UNAVAILABLE_SQLSTATES = frozenset({"55P03"})
+
+
+def sqlstate(exc: BaseException) -> str | None:
+    """The PostgreSQL SQLSTATE of a pg8000 error wrapped by SQLAlchemy, if there is one."""
+    orig = getattr(exc, "orig", None)
+    args = getattr(orig, "args", ())
+    if args and isinstance(args[0], dict):
+        code = args[0].get("C")
+        return code if isinstance(code, str) else None
+    return None
+
+
+def database_unavailable(exc: BaseException) -> bool:
+    """Whether ``exc`` is a database outage, pool exhaustion or timeout (answered with 503)."""
+    from sqlalchemy import exc as sa  # noqa: PLC0415
+
+    if isinstance(exc, sa.TimeoutError | sa.DisconnectionError | sa.InterfaceError):
+        return True
+    if isinstance(exc, sa.DBAPIError):
+        if exc.connection_invalidated:
+            return True
+        code = sqlstate(exc)
+        if code is not None:
+            return code[:2] in UNAVAILABLE_SQLSTATE_CLASSES or code in UNAVAILABLE_SQLSTATES
+        return isinstance(exc, sa.OperationalError)
+    return False
+
+
+def log_database_unavailable(where: str, exc: BaseException) -> None:
+    """Log an outage without its message: messages can name hosts, roles or statements."""
+    log.warning(
+        "database unavailable",
+        extra={"fields": {"where": where, "error": type(exc).__name__, "sqlstate": sqlstate(exc)}},
+    )
+
+
 ENGINE_ERROR_STATUS = {
     "upload_too_large": 413,
     "artifact_missing": 410,
@@ -102,6 +143,28 @@ def install_handlers(app: FastAPI) -> None:
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
         return error_response(request, exc.status_code, code, str(exc.detail))
+
+    from sqlalchemy.exc import DBAPIError  # noqa: PLC0415
+    from sqlalchemy.exc import TimeoutError as PoolTimeoutError  # noqa: PLC0415
+
+    async def _database(request: Request, exc: Exception) -> JSONResponse:
+        """ADR-023: outages, pool exhaustion and timeouts are a 503 with a fixed message; the
+        driver's message (which can name hosts and roles) stays out of the answer and log."""
+        if not database_unavailable(exc):
+            log.exception("unhandled database error request_id=%s", _request_id(request))
+            return error_response(request, 500, "internal_error", "An unexpected error occurred.")
+        log_database_unavailable(f"request {_request_id(request)}", exc)
+        res = error_response(
+            request,
+            503,
+            "database_unavailable",
+            "The metadata database is unavailable; try again shortly.",
+        )
+        res.headers["Retry-After"] = "5"
+        return res
+
+    app.add_exception_handler(DBAPIError, _database)
+    app.add_exception_handler(PoolTimeoutError, _database)
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception) -> JSONResponse:

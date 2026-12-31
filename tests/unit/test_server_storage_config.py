@@ -85,10 +85,19 @@ def test_remote_postgres_requires_verified_tls(monkeypatch: pytest.MonkeyPatch) 
     assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
 
 
-def test_loopback_postgres_may_skip_tls(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_loopback_postgres_uses_tls_unless_plaintext_is_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-023: loopback is no longer exempt by default; plaintext needs the explicit switch."""
     seen = _capture_engine(monkeypatch)
     db.make_postgres_engine("postgresql://axiom:pw@127.0.0.1:55432/axiom")
-    assert "ssl_context" not in seen["connect_args"]
+    assert isinstance(seen["connect_args"]["ssl_context"], ssl.SSLContext)
+    seen.clear()
+    db.make_postgres_engine(
+        "postgresql://axiom:pw@127.0.0.1:55432/axiom",
+        db.PgOptions(allow_loopback_plaintext=True),
+    )
+    assert seen["connect_args"]["ssl_context"] is False  # pg8000: None would mean "prefer"
 
 
 def test_postgres_url_options_are_refused() -> None:

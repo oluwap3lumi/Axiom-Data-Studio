@@ -14,6 +14,7 @@ uv run axiom-admin users | admins                 # ADR-022: accounts and admini
 uv run axiom-admin user-disable <user id>         # also ends all of its sessions
 uv run axiom-admin user-enable | sessions-revoke | admin-grant | admin-revoke <user id>
 uv run axiom-admin project-owner <project id> <user id>   # first owner of an ownerless project
+uv run axiom-admin database-check [--migration-role]  # ADR-023: role, TLS, extensions, schema
 """
 
 from __future__ import annotations
@@ -95,6 +96,15 @@ def main(argv: list[str] | None = None) -> int:
         cmd = sub.add_parser(name, help=help_text)
         cmd.add_argument("user_id")
         cmd.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
+    dc = sub.add_parser(
+        "database-check",
+        help="PostgreSQL: report the role's privileges, TLS, extensions and schema (ADR-023)",
+    )
+    dc.add_argument(
+        "--migration-role",
+        action="store_true",
+        help="check AXIOM_DATABASE_MIGRATION_URL's role (the owner) instead of the app's",
+    )
     po = sub.add_parser("project-owner", help="give a project that has no owner its first owner")
     po.add_argument("project_id")
     po.add_argument("user_id")
@@ -106,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
         return admin_accounts.run(_settings(args.home), args.cmd, args)
     if args.cmd == "audit-verify":
         return _audit_verify(_settings(args.home))
+    if args.cmd == "database-check":
+        return _database_check(Settings.from_env(), migration=args.migration_role)
     if args.cmd in ("pools", "set-pool"):
         return _pools(_settings(args.home), args)
     if args.cmd == "signing-key":
@@ -284,7 +296,7 @@ def _pools(settings: Settings, args: argparse.Namespace) -> int:
     if not settings.database_url and not settings.database_path.is_file():
         print(f"error: no_workspace: no metadata database in {settings.home}", file=sys.stderr)
         return 2
-    engine = engine_for(settings)
+    engine = engine_for(settings, "admin")
     factory = make_session_factory(engine)
     try:
         if args.cmd == "pools":
@@ -317,6 +329,51 @@ def _pools(settings: Settings, args: argparse.Namespace) -> int:
         engine.dispose()
 
 
+def _database_check(settings: Settings, *, migration: bool) -> int:
+    """Print what the configured PostgreSQL role may do; exit 1 if it may do too much."""
+    from axiom_api.persistence.db import engine_for, migration_engine_for  # noqa: PLC0415
+    from axiom_api.persistence.migrate import current_revision, head_revision  # noqa: PLC0415
+    from axiom_api.persistence.pg_roles import inspect_role, role_problems  # noqa: PLC0415
+
+    if not settings.database_url:
+        print("error: not_postgresql: AXIOM_DATABASE_URL is not set", file=sys.stderr)
+        return 2
+    if migration and not settings.database_migration_url:
+        print("error: no_migration_url: AXIOM_DATABASE_MIGRATION_URL is not set", file=sys.stderr)
+        return 2
+    engine = migration_engine_for(settings) if migration else engine_for(settings, "admin")
+    try:
+        with engine.connect() as conn:
+            report = inspect_role(conn)
+            conn.rollback()
+        revision = current_revision(engine)
+    except Exception as exc:  # noqa: BLE001 - the cause is for the operator at this terminal
+        cause = getattr(exc, "orig", None) or exc.__cause__ or exc
+        print(
+            f"error: database_unavailable: {type(cause).__name__}: {str(cause)[:300]}",
+            file=sys.stderr,
+        )
+        return 2
+    finally:
+        engine.dispose()
+    separated = not migration and settings.database_migrations == "external"
+    report.problems = role_problems(report, separated=separated)
+    if report.tls is False:
+        report.problems.append("The connection is not encrypted (pg_stat_ssl reports no TLS).")
+    head = head_revision()
+    if revision != head:
+        report.problems.append(f"The schema is at revision {revision or 'none'}, not {head}.")
+    out = {
+        "checked": "migration role" if migration else "application role",
+        "migrations": settings.database_migrations,
+        "schema_revision": revision,
+        "required_revision": head,
+        **report.as_dict(),
+    }
+    print(json.dumps(out, indent=2))
+    return 1 if report.problems else 0
+
+
 def _audit_verify(settings: Settings) -> int:
     from axiom_api.auth.audit import verify_chain  # noqa: PLC0415
     from axiom_api.persistence.db import engine_for, make_session_factory  # noqa: PLC0415
@@ -324,7 +381,7 @@ def _audit_verify(settings: Settings) -> int:
     if not settings.database_url and not settings.database_path.is_file():
         print(f"error: no_workspace: no metadata database in {settings.home}", file=sys.stderr)
         return 2
-    engine = engine_for(settings)
+    engine = engine_for(settings, "admin")
     try:
         with make_session_factory(engine)() as session:
             check = verify_chain(session)

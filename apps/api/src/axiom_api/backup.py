@@ -52,8 +52,8 @@ from sqlalchemy import Connection, Engine, Table, create_engine, inspect, select
 
 from axiom_api import __version__, backup_crypto, signing
 from axiom_api.objectstore import remote_for
-from axiom_api.persistence.db import WRITE_LOCK_KEY, engine_for, make_engine
-from axiom_api.persistence.migrate import current_revision, head_revision, upgrade
+from axiom_api.persistence.db import WRITE_LOCK_KEY, engine_for, make_engine, migration_engine_for
+from axiom_api.persistence.migrate import current_revision, grant_roles, head_revision, upgrade
 from axiom_api.persistence.models import Base
 from axiom_api.settings import Settings
 from axiom_engine.errors import EngineError
@@ -195,6 +195,7 @@ def _export_postgres(engine: Engine, snapshot: Path) -> None:
             src.begin(),
         ):
             src.exec_driver_sql("SET TRANSACTION READ ONLY")
+            src.exec_driver_sql("SET LOCAL statement_timeout = 0")  # large tables take time
             found = src.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
             if found != head:
                 raise EngineError(
@@ -223,7 +224,7 @@ def create_backup(settings: Settings, out: Path) -> BackupReport:
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         snapshot = Path(tmp) / DB_NAME
         if postgres:
-            engine = engine_for(settings)
+            engine = engine_for(settings, "admin")
             try:
                 _export_postgres(engine, snapshot)
             finally:
@@ -435,7 +436,8 @@ def restore_backup(
     if home.exists() and any(home.iterdir()):
         raise EngineError("restore_target_not_empty", "Restore only into an empty directory.")
     postgres = bool(settings.database_url)
-    engine = engine_for(settings) if postgres else None
+    # Restore creates the schema: the owner role (AXIOM_DATABASE_MIGRATION_URL) when set.
+    engine = migration_engine_for(settings) if postgres else None
     try:
         if engine is not None and inspect(engine).get_table_names():
             raise EngineError(
@@ -448,6 +450,8 @@ def restore_backup(
         with plaintext_archive(archive, identity, home) as plain:
             manifest, engine = _restore_plain(plain, settings, home, engine)
         revision = current_revision(engine)
+        if postgres:
+            grant_roles(engine, settings)  # ADR-023: the app and worker roles' privileges
     finally:
         if engine is not None:
             engine.dispose()
@@ -497,6 +501,7 @@ def _restore_plain(
                 upgrade(engine)
                 with snapshot.connect() as src, engine.begin() as dst:
                     dst.exec_driver_sql(f"SELECT pg_advisory_xact_lock({WRITE_LOCK_KEY})")
+                    dst.exec_driver_sql("SET LOCAL statement_timeout = 0")
                     copy_metadata(src, dst)
             finally:
                 snapshot.dispose()

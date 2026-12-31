@@ -30,7 +30,7 @@ def main() -> None:
     observability.configure_logging(settings, "runner")
     for name in UNNEEDED_SECRETS:
         os.environ.pop(name, None)
-    runner = Runner(AppState.build(settings))
+    runner = Runner(AppState.build(settings, purpose="runner"))
 
     def _stop(signum: int, _frame: FrameType | None) -> None:
         logging.getLogger("axiom.runner").info("signal %s received; stopping", signum)

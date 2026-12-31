@@ -54,13 +54,20 @@ import httpx
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 
-from axiom_api.persistence.db import make_postgres_engine, make_session_factory
+from axiom_api.persistence.db import PgOptions, make_postgres_engine, make_session_factory
 from axiom_api.persistence.migrate import upgrade
 from axiom_api.persistence.models import User, UserSession
+from axiom_api.persistence.pg_roles import apply_grants
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "examples" / "synthetic"))
+sys.path.insert(0, str(ROOT))
 from commercial import generate_orders  # noqa: E402
+
+from tests import pg_provision  # noqa: E402
+
+# The test database listens on loopback without TLS (deploy/test/compose.yaml).
+LOOPBACK = PgOptions(allow_loopback_plaintext=True)
 
 DEFAULT_DB = "postgresql://axiom:test-only-password@127.0.0.1:55432/axiom"
 DEFAULT_S3 = "http://127.0.0.1:58333"
@@ -112,11 +119,6 @@ class Deployment:
     logs: list[Any] = field(default_factory=list)
 
 
-def _db_url(admin_url: str, database: str) -> str:
-    url = make_url(admin_url).set(drivername="postgresql+pg8000", database=database)
-    return url.render_as_string(hide_password=False)
-
-
 def _admin(admin_url: str) -> Any:
     url = make_url(admin_url).set(drivername="postgresql+pg8000")
     return create_engine(url, isolation_level="AUTOCOMMIT")
@@ -126,11 +128,18 @@ def start(args: argparse.Namespace, work: Path) -> Deployment:
     database = f"axiom_load_{uuid.uuid4().hex[:12]}"
     admin = _admin(args.database_url)
     with admin.connect() as conn:
-        conn.exec_driver_sql(f'CREATE DATABASE "{database}"')
+        # ADR-023, as in production: an owner role migrates, the APIs run as the app role and
+        # the runners as the worker role.
+        pg_provision.ensure_roles(conn)
+        pg_provision.create_database(conn, database)
     admin.dispose()
-    url = _db_url(args.database_url, database)
-    engine = make_postgres_engine(url)
+    owner_url = pg_provision.role_url(args.database_url, database, pg_provision.OWNER)
+    url = pg_provision.role_url(args.database_url, database, pg_provision.APP)
+    worker_url = pg_provision.role_url(args.database_url, database, pg_provision.WORKER)
+    engine = make_postgres_engine(owner_url, LOOPBACK)
     upgrade(engine)  # once, before several API processes start
+    with engine.begin() as conn:
+        apply_grants(conn, app_role=pg_provision.APP, worker_role=pg_provision.WORKER)
     engine.dispose()
 
     ports = [_free_port() for _ in range(args.api)]
@@ -147,6 +156,8 @@ def start(args: argparse.Namespace, work: Path) -> Deployment:
         "AXIOM_SIGNING_KEY": base64.b64encode(os.urandom(32)).decode(),
         "AXIOM_SECRETS_KEY": base64.b64encode(os.urandom(32)).decode(),
         "AXIOM_DATABASE_URL": url,
+        "AXIOM_DATABASE_MIGRATIONS": "external",
+        "AXIOM_DATABASE_ALLOW_LOOPBACK_PLAINTEXT": "1",
         "AXIOM_S3_BUCKET": args.s3_bucket,
         "AXIOM_S3_PREFIX": f"load-{uuid.uuid4().hex[:12]}/",
         "AXIOM_S3_ENDPOINT": args.s3_endpoint,
@@ -167,7 +178,8 @@ def start(args: argparse.Namespace, work: Path) -> Deployment:
     for i, port in enumerate(ports):
         _spawn(dep, ["axiom-api"], {"AXIOM_API_PORT": str(port)}, logs / f"api-{i}.jsonl")
     for i in range(args.runners):
-        _spawn(dep, ["axiom-runner"], {}, logs / f"runner-{i}.jsonl")
+        worker = {"AXIOM_DATABASE_URL": worker_url}
+        _spawn(dep, ["axiom-runner"], worker, logs / f"runner-{i}.jsonl")
     deadline = time.monotonic() + 90
     for port in ports:
         while True:
@@ -246,7 +258,7 @@ def _drop_prefix(env: dict[str, str]) -> None:
 # --- users ------------------------------------------------------------------------------------
 def make_sessions(dep: Deployment, n: int, offset: int) -> list[str]:
     """Users and signed-in sessions, created the way a completed sign-in stores them."""
-    engine = make_postgres_engine(dep.env["AXIOM_DATABASE_URL"])
+    engine = make_postgres_engine(dep.env["AXIOM_DATABASE_URL"], LOOPBACK)
     cookies = []
     now = dt.datetime.now(dt.UTC)
     with make_session_factory(engine)() as s:

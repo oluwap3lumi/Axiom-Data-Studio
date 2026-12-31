@@ -19,6 +19,7 @@ browser ──TLS──► reverse proxy (TLS, HSTS, rate limits)
   - the S3 settings;
   - `AXIOM_SERVICE_TOKEN`, `AXIOM_SECRETS_KEY`, `AXIOM_SIGNING_KEY` and `AXIOM_METRICS_TOKEN`.
 - **Runners.** Runners need no inbound ports. Run them on Linux with `AXIOM_JOB_SANDBOX=required` ([ADR-015](../adr/ADR-015-worker-pools-job-sandbox.md)).
+- **Database roles.** The API connects as the app role and the runners as the worker role, both with `AXIOM_DATABASE_MIGRATIONS=external`; only `axiom-migrate` uses the owner role. Setup, TLS, pools and the upgrade path: **[postgresql.md](postgresql.md)** (ADR-023).
 
 ## Reverse proxy
 
@@ -140,7 +141,7 @@ Report renders, workflow exports and backups are signed with the deployment key 
 
 1. Back up and verify the backup.
 2. Wait for running jobs to finish (or accept that they stop), then stop the runners. Queued jobs wait. A job that was running when its runner stopped becomes `interrupted` once its lease expires; retry it from the run/log panel (or `POST /api/v1/jobs/{id}/retry`).
-3. Install the new version on every host. The first API start applies migrations; with several hosts, run `axiom-migrate` once first.
+3. Install the new version on every host, then run `axiom-migrate` once with the owner role (`AXIOM_DATABASE_MIGRATION_URL`; [postgresql.md](postgresql.md#8-upgrades-and-migrations)). With `AXIOM_DATABASE_MIGRATIONS=external` the API and runner refuse to start until the schema is current; with `startup` the first API start migrates.
 4. Start the API hosts and check that `/api/v1/ready` reports `schema: true`. Then start the runners.
 
 Downgrades are not supported; restore the backup instead.
@@ -189,7 +190,7 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 - [ ] OIDC client registered per [oidc.md](oidc.md) (exact redirect and post-logout URIs, PKCE S256, standard flow only); `AXIOM_OIDC_ALLOWED_DOMAINS` and `AXIOM_ADMIN_EMAILS` set; `AXIOM_ADMIN_PROVISIONING` chosen; the checklist at the end of oidc.md passes against your provider
 - [ ] leaver process: disable at the provider **and** `axiom-admin user-disable` (Axiom has no back-channel logout)
 - [ ] projects created in local mode given an owner with `axiom-admin project-owner`
-- [ ] PostgreSQL with TLS (`AXIOM_DATABASE_CA_FILE` if private CA), its own role, encrypted storage, backups
+- [ ] PostgreSQL per [postgresql.md](postgresql.md): `hostssl`-only `pg_hba`, roles from `provision.sql`, API as app role and runners as worker role with `AXIOM_DATABASE_MIGRATIONS=external`, `axiom-admin database-check` exits 0, encrypted storage and encrypted database backups
 - [ ] S3 bucket private, with server-side encryption (`AXIOM_S3_SSE`), versioning or object lock if required
 - [ ] all keys in the table above generated, stored in a secret manager, and backed up apart from data backups
 - [ ] runners on Linux, `AXIOM_JOB_SANDBOX=required`, one OS user and `AXIOM_HOME` per pool, `TasksMax`/`MemoryMax` set

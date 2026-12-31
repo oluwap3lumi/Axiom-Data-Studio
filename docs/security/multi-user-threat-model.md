@@ -45,11 +45,25 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 | Threat | Control | Test |
 | --- | --- | --- |
 | Tampered or corrupted object in the bucket served as data | content-addressed keys; downloads hashed and compared with the address before entering the cache; upload checked by the server (`ChecksumSHA256`) and by size + recorded sha256 | `test_object_tampered_in_the_bucket_is_refused`, `test_tampered_or_mismatched_objects_are_refused` |
-| Metadata or credentials read on the network | PostgreSQL to any non-local host only over verified TLS (≥1.2); S3 endpoint https unless local; URL options that weaken TLS refused | `test_remote_postgres_requires_verified_tls`, `test_unsafe_or_incomplete_storage_settings_are_refused` |
+| Metadata or credentials read on the network | PostgreSQL only over verified TLS (≥1.2) to every host, loopback included unless explicitly allowed for tests (ADR-023); S3 endpoint https unless local; URL options that weaken TLS refused | `test_remote_postgres_requires_verified_tls`, `test_tls_is_used_everywhere_except_allowed_loopback`, `test_unsafe_or_incomplete_storage_settings_are_refused` |
 | Artifact content readable on the storage provider's disks | `AXIOM_S3_SSE` requests server-side encryption on every upload; an unconfirmed upload fails | `test_requested_encryption_must_be_confirmed` (stub client; not tried against a real encrypting provider) |
 | Storage credentials leaking into errors or logs | errors carry a code and the provider's error name only; secrets kept out of `repr` | `test_object_store_errors_are_safe`, `test_wrong_object_store_credentials_stop_start_up` |
 | Lost updates or duplicate names when several hosts write | one advisory lock per write transaction (same guarantees as SQLite) | `test_two_instances_share_one_database_and_bucket`, the whole suite on PostgreSQL (CI `server-storage`) |
 | Restore overwriting a live deployment | restore only into an empty directory and an empty database; archive verified first; blobs before metadata | `test_local_workspace_moves_to_server_storage_and_back`, `test_backup_restore.py` on both storage setups |
+
+## Threats and controls (ADR-023, the PostgreSQL metadata database)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| Metadata, passwords or session hashes read or changed on the network | verify-full TLS 1.2+ for every connection; a server that declines TLS gets no start-up message (the driver's unverified "prefer" mode is never used); the guide's `pg_hba` has `hostssl` lines only | `test_untrusted_or_mismatched_certificates_are_refused`, `test_a_server_without_tls_is_refused_not_used_in_plaintext`, `test_the_server_refuses_plaintext_too`, `test_connections_are_tls_with_a_verified_certificate` |
+| An application bug or injected statement changes the schema, roles, server files or settings | separate owner, app and worker roles from `provision.sql`; the app and worker roles own nothing and may create nothing; the API and runner refuse superusers, administrative attributes and roles, and (external migrations) any ownership or CREATE right | `test_the_app_role_cannot_administer_the_database` (21 statements), `test_startup_refuses_administrators_and_table_owners`, `test_role_problems` |
+| The audit trail edited or deleted through the application's credentials | the app role may only insert and read `audit_events`; the worker role has no access | `test_audit_log_records_changes_denials_and_downloads_without_secrets` (permission denied on PostgreSQL), `test_every_table_has_privilege_rules_and_identity_tables_stay_with_the_api` |
+| A compromised job reads identities, sessions or memberships | the worker role has no privileges on users, sessions, sign-in attempts, administrator grants, members, audit or copilot tables | `test_the_worker_role_sees_only_what_jobs_need`, `test_api_as_app_role_and_runner_as_worker_role` |
+| A new table reachable by roles that should not see it | grants derived from a classification that must cover every table; revoked and re-granted by every `axiom-migrate` | `test_every_table_has_privilege_rules_and_identity_tables_stay_with_the_api` |
+| Version skew corrupting data (new code on an old schema) | with external migrations the API and runner refuse a schema that is not at their revision, and never run DDL | `test_api_refuses_a_schema_that_is_not_current`, `test_single_role_deployment_moves_to_separated_roles_keeping_its_data` |
+| Concurrent or failed migrations leaving a broken schema | session advisory lock around upgrades; one transaction per revision; `--check` | `test_concurrent_migrations_wait_for_each_other`, `migrate --check` in the migration tests |
+| Database errors leaking hosts, roles or statement parameters | `hide_parameters`; outages answer 503 `database_unavailable` with a fixed message; logs carry type and SQLSTATE only | `test_database_outage_answers_503_without_secrets`, `test_database_unavailable_classification` |
+| Connection exhaustion taking the service down | bounded pools per process, pool timeout → 503, statement timeout, `pool_pre_ping` and recycling | `test_engine_options_follow_the_settings`, the load smoke test (2 APIs as app, 2 runners as worker) |
 
 ## Threats and controls (P8.3, worker pools and job sandbox)
 
@@ -156,9 +170,9 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 
 ## Open items (must be closed before an internet deployment)
 
-1. **Backup encryption** (closed for the archive by ADR-020 when `AXIOM_BACKUP_ENCRYPTION=required`): archives are encrypted for an offline X25519 key. Open: unencrypted archives are still possible with `auto` and no recipient; custody of the private key is the operator's; verify and restore write a temporary plaintext copy; database storage encryption is the database operator's job; S3 server-side encryption has been checked against a stub only.
+1. **Backup encryption** (closed for the archive by ADR-020 when `AXIOM_BACKUP_ENCRYPTION=required`): archives are encrypted for an offline X25519 key. Open: unencrypted archives are still possible with `auto` and no recipient; custody of the private key is the operator's; verify and restore write a temporary plaintext copy; database storage encryption and the encryption of database snapshots and WAL archives are the database operator's job (requirements in `docs/deployment/postgresql.md`); S3 server-side encryption has been checked against a stub only.
 2. **Worker isolation limits (P8.3):**
-   - All pools share one database role and one bucket. A compromised job can read every project's metadata and artifact content with those credentials; the project scope runs inside the job and does not stop that. Per-pool database roles with row-level security and per-pool bucket credentials are not implemented.
+   - All pools share one database role and one bucket. Since ADR-023 that is the worker role, which cannot see users, sessions, memberships, the audit trail or copilot conversations. A compromised job can still read and change every project's job tables (including encrypted connector secrets) and artifact content with those credentials; the project scope runs inside the job and does not stop that. Per-pool database roles with row-level security keyed on the role (design in ADR-023) and per-pool bucket credentials are not implemented.
    - Pools are only as separate as the operator makes them: separate OS users (or hosts) and separate `AXIOM_HOME` per pool.
    - Windows runners have no file or network sandbox, only the one-process limit. Internet deployments should run runners on Linux with `AXIOM_JOB_SANDBOX=required`.
    - Landlock does not cover UDP (DNS) or `fork()`; set a cgroup `pids` limit for the runner service.

@@ -22,6 +22,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
+from sqlalchemy.exc import ProgrammingError
 
 from axiom_api.admin import main as admin_cli
 from axiom_api.auth.access import RESOLVERS, ROUTE_POLICY, decide, path_resources
@@ -29,7 +30,7 @@ from axiom_api.auth.audit import verify_chain
 from axiom_api.auth.oidc import OidcClient
 from axiom_api.errors import ApiError
 from axiom_api.main import create_app
-from axiom_api.persistence.db import session_scope, utcnow
+from axiom_api.persistence.db import make_session_factory, session_scope, utcnow
 from axiom_api.persistence.models import AuditEvent, User, UserSession
 from axiom_api.routes.auth import safe_return_to
 from axiom_api.settings import Settings
@@ -650,15 +651,35 @@ def test_audit_log_records_changes_denials_and_downloads_without_secrets(
     with session_scope(sstate.sessions) as s:
         assert verify_chain(s).ok
     assert admin_cli(["audit-verify", "--home", str(sstate.settings.home)]) == 0
-    with session_scope(sstate.sessions) as s:
-        s.execute(text("UPDATE audit_events SET outcome = 'ok' WHERE outcome = 'denied'"))
-    with session_scope(sstate.sessions) as s:
-        check = verify_chain(s)
-        assert not check.ok and check.first_bad_seq is not None
-    assert admin_cli(["audit-verify", "--home", str(sstate.settings.home)]) == 1
-    with session_scope(sstate.sessions) as s:
-        s.execute(text("DELETE FROM audit_events WHERE seq = 2"))
-        assert verify_chain(s).first_bad_seq == 3
+    tamper = sstate.sessions
+    owner = None
+    if sstate.settings.database_url:
+        # ADR-023: the API's own role may only add and read audit events.
+        for statement in (
+            "UPDATE audit_events SET outcome = 'ok' WHERE outcome = 'denied'",
+            "DELETE FROM audit_events WHERE seq = 2",
+        ):
+            with (
+                pytest.raises(ProgrammingError, match="permission denied"),
+                session_scope(sstate.sessions) as s,
+            ):
+                s.execute(text(statement))
+        owner = server_storage.owner_engine(sstate.settings)  # an administrator tampering
+        tamper = make_session_factory(owner)
+    try:
+        with session_scope(tamper) as s:
+            s.execute(text("UPDATE audit_events SET outcome = 'ok' WHERE outcome = 'denied'"))
+        with session_scope(sstate.sessions) as s:
+            check = verify_chain(s)
+            assert not check.ok and check.first_bad_seq is not None
+        assert admin_cli(["audit-verify", "--home", str(sstate.settings.home)]) == 1
+        with session_scope(tamper) as s:
+            s.execute(text("DELETE FROM audit_events WHERE seq = 2"))
+        with session_scope(sstate.sessions) as s:
+            assert verify_chain(s).first_bad_seq == 3
+    finally:
+        if owner is not None:
+            owner.dispose()
 
 
 def test_local_mode_is_unchanged(client: TestClient) -> None:

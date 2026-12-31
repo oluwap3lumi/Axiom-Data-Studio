@@ -34,6 +34,7 @@ from axiom_api.persistence.models import (
 )
 from axiom_api.settings import Settings
 from axiom_api.state import AppState
+from tests import server_storage
 from tests.conftest import TOKEN
 from tests.fake_oidc import CLIENT_ID, ISSUER, FakeIdp
 from tests.integration.test_server_mode import As, _set_cookies, start
@@ -322,8 +323,9 @@ def test_ownerless_projects_get_an_owner_only_through_the_cli(env: Env) -> None:
 def test_cli_lists_accounts_and_grants(
     env: Env, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    if env.state.settings.database_url:  # the PostgreSQL test run: the CLI reads the env
-        monkeypatch.setenv("AXIOM_DATABASE_URL", env.state.settings.database_url)
+    # The PostgreSQL test run: the CLI reads the database settings from the environment.
+    for name, value in server_storage.env_for(env.state.settings).items():
+        monkeypatch.setenv(name, value)
     env.user("sub-root", "admin@example.org")
     env.user("sub-alice")
     home = str(env.state.settings.home)

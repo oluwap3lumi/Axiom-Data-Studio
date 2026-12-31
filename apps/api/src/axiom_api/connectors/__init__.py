@@ -15,6 +15,11 @@ def net_policy(settings: Settings) -> NetPolicy:
     reserved = endpoints(
         [
             settings.database_url.replace("+pg8000", "") if settings.database_url else None,
+            (
+                settings.database_migration_url.replace("+pg8000", "")
+                if settings.database_migration_url
+                else None
+            ),
             settings.s3_endpoint or None,
             f"http://{settings.api_host}:{settings.api_port}",
         ],

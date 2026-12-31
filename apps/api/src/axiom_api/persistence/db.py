@@ -8,8 +8,12 @@ PostgreSQL (server mode, ``AXIOM_DATABASE_URL``): the same contract. Every write
 first takes one transaction-scoped advisory lock, so write transactions run one at a time
 exactly as they do under SQLite's ``BEGIN IMMEDIATE``; the read-check-write code (unique names,
 revision numbers, job claims, the audit hash chain) therefore keeps its guarantees. Reads do
-not take the lock. Connections to a host other than this computer must use TLS with
-certificate and host-name verification.
+not take the lock.
+
+ADR-023: every PostgreSQL connection uses TLS 1.2+ with certificate and host-name verification
+(verify-full) against the system trust store or ``AXIOM_DATABASE_CA_FILE``; plaintext is used
+only for a database on this computer and only with AXIOM_DATABASE_ALLOW_LOOPBACK_PLAINTEXT=1.
+Engines never put statement parameters into error messages or logs (``hide_parameters``).
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ import ssl
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +38,63 @@ IMMEDIATE_OPTION = "axiom_immediate"
 # Arbitrary fixed key of the advisory lock that serialises write transactions on PostgreSQL.
 WRITE_LOCK_KEY = 0x41584D01
 LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
+LOCK_TIMEOUT_S = 30
+PURPOSES = ("api", "runner", "job", "admin", "migrate")
+
+
+@dataclass(frozen=True)
+class PgOptions:
+    """Connection, TLS and pool options of one PostgreSQL engine (ADR-023)."""
+
+    ca_file: str | None = None
+    allow_loopback_plaintext: bool = False
+    pool_size: int = 5
+    max_overflow: int = 5
+    pool_timeout_s: int = 30
+    pool_recycle_s: int = 1800
+    timeout_s: int = 30
+    statement_timeout_s: int = 25
+    idle_transaction_timeout_s: int = 0
+    application_name: str = "axiom"
+
+    @classmethod
+    def for_purpose(cls, settings: Settings, purpose: str) -> PgOptions:
+        if purpose not in PURPOSES:
+            raise ValueError(f"unknown database purpose {purpose!r}")
+        opts = cls(
+            ca_file=settings.database_ca_file,
+            allow_loopback_plaintext=settings.database_allow_loopback_plaintext,
+            pool_size=settings.database_pool_size,
+            max_overflow=settings.database_max_overflow,
+            pool_timeout_s=settings.database_pool_timeout_s,
+            pool_recycle_s=settings.database_pool_recycle_s,
+            timeout_s=settings.database_timeout_s,
+            statement_timeout_s=settings.database_statement_timeout_s,
+            idle_transaction_timeout_s=settings.database_idle_transaction_timeout_s,
+            application_name=f"axiom-{purpose}",
+        )
+        if purpose == "job":  # one job, a handful of short sessions
+            return _replace(opts, pool_size=1, max_overflow=1)
+        if purpose == "migrate":  # DDL on large tables may run long; one connection
+            return _replace(
+                opts, pool_size=1, max_overflow=1, timeout_s=3600, statement_timeout_s=0
+            )
+        return opts
+
+
+def _replace(opts: PgOptions, **changes: Any) -> PgOptions:
+    from dataclasses import replace  # noqa: PLC0415
+
+    return replace(opts, **changes)
+
+
+def tls_context(ca_file: str | None) -> ssl.SSLContext:
+    """verify-full: the server certificate must chain to a trusted CA and match the host."""
+    context = ssl.create_default_context(cafile=ca_file)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    return context
 
 
 def utcnow() -> dt.datetime:
@@ -71,10 +133,11 @@ def make_engine(database_path: Path) -> Engine:
     return engine
 
 
-def make_postgres_engine(url: str, *, ca_file: str | None = None) -> Engine:
+def make_postgres_engine(url: str, opts: PgOptions | None = None) -> Engine:
     """Engine for a PostgreSQL metadata database (pg8000 driver)."""
     from sqlalchemy.engine import make_url  # noqa: PLC0415
 
+    opts = opts or PgOptions()
     parsed = make_url(url)
     if parsed.drivername not in ("postgresql", "postgresql+pg8000"):
         raise ValueError("AXIOM_DATABASE_URL must be a postgresql:// address")
@@ -83,26 +146,39 @@ def make_postgres_engine(url: str, *, ca_file: str | None = None) -> Engine:
         raise ValueError(
             "AXIOM_DATABASE_URL must not carry query options; use AXIOM_DATABASE_CA_FILE for TLS"
         )
-    connect_args: dict[str, Any] = {"timeout": 30}
-    host = parsed.host or "localhost"
-    if ca_file or host not in LOOPBACK:
-        # verify-full: the server certificate must chain to a trusted CA and match the host.
-        context = ssl.create_default_context(cafile=ca_file)
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
-        connect_args["ssl_context"] = context
+    host = parsed.host or ""
+    if not host:
+        raise ValueError("AXIOM_DATABASE_URL must name a host")
+    connect_args: dict[str, Any] = {
+        "timeout": opts.timeout_s,
+        "application_name": opts.application_name,
+    }
+    plaintext = host in LOOPBACK and opts.allow_loopback_plaintext and not opts.ca_file
+    # pg8000 reads ssl_context=None as "try TLS without verifying it, else plaintext": never
+    # left unset. A context means verified TLS or no connection ("Server refuses SSL").
+    connect_args["ssl_context"] = False if plaintext else tls_context(opts.ca_file)
     engine = create_engine(
         parsed,
         connect_args=connect_args,
-        pool_pre_ping=True,
-        pool_size=5,
-        max_overflow=5,
+        pool_pre_ping=True,  # a connection the server or a proxy closed is replaced, not used
+        pool_size=opts.pool_size,
+        max_overflow=opts.max_overflow,
+        pool_timeout=opts.pool_timeout_s,
+        pool_recycle=opts.pool_recycle_s,
+        hide_parameters=True,  # parameters may hold tokens or row values: never in messages
     )
+    settings_sql = [
+        "SET TIME ZONE 'UTC'",
+        f"SET lock_timeout = '{LOCK_TIMEOUT_S}s'",
+        f"SET statement_timeout = '{int(opts.statement_timeout_s)}s'",
+        f"SET idle_in_transaction_session_timeout = '{int(opts.idle_transaction_timeout_s)}s'",
+    ]
 
     @event.listens_for(engine, "connect")
     def _on_connect(dbapi_connection: Any, _record: Any) -> None:
         cur = dbapi_connection.cursor()
-        cur.execute("SET TIME ZONE 'UTC'")
-        cur.execute("SET lock_timeout = '30s'")
+        for statement in settings_sql:  # integers only: no outside text reaches these
+            cur.execute(statement)
         cur.close()
         dbapi_connection.commit()
 
@@ -114,10 +190,19 @@ def make_postgres_engine(url: str, *, ca_file: str | None = None) -> Engine:
     return engine
 
 
-def engine_for(settings: Settings) -> Engine:
+def engine_for(settings: Settings, purpose: str = "api") -> Engine:
     """The metadata engine: PostgreSQL if ``AXIOM_DATABASE_URL`` is set, else SQLite."""
     if settings.database_url:
-        return make_postgres_engine(settings.database_url, ca_file=settings.database_ca_file)
+        return make_postgres_engine(settings.database_url, PgOptions.for_purpose(settings, purpose))
+    return make_engine(settings.database_path)
+
+
+def migration_engine_for(settings: Settings) -> Engine:
+    """The engine that may change the schema: AXIOM_DATABASE_MIGRATION_URL (the owner role)
+    if set, else AXIOM_DATABASE_URL; SQLite in local mode."""
+    url = settings.database_migration_url or settings.database_url
+    if url:
+        return make_postgres_engine(url, PgOptions.for_purpose(settings, "migrate"))
     return make_engine(settings.database_path)
 
 

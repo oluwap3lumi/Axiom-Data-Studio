@@ -103,7 +103,7 @@ def run(settings: Settings, cmd: str, args: Any) -> int:
     if not settings.database_url and not settings.database_path.is_file():
         print(f"error: no_workspace: no metadata database in {settings.home}", file=sys.stderr)
         return 2
-    engine = engine_for(settings)
+    engine = engine_for(settings, "admin")
     factory = make_session_factory(engine)
     try:
         result = _dispatch(factory, settings, cmd, args)

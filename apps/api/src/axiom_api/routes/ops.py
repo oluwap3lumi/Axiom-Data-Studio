@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, text
 
 from axiom_api import __version__, signing
-from axiom_api.errors import ApiError
+from axiom_api.errors import ApiError, log_database_unavailable
 from axiom_api.observability import AUDIT_FAILURES, gauge
 from axiom_api.persistence.db import utcnow
 from axiom_api.persistence.migrate import current_revision, head_revision
@@ -42,7 +42,8 @@ def _checks(state: AppState) -> dict[str, bool]:
             conn.execute(text("SELECT 1"))
         checks["database"] = True
         checks["schema"] = current_revision(state.engine) == head_revision()
-    except Exception:  # noqa: BLE001 - reported as a failed check
+    except Exception as exc:  # noqa: BLE001 - reported as a failed check
+        log_database_unavailable("ready", exc)
         checks["database"] = checks["schema"] = False
     remote = state.store.remote
     if remote is not None:

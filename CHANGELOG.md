@@ -2,6 +2,15 @@
 
 ## Unreleased (P8, in development)
 
+- **PostgreSQL hardening (ADR-023).**
+  - Every PostgreSQL connection is verified TLS 1.2+ (certificate and host name), loopback included. A database on this computer without TLS needs `AXIOM_DATABASE_ALLOW_LOOPBACK_PLAINTEXT=1` (tests only). Previously the loopback exemption fell back to the driver's unverified "prefer" mode.
+  - Three least-privilege roles from `deploy/postgres/provision.sql`: owner (migrations), app (API) and worker (runner). `axiom-migrate` grants the app and worker roles exactly their table privileges after every upgrade (`AXIOM_DATABASE_APP_ROLE`, `AXIOM_DATABASE_WORKER_ROLE`). The app role may only add and read audit events. The worker role cannot see users, sessions, memberships, the audit trail or copilot data.
+  - `AXIOM_DATABASE_MIGRATIONS=external`: the API and runner never change the schema, and refuse to start on an outdated one or with a role that owns tables. `axiom-migrate` (with `AXIOM_DATABASE_MIGRATION_URL`) migrates under an advisory lock; `axiom-migrate --check` reports whether a migration is due. Restore uses the migration URL and re-grants.
+  - The API and runner refuse superusers, roles that may create roles or databases, replicate or bypass row security, and members of administrative, server-file or all-data roles. `axiom-admin database-check` reports a role's attributes, TLS, extensions and schema revision.
+  - Pool and timeout settings: `AXIOM_DATABASE_POOL_SIZE`, `..._MAX_OVERFLOW`, `..._POOL_TIMEOUT_S`, `..._POOL_RECYCLE_S`, `..._TIMEOUT_S`, `..._STATEMENT_TIMEOUT_S` (25 s) and `..._IDLE_TRANSACTION_TIMEOUT_S`. Each process names itself in `pg_stat_activity`.
+  - Database outages, pool exhaustion and timeouts answer `503 database_unavailable` with `Retry-After`, including `/health`. Statement parameters never appear in error messages or logs.
+  - `deploy/postgres/transfer-ownership.sql` moves an existing single-role deployment's tables to the owner role without touching data. Guide: `docs/deployment/postgresql.md`.
+  - **Breaking:** connecting as a superuser or administrative role now stops start-up, and so does a loopback database without TLS (unless the test switch is set). No schema migration; no new dependency.
 - **Sign-in hardening (ADR-022).**
   - Administrators now need a grant bound to their account, as well as a verified address on `AXIOM_ADMIN_EMAILS`. A second account showing the same address is never an administrator. `AXIOM_ADMIN_PROVISIONING=sign_in` (default) or `cli`.
   - New `axiom-admin` commands: `users`, `admins`, `user-disable` (ends all sessions), `user-enable`, `sessions-revoke`, `admin-grant`, `admin-revoke`, and `project-owner` (only for projects with no owner, e.g. made in local mode).

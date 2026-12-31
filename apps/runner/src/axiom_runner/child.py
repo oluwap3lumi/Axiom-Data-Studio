@@ -79,7 +79,7 @@ def _storage(spec: ChildSpec) -> tuple[Any, ProjectScopedStore, DbConnection | N
     """Project-scoped sessions and store; in SQLite mode also a connection kept open for the
     whole job, so the database's -wal/-shm files exist when the sandbox grants them."""
     settings = spec.settings
-    engine = engine_for(settings)
+    engine = engine_for(settings, "job")
     keeper: DbConnection | None = None
     if settings.database_url is None:
         keeper = engine.connect()

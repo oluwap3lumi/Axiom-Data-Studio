@@ -12,6 +12,11 @@ Off by default (every test uses SQLite and blobs on disk). With the test service
 every test's settings get a database of their own (cloned from a migrated template, dropped
 at the end of the session) and an object-store key prefix of their own. Either half can be
 enabled alone.
+
+ADR-023: the suite runs as production does. The template is migrated by a dedicated owner
+role, which grants the app and worker roles their privileges; every test then connects as
+the app role with AXIOM_DATABASE_MIGRATIONS=external, so the API and runner code is exercised
+without any right to change the schema or the audit trail (tests/pg_provision.py).
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.engine import make_url
 
 from axiom_api.settings import Settings
+from tests import pg_provision
 
 ADMIN_URL = os.environ.get("AXIOM_TEST_DATABASE_URL") or ""
 S3_BUCKET = os.environ.get("AXIOM_TEST_S3_BUCKET") or ""
@@ -46,40 +52,60 @@ def _admin_engine() -> Engine:
     return engine
 
 
-def _url_for(database: str) -> str:
-    url = make_url(ADMIN_URL).set(drivername="postgresql+pg8000", database=database)
-    return url.render_as_string(hide_password=False)
+def _role_settings(database: str) -> dict[str, Any]:
+    """Settings for one test database: the app role, the owner for migrations and restore."""
+    return {
+        "database_url": pg_provision.role_url(ADMIN_URL, database, pg_provision.APP),
+        "database_migration_url": pg_provision.role_url(ADMIN_URL, database, pg_provision.OWNER),
+        "database_migrations": "external",
+        "database_app_role": pg_provision.APP,
+        "database_worker_role": pg_provision.WORKER,
+        "database_allow_loopback_plaintext": True,  # the test container listens on loopback
+    }
 
 
-def fresh_database_url() -> str:
-    """A new, migrated, empty metadata database."""
+def fresh_database_settings() -> dict[str, Any]:
+    """Settings for a new, migrated, empty metadata database."""
     admin = _admin_engine()
     with admin.connect() as conn:
         if TEMPLATE not in _created:
+            pg_provision.ensure_roles(conn)
             conn.exec_driver_sql(f'DROP DATABASE IF EXISTS "{TEMPLATE}" WITH (FORCE)')
-            conn.exec_driver_sql(f'CREATE DATABASE "{TEMPLATE}"')
+            pg_provision.create_database(conn, TEMPLATE)
             _created.append(TEMPLATE)
-            from axiom_api.persistence.db import make_postgres_engine
+            from axiom_api.persistence.db import PgOptions, make_postgres_engine
             from axiom_api.persistence.migrate import upgrade
+            from axiom_api.persistence.pg_roles import apply_grants
 
-            engine = make_postgres_engine(_url_for(TEMPLATE))
+            owner = pg_provision.role_url(ADMIN_URL, TEMPLATE, pg_provision.OWNER)
+            engine = make_postgres_engine(owner, PgOptions(allow_loopback_plaintext=True))
             try:
                 upgrade(engine)
+                with engine.begin() as grant:
+                    apply_grants(grant, app_role=pg_provision.APP, worker_role=pg_provision.WORKER)
             finally:
                 engine.dispose()
         name = f"axiom_t_{uuid.uuid4().hex[:16]}"
-        conn.exec_driver_sql(f'CREATE DATABASE "{name}" TEMPLATE "{TEMPLATE}"')
+        pg_provision.create_database(conn, name, template=TEMPLATE)
     _created.append(name)
-    return _url_for(name)
+    return _role_settings(name)
 
 
-def empty_database_url() -> str:
-    """A new database with no tables at all (a restore target)."""
+def empty_database_settings() -> dict[str, Any]:
+    """Settings for a new database with no tables at all (a restore target)."""
     name = f"axiom_t_{uuid.uuid4().hex[:16]}"
     with _admin_engine().connect() as conn:
-        conn.exec_driver_sql(f'CREATE DATABASE "{name}"')
+        pg_provision.ensure_roles(conn)
+        pg_provision.create_database(conn, name)
     _created.append(name)
-    return _url_for(name)
+    return _role_settings(name)
+
+
+def owner_engine(settings: Settings) -> Engine:
+    """An engine with the owner role's rights (to set up tampering a role cannot do)."""
+    from axiom_api.persistence.db import migration_engine_for
+
+    return migration_engine_for(settings)
 
 
 def _s3_settings() -> dict[str, Any]:
@@ -111,7 +137,7 @@ def apply(settings: Settings, *, empty_database: bool = False) -> Settings:
     """``settings`` moved onto fresh server storage, if enabled (otherwise unchanged)."""
     changes: dict[str, Any] = {}
     if ADMIN_URL:
-        changes["database_url"] = empty_database_url() if empty_database else fresh_database_url()
+        changes.update(empty_database_settings() if empty_database else fresh_database_settings())
     if S3_BUCKET:
         changes.update(_s3_settings())
     return replace(settings, **changes).validated() if changes else settings
@@ -122,6 +148,13 @@ def env_for(settings: Settings) -> dict[str, str]:
     env: dict[str, str] = {}
     if settings.database_url:
         env["AXIOM_DATABASE_URL"] = settings.database_url
+        env["AXIOM_DATABASE_MIGRATIONS"] = settings.database_migrations
+        env["AXIOM_DATABASE_APP_ROLE"] = settings.database_app_role
+        env["AXIOM_DATABASE_WORKER_ROLE"] = settings.database_worker_role
+        if settings.database_allow_loopback_plaintext:
+            env["AXIOM_DATABASE_ALLOW_LOOPBACK_PLAINTEXT"] = "1"
+    if settings.database_migration_url:
+        env["AXIOM_DATABASE_MIGRATION_URL"] = settings.database_migration_url
     if settings.s3_bucket:
         env.update(
             {

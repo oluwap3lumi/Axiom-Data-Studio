@@ -35,6 +35,9 @@ RATE_LIMIT_MODES = ("auto", "on", "off")
 ADMIN_PROVISIONING_MODES = ("sign_in", "cli")
 BACKUP_ENCRYPTION_MODES = ("auto", "required", "off")
 POOL_NAME = r"[a-z0-9][a-z0-9_-]{0,63}"
+DATABASE_MIGRATION_MODES = ("startup", "external")
+# ADR-023: PostgreSQL role names Axiom grants privileges to (lower case, unquoted identifiers).
+PG_ROLE_NAME = r"[a-z_][a-z0-9_]{0,62}"
 
 
 def _check_https_url(name: str, url: str, loopback_http: bool, *, origin: bool = False) -> None:
@@ -67,6 +70,26 @@ def _check_https_url(name: str, url: str, loopback_http: bool, *, origin: bool =
             " (testing only)"
         )
     raise ValueError(f"{name} must use https")
+
+
+def _check_database_url(name: str, url: str) -> None:
+    """ADR-023: a postgresql:// address with a host, without query options (TLS is configured
+    by Axiom, never by URL options such as sslmode=disable)."""
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    if not url.startswith(("postgresql://", "postgresql+pg8000://")):
+        raise ValueError(f"{name} must be a postgresql:// address")
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - raises on an invalid port
+    except ValueError as exc:
+        raise ValueError(f"{name} is not a valid address") from exc
+    if parts.query or parts.fragment:
+        raise ValueError(f"{name} must not carry query options; use AXIOM_DATABASE_CA_FILE for TLS")
+    if not parts.hostname:
+        raise ValueError(f"{name} must name a host (Unix sockets are not supported)")
+    if not parts.path.strip("/"):
+        raise ValueError(f"{name} must name a database")
 
 
 def _choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
@@ -148,6 +171,26 @@ class Settings:
     # verification is required unless the host is this computer.
     database_url: str | None = field(default=None, repr=False)
     database_ca_file: str | None = None
+    # ADR-023 PostgreSQL hardening. Plaintext only to a database on this computer, and only
+    # when explicitly allowed; every other connection is TLS with full certificate checks.
+    database_allow_loopback_plaintext: bool = False
+    # "startup": the API and runner migrate the schema when they start (one role owns the
+    # tables). "external": they never run DDL; `axiom-migrate` does, with the owner role in
+    # AXIOM_DATABASE_MIGRATION_URL, and they refuse to start on an older schema or with a
+    # role that owns tables or may create objects.
+    database_migrations: str = "startup"
+    database_migration_url: str | None = field(default=None, repr=False)
+    # Roles `axiom-migrate` grants table privileges to after each upgrade (empty: none).
+    database_app_role: str = ""
+    database_worker_role: str = ""
+    # Connection pool, per process. Job processes use a pool of their own of at most 2.
+    database_pool_size: int = 5
+    database_max_overflow: int = 5
+    database_pool_timeout_s: int = 30  # wait for a free pooled connection, then 503
+    database_pool_recycle_s: int = 1800  # replace connections older than this
+    database_timeout_s: int = 30  # connect and socket timeout
+    database_statement_timeout_s: int = 25  # server-side; 0 = off
+    database_idle_transaction_timeout_s: int = 0  # idle_in_transaction_session_timeout; 0 = off
     # S3-compatible object storage for artifact content; ``home`` then keeps only a verified
     # local cache, staging space and secrets.
     s3_bucket: str = ""
@@ -262,6 +305,24 @@ class Settings:
             session_max_hours=_int("AXIOM_SESSION_MAX_HOURS", 12),
             database_url=os.environ.get("AXIOM_DATABASE_URL") or None,
             database_ca_file=os.environ.get("AXIOM_DATABASE_CA_FILE") or None,
+            database_allow_loopback_plaintext=(
+                os.environ.get("AXIOM_DATABASE_ALLOW_LOOPBACK_PLAINTEXT", "") == "1"
+            ),
+            database_migrations=_choice(
+                "AXIOM_DATABASE_MIGRATIONS", "startup", DATABASE_MIGRATION_MODES
+            ),
+            database_migration_url=os.environ.get("AXIOM_DATABASE_MIGRATION_URL") or None,
+            database_app_role=os.environ.get("AXIOM_DATABASE_APP_ROLE", ""),
+            database_worker_role=os.environ.get("AXIOM_DATABASE_WORKER_ROLE", ""),
+            database_pool_size=_int("AXIOM_DATABASE_POOL_SIZE", 5),
+            database_max_overflow=_int("AXIOM_DATABASE_MAX_OVERFLOW", 5),
+            database_pool_timeout_s=_int("AXIOM_DATABASE_POOL_TIMEOUT_S", 30),
+            database_pool_recycle_s=_int("AXIOM_DATABASE_POOL_RECYCLE_S", 1800),
+            database_timeout_s=_int("AXIOM_DATABASE_TIMEOUT_S", 30),
+            database_statement_timeout_s=_int("AXIOM_DATABASE_STATEMENT_TIMEOUT_S", 25),
+            database_idle_transaction_timeout_s=_int(
+                "AXIOM_DATABASE_IDLE_TRANSACTION_TIMEOUT_S", 0
+            ),
             s3_bucket=os.environ.get("AXIOM_S3_BUCKET", ""),
             s3_prefix=os.environ.get("AXIOM_S3_PREFIX", ""),
             s3_endpoint=(os.environ.get("AXIOM_S3_ENDPOINT") or "").rstrip("/"),
@@ -357,14 +418,67 @@ class Settings:
         _check_https_url("AXIOM_OIDC_ISSUER", self.oidc_issuer, self.allow_loopback_http)
         return self
 
+    def _validate_database(self) -> None:
+        """ADR-023: PostgreSQL addresses, TLS, roles, migrations and pool bounds."""
+        import re  # noqa: PLC0415
+
+        for name, url in (
+            ("AXIOM_DATABASE_URL", self.database_url),
+            ("AXIOM_DATABASE_MIGRATION_URL", self.database_migration_url),
+        ):
+            if url is not None:
+                _check_database_url(name, url)
+        if self.database_migrations not in DATABASE_MIGRATION_MODES:
+            raise ValueError("AXIOM_DATABASE_MIGRATIONS must be startup or external")
+        if self.database_url is None and (
+            self.database_migrations == "external" or self.database_migration_url
+        ):
+            raise ValueError(
+                "AXIOM_DATABASE_MIGRATIONS=external and AXIOM_DATABASE_MIGRATION_URL "
+                "need AXIOM_DATABASE_URL (PostgreSQL)"
+            )
+        roles = [r for r in (self.database_app_role, self.database_worker_role) if r]
+        for role in roles:
+            if not re.fullmatch(PG_ROLE_NAME, role) or role.startswith("pg_"):
+                raise ValueError(
+                    "AXIOM_DATABASE_APP_ROLE and AXIOM_DATABASE_WORKER_ROLE must be lower-case "
+                    "role names (a-z, 0-9, '_'), not pg_*"
+                )
+        if len(roles) == 2 and roles[0] == roles[1]:
+            raise ValueError("AXIOM_DATABASE_APP_ROLE and AXIOM_DATABASE_WORKER_ROLE must differ")
+        for name, value, low in (
+            ("AXIOM_DATABASE_POOL_SIZE", self.database_pool_size, 1),
+            ("AXIOM_DATABASE_MAX_OVERFLOW", self.database_max_overflow, 0),
+            ("AXIOM_DATABASE_POOL_TIMEOUT_S", self.database_pool_timeout_s, 1),
+            ("AXIOM_DATABASE_POOL_RECYCLE_S", self.database_pool_recycle_s, 60),
+            ("AXIOM_DATABASE_TIMEOUT_S", self.database_timeout_s, 1),
+            ("AXIOM_DATABASE_STATEMENT_TIMEOUT_S", self.database_statement_timeout_s, 0),
+            (
+                "AXIOM_DATABASE_IDLE_TRANSACTION_TIMEOUT_S",
+                self.database_idle_transaction_timeout_s,
+                0,
+            ),
+        ):
+            if value < low:
+                raise ValueError(f"{name} must be at least {low}")
+        if self.database_pool_size + self.database_max_overflow > 200:
+            raise ValueError(
+                "AXIOM_DATABASE_POOL_SIZE + AXIOM_DATABASE_MAX_OVERFLOW must be at most 200"
+            )
+        if self.database_statement_timeout_s and (
+            self.database_statement_timeout_s >= self.database_timeout_s
+        ):
+            # The server must cancel a slow statement before the client socket gives up, or
+            # the statement keeps running (and holding locks) after the client has gone.
+            raise ValueError(
+                "AXIOM_DATABASE_STATEMENT_TIMEOUT_S must be less than AXIOM_DATABASE_TIMEOUT_S"
+            )
+
     def _validate_storage(self) -> None:
         import re  # noqa: PLC0415
         from urllib.parse import urlsplit  # noqa: PLC0415
 
-        if self.database_url is not None and not self.database_url.startswith(
-            ("postgresql://", "postgresql+pg8000://")
-        ):
-            raise ValueError("AXIOM_DATABASE_URL must be a postgresql:// address")
+        self._validate_database()
         if not self.s3_bucket:
             if self.s3_endpoint or self.s3_prefix:
                 raise ValueError("AXIOM_S3_ENDPOINT and AXIOM_S3_PREFIX need AXIOM_S3_BUCKET")
