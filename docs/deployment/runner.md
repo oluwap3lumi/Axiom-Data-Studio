@@ -62,7 +62,7 @@ inside these layers. Each run's `resource_usage` records what was actually appli
 - Python and Axiom installed outside `/home` (the unit hides `/home`), for example
   `/opt/axiom`, owned by root and not writable by pool users.
 
-Tested: Ubuntu 24.04 on GitHub Actions (kernel 6.8, systemd 255) runs the shipped unit and
+Tested: the GitHub Actions Ubuntu runner (kernel 7.0, systemd 259) runs the shipped unit and
 a real job (`scripts/ci-runner-service.sh`); Debian 12 in Docker on kernel 6.18 runs the
 sandbox tests as an unprivileged user; `systemd-analyze verify` passes on systemd 252.
 

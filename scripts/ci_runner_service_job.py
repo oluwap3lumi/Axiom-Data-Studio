@@ -25,8 +25,16 @@ CSV = b"region,amount\nnorth,10\nsouth,20\neast,30\n"
 def main() -> int:
     settings = Settings.from_env()
     token = ensure_service_token(settings)
-    with TestClient(create_app(settings), headers={"Authorization": f"Bearer {token}"}) as c:
-        project = c.post(f"{V1}/projects", json={"name": "Runner service"}).json()
+    with TestClient(
+        create_app(settings),
+        base_url="http://127.0.0.1",  # an allowed host in local mode
+        headers={"Authorization": f"Bearer {token}"},
+    ) as c:
+        created = c.post(f"{V1}/projects", json={"name": "Runner service"})
+        if created.status_code != 201:
+            print(f"creating a project failed: {created.status_code} {created.text}")
+            return 1
+        project = created.json()
         up = c.post(
             f"{V1}/projects/{project['id']}/uploads",
             content=CSV,
