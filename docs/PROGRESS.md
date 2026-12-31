@@ -128,6 +128,12 @@ CI: runs for `a25e48c`, `57dc7c4` and `65b00b6` failed on Linux because of the `
 
 CI for ADR-023 (`162eef7`, run 52921080366) and ADR-024 (`ae4797e`, run 52927662447): **all nine jobs passed** on both.
 
+CI for ADR-025 (`17b98be`, run 52938260858): **all nine jobs passed**.
+
+CI for ADR-026: the first run (52947753237) failed only in the new systemd step. The CI job driver used TestClient's default `testserver` host, which the API refuses (400); every check and the runner start had passed. After the fix (run 52948973343) **all nine jobs passed**:
+- Python on Ubuntu (kernel 7.0, systemd 259): 893 passed, 75 skipped, with the thread-bomb, CPU-throttling and kernel memory tests run, not skipped.
+- `scripts/ci-runner-service.sh`: the shipped unit started with every `--check` passing and cgroup controllers `cpu memory pids` delegated. A real import job succeeded inside it with Landlock ABI 8, seccomp on all threads, `memory.max`, `pids.max` = 128 and `cpu.max` = `200000 100000`. Connections from the pool user to 1.1.1.1:443 (systemd `IPAddressDeny`), and under the nftables example to 169.254.169.254:80, 1.1.1.1:443 and 127.0.0.1:22, were refused; other users were not affected.
+
 ### Known limitations
 
 - Rate limits are per API process; account lock-out belongs to the identity provider.
