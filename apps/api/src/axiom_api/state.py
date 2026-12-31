@@ -72,8 +72,8 @@ class AppState:
             from axiom_api.objectstore import S3BlobRemote  # noqa: PLC0415 - server only
 
             remote = S3BlobRemote(settings)
-            if migrate:  # API and runner start-up: refuse to start on a broken bucket
-                remote.check()
+            if migrate:  # API and runner start-up: refuse a broken or exposed bucket (ADR-024)
+                remote.verify_bucket()
         token = ensure_service_token(settings)
         if settings.metrics_token and token_matches(settings.metrics_token, token):
             # The BFF sends the service token on every request; the same value would let any

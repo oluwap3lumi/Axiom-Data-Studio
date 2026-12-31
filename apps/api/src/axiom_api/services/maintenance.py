@@ -4,7 +4,9 @@
   directories older than the threshold are safe to delete.
 * Orphaned blobs (content on disk with no metadata reference, e.g. after a crash between
   blob commit and the metadata transaction) are **reported, never deleted**: Build.md §4
-  allows garbage collection only after reference checks and explicit owner approval.
+  allows garbage collection only after reference checks and explicit owner approval; the
+  owner deletes them with ``axiom-admin storage-delete-orphans --confirm`` (ADR-024,
+  ``services/storage_gc.py``).
 """
 
 from __future__ import annotations

@@ -38,6 +38,14 @@ def _settings(tmp_path: Path, **kw: Any) -> Settings:
         ({"s3_bucket": "axiom", "s3_endpoint": "https://h.example.org/path"}, "bare"),
         ({"s3_bucket": "axiom", "s3_access_key_id": "only-the-id"}, "both"),
         ({"s3_bucket": "axiom", "s3_sse": "aws:kms"}, "KMS"),
+        # ADR-024
+        ({"s3_bucket": "axiom", "s3_endpoint": "http://127.0.0.1:58333"}, "LOOPBACK_HTTP"),
+        ({"s3_bucket": "axiom", "s3_sse": "AES256", "s3_kms_key_id": "k"}, "only with"),
+        ({"s3_bucket": "axiom", "s3_sse": "aes256"}, "AES256, aws:kms or none"),
+        ({"s3_bucket": "axiom", "s3_checks": "off"}, "auto or strict"),
+        ({"s3_bucket": "axiom", "s3_versioning": "on"}, "off or required"),
+        ({"s3_bucket": "axiom", "s3_orphan_grace_days": 0}, "GRACE_DAYS"),
+        ({"s3_bucket": "axiom", "auth_mode": "oidc"}, "needs AXIOM_S3_SSE"),
     ],
 )
 def test_unsafe_or_incomplete_storage_settings_are_refused(
@@ -60,7 +68,12 @@ def test_valid_storage_settings_pass(tmp_path: Path) -> None:
     ).validated()
     assert ok.object_store
     assert SECRET not in repr(ok) and "pw@" not in repr(ok)
-    loopback = _settings(tmp_path, s3_bucket="axiom", s3_endpoint="http://127.0.0.1:58333")
+    loopback = _settings(
+        tmp_path,
+        s3_bucket="axiom",
+        s3_endpoint="http://127.0.0.1:58333",
+        s3_allow_loopback_http=True,
+    )
     assert loopback.validated().object_store
 
 

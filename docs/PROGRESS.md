@@ -4,9 +4,9 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Session 17 added go-live hardening (ADR-018 to ADR-023). Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Session 17 added go-live hardening (ADR-018 to ADR-024). Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
 
-## Session 17 — 2026-12-30/31 (go-live hardening: ADR-018 to ADR-023)
+## Session 17 — 2026-12-30/31 (go-live hardening: ADR-018 to ADR-024)
 
 The owner asked what remained before Axiom goes live, then asked for the in-repo blockers to be closed, and then for production HTTPS and reverse-proxy security. Items that depend on outside infrastructure (an external audit store, IdP single sign-out, HSM/KMS) are documented, not imitated. Axiom is **not** claimed to be production ready: see the threat model's open items and the limitations below.
 
@@ -47,6 +47,14 @@ The owner asked what remained before Axiom goes live, then asked for the in-repo
   - Pool/timeout settings (`AXIOM_DATABASE_POOL_*`, `..._TIMEOUT_S`, `..._STATEMENT_TIMEOUT_S`, `..._IDLE_TRANSACTION_TIMEOUT_S`), `application_name` per process, `hide_parameters`, 503 `database_unavailable` for outages, pool exhaustion and timeouts (also `/health`).
   - `axiom-admin database-check`. Guide: `docs/deployment/postgresql.md` (server TLS and `pg_hba`, roles, pools, upgrades, encryption at rest and backups, extensions, RLS analysis, rollback, checklist).
   - The whole PostgreSQL test suite and the load test now run as the least-privilege roles.
+- [x] **ADR-024 object storage hardening.**
+  - Start-up bucket checks (`S3BlobRemote.verify_bucket`): anonymous list/read, public ACL grants, policy (status API, or the policy itself), public access block, ownership, versioning, default encryption, Object Lock. Each is `ok` / `unsafe` / `unverified` / `info`; `AXIOM_S3_CHECKS=auto|strict`. `axiom-admin storage-check [--other-bucket]`.
+  - `AXIOM_S3_SSE` required in server mode; the KMS key ARN is checked per upload; content not encrypted as configured is uploaded again when reused. http only to loopback with `AXIOM_S3_ALLOW_LOOPBACK_HTTP=1`. `AXIOM_S3_VERSIONING=required`.
+  - `axiom-admin storage-orphans` / `storage-delete-orphans [--older-than-days] [--confirm]` (`services/storage_gc.py`): grace period (`AXIOM_S3_ORPHAN_GRACE_DAYS`), per-object re-checks, undo by delete-marker removal on versioned buckets, audit event; reused content older than grace/2 is uploaded again so live content never looks old.
+  - SDK loggers pinned at WARNING; no presigned URLs (test-enforced); single PUT capped at 5 GiB (`object_too_large`).
+  - Examples in `deploy/s3/` (AWS bucket policy, IAM app/maintenance, lifecycle, public access block, default encryption; MinIO policies). Guide `docs/deployment/object-storage.md`.
+  - Test services: SeaweedFS with a test-only SSE key and a bucket-scoped identity; the suite and the load test run with SSE-S3 and versioning required.
+- Defects found while testing ADR-024: `has()` recognised only botocore's own not-found exception; the policy check trusted "no policy" from providers without a policy-status API (now reads the policy itself).
 - Defects found while testing ADR-023: the test container's loopback "plaintext" connection actually negotiated unverified TLS (above); `CREATE DATABASE` / `ALTER SYSTEM` probes needed autocommit to test the privilege rather than the transaction rule; an API started before any grants got a raw permission error, now an explanation.
 - Defects found while testing ADR-022: the job project-scope guard refused the new table until it was classified (it now sits with the other account tables, invisible to jobs), and the browser sign-out test needed the exact button name and Keycloak's confirmation step.
 
@@ -74,6 +82,13 @@ The owner asked what remained before Axiom goes live, then asked for the in-repo
 | ADR-023: `tests/unit/test_database_hardening.py` | 39 passed |
 | ADR-023: `scripts/load_test.py --users 5 --duration 30 --rows 5000 --max-error-rate 0` (2 APIs as app role, 2 runners as worker role) | 52 requests, error rate 0.0, `/metrics` ok |
 | ADR-023: ruff, mypy (194 files), `pnpm check:types` (regenerated), web typecheck / lint / test (52) | all clean |
+| ADR-024: `uv run pytest` (full, SQLite) | 797 passed, 74 skipped |
+| ADR-024: `uv run pytest` (full) on PostgreSQL 18.7 + SeaweedFS 4.59 with SSE-S3 and versioning required | 819 passed, 66 skipped |
+| ADR-024: `tests/integration/test_object_storage_hardening.py` (SeaweedFS) | 5 passed |
+| ADR-024: `tests/unit/test_object_storage_hardening.py`, `test_s3_examples.py`, `test_server_storage_config.py` | 34 / 13 / 23 passed |
+| ADR-024: `scripts/load_test.py --users 5 --duration 30 --rows 5000 --max-error-rate 0` (AES256) | 52 requests, error rate 0.0, `/metrics` ok |
+| ADR-024: `axiom-admin storage-check --other-bucket …` and `storage-delete-orphans` (dry run) against SeaweedFS with the scoped identity | exit 0; other bucket `denied`; nothing deleted |
+| ADR-024: ruff, mypy (196 files), `pnpm check:types` | all clean / in sync |
 | Linux container (`axiom-lnx`, unprivileged) for ADR-018/019/020 tests | 69 passed, 1 skipped (kernel cgroup test needs CI) |
 
 CI: runs for `a25e48c`, `57dc7c4` and `65b00b6` failed on Linux because of the `RLIMIT_AS` issue that ADR-018 fixes. The runs for `7f2cdc0` and `d6672d4` stayed queued while GitHub Actions reported degraded performance; the first was cancelled by the next push. The run for `586a789` (52858538657) covers ADR-018 to ADR-022 and **passed on all nine jobs**:
@@ -91,6 +106,7 @@ CI: runs for `a25e48c`, `57dc7c4` and `65b00b6` failed on Linux because of the `
 - Certificates, DNS and HSTS preload are the operator's.
 - Still open from the threat model: audit forwarding to an external append-only store, back-channel logout from the IdP (an account disabled at the provider keeps its Axiom sessions until idle/maximum expiry unless `axiom-admin user-disable` is run), and HSM/KMS key custody.
 - ADR-023: row-level security is not used (design for per-pool roles in the ADR); a compromised job can still read other projects' job tables. Encryption at rest and of database backups is the database operator's; managed-service notes in the guide are untested. `AXIOM_DATABASE_MIGRATIONS` defaults to `startup` for compatibility.
+- ADR-024: object keys are global content addresses shared across projects, so the bucket cannot separate projects or worker pools (isolation is Axiom's API and job scope); per-project key namespaces need an owner decision. Tested providers: SeaweedFS (live) and AWS behaviour through a stub; MinIO and AWS commands are from their documentation, untested here. Unversioned buckets cannot undo a deletion that races with an import (reported as `lost`). Existing unencrypted objects are re-encrypted only when reused.
 - ADR-022 was tested against Keycloak only. Microsoft Entra ID is documented from its public documentation, not tested; without `email_verified` it cannot use the domain or administrator lists.
 
 ### Next task

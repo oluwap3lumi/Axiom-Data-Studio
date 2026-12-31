@@ -622,6 +622,31 @@ def test_admins_and_project_creation_policy(
     _ok(admin.post(f"{V1}/projects", json={"name": "Yes"}), 201)
 
 
+def test_stored_objects_are_reachable_only_through_project_membership(
+    app_client: TestClient, idp: FakeIdp, sstate: AppState
+) -> None:
+    """ADR-024: no presigned URLs; content is served only by the API, per request, to members
+    of the artifact's project (object storage included: the bucket is never exposed)."""
+    runner = Runner(sstate)
+    alice, mallory = sign_in(app_client, idp, "alice"), sign_in(app_client, idp, "mallory")
+    pid = _ok(alice.post(f"{V1}/projects", json={"name": "Private"}), 201)["id"]
+    ds = _import(alice, runner, pid, FIXTURES / "orders.csv", "orders", types=ORDER_TYPES)  # type: ignore[arg-type]
+    art = ds["latest_version"]["normalized_artifact"]["id"]
+    version = ds["latest_version"]["id"]
+    got = alice.get(f"{V1}/artifacts/{art}/download")
+    assert got.status_code == 200 and got.content
+    for path in (
+        f"{V1}/artifacts/{art}/download",
+        f"{V1}/artifacts/{art}/signature",
+        f"{V1}/dataset-versions/{version}/preview",
+    ):
+        denied = mallory.get(path)
+        assert denied.status_code in (403, 404), path
+        assert got.content[:64] not in denied.content
+    location = got.headers.get("location", "") + got.headers.get("content-location", "")
+    assert "X-Amz-" not in location and "Signature=" not in location
+
+
 def test_audit_log_records_changes_denials_and_downloads_without_secrets(
     app_client: TestClient, idp: FakeIdp, sstate: AppState, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1,0 +1,38 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AxiomObjects",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": "arn:aws:s3:::AXIOM_BUCKET/AXIOM_PREFIX*"
+    },
+    {
+      "Sid": "AxiomListing",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::AXIOM_BUCKET",
+      "Condition": {"StringLike": {"s3:prefix": ["AXIOM_PREFIX*"]}}
+    },
+    {
+      "Sid": "AxiomStartUpChecks",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetBucketAcl",
+        "s3:GetBucketPolicyStatus",
+        "s3:GetBucketPublicAccessBlock",
+        "s3:GetBucketOwnershipControls",
+        "s3:GetBucketVersioning",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetBucketObjectLockConfiguration"
+      ],
+      "Resource": "arn:aws:s3:::AXIOM_BUCKET"
+    },
+    {
+      "Sid": "AxiomKey",
+      "Effect": "Allow",
+      "Action": ["kms:GenerateDataKey", "kms:Decrypt"],
+      "Resource": "arn:aws:kms:REGION:111122223333:key/AXIOM_KEY_ID"
+    }
+  ]
+}

@@ -109,6 +109,9 @@ def owner_engine(settings: Settings) -> Engine:
 
 
 def _s3_settings() -> dict[str, Any]:
+    """ADR-024: as production runs. Every object is uploaded with SSE-S3 (AES256, which the
+    server must confirm) and the bucket must have versioning on. ``AXIOM_TEST_S3_SSE=none``
+    is for providers without SSE; the test endpoint is http on loopback."""
     values: dict[str, Any] = {
         "s3_bucket": S3_BUCKET,
         "s3_prefix": f"t-{uuid.uuid4().hex[:16]}/",
@@ -116,12 +119,18 @@ def _s3_settings() -> dict[str, Any]:
         "s3_region": "us-east-1",
         "s3_access_key_id": os.environ.get("AXIOM_TEST_S3_ACCESS_KEY_ID"),
         "s3_secret_access_key": os.environ.get("AXIOM_TEST_S3_SECRET_ACCESS_KEY"),
+        "s3_sse": os.environ.get("AXIOM_TEST_S3_SSE", "AES256"),
+        "s3_allow_loopback_http": True,
+        "s3_versioning": "required",
     }
     if not _state["bucket_ready"]:
         client = s3_client(values)
         existing = {b["Name"] for b in client.list_buckets().get("Buckets", [])}
         if S3_BUCKET not in existing:
             client.create_bucket(Bucket=S3_BUCKET)
+        client.put_bucket_versioning(
+            Bucket=S3_BUCKET, VersioningConfiguration={"Status": "Enabled"}
+        )
         _state["bucket_ready"] = True
     return values
 
@@ -164,8 +173,14 @@ def env_for(settings: Settings) -> dict[str, str]:
                 "AXIOM_S3_REGION": settings.s3_region,
                 "AXIOM_S3_ACCESS_KEY_ID": settings.s3_access_key_id or "",
                 "AXIOM_S3_SECRET_ACCESS_KEY": settings.s3_secret_access_key or "",
+                "AXIOM_S3_SSE": settings.s3_sse,
+                "AXIOM_S3_KMS_KEY_ID": settings.s3_kms_key_id,
+                "AXIOM_S3_VERSIONING": settings.s3_versioning,
+                "AXIOM_S3_CHECKS": settings.s3_checks,
             }
         )
+        if settings.s3_allow_loopback_http:
+            env["AXIOM_S3_ALLOW_LOOPBACK_HTTP"] = "1"
     return env
 
 

@@ -1,0 +1,12 @@
+{
+  "Rules": [
+    {
+      "ID": "axiom-retention",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "AXIOM_PREFIX"},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1},
+      "NoncurrentVersionExpiration": {"NoncurrentDays": 30},
+      "Expiration": {"ExpiredObjectDeleteMarker": true}
+    }
+  ]
+}

@@ -2,6 +2,14 @@
 
 ## Unreleased (P8, in development)
 
+- **Object storage hardening (ADR-024).**
+  - The API and runner check the bucket at start-up. They refuse to start if anonymous requests can list or read it, or if it has public ACL grants or a public policy. Whatever the provider cannot report (public access block, ownership controls, default encryption) is shown as unverified: a warning with `AXIOM_S3_CHECKS=auto`, refused with `strict`. `axiom-admin storage-check [--other-bucket NAME]` prints every check and confirms the credentials are refused by other buckets.
+  - `AXIOM_S3_SSE` is required in server mode (`AES256`, `aws:kms` or `none`). With a KMS key ARN, every upload must confirm that key. Content stored before encryption was configured is uploaded again, encrypted, when it is reused.
+  - `AXIOM_S3_VERSIONING=required` refuses to start unless bucket versioning is enabled.
+  - `axiom-admin storage-orphans` and `storage-delete-orphans [--older-than-days N] [--confirm]` (a dry run without `--confirm`; audited). Only unreferenced objects older than `AXIOM_S3_ORPHAN_GRACE_DAYS` (30) are deleted, and each is re-checked just before. On a versioned bucket a delete is undone if the content became referenced or was uploaded again meanwhile. Reused content older than half the grace period is uploaded again, so live content never looks old.
+  - The AWS SDK's loggers are held at WARNING (at DEBUG they print signed URLs). No presigned URLs are issued, and a test enforces that. Content over 5 GiB is refused before upload (`object_too_large`).
+  - Example AWS bucket policy, IAM (app without delete; maintenance), lifecycle, public access block and default encryption, plus MinIO policies, in `deploy/s3/`. Guide: `docs/deployment/object-storage.md`.
+  - **Breaking:** server mode with `AXIOM_S3_BUCKET` needs `AXIOM_S3_SSE`. An http endpoint on loopback needs `AXIOM_S3_ALLOW_LOOPBACK_HTTP=1` (tests only). A publicly readable bucket stops start-up. No migration; no new dependency.
 - **PostgreSQL hardening (ADR-023).**
   - Every PostgreSQL connection is verified TLS 1.2+ (certificate and host name), loopback included. A database on this computer without TLS needs `AXIOM_DATABASE_ALLOW_LOOPBACK_PLAINTEXT=1` (tests only). Previously the loopback exemption fell back to the driver's unverified "prefer" mode.
   - Three least-privilege roles from `deploy/postgres/provision.sql`: owner (migrations), app (API) and worker (runner). `axiom-migrate` grants the app and worker roles exactly their table privileges after every upgrade (`AXIOM_DATABASE_APP_ROLE`, `AXIOM_DATABASE_WORKER_ROLE`). The app role may only add and read audit events. The worker role cannot see users, sessions, memberships, the audit trail or copilot data.

@@ -6,6 +6,13 @@
         {"accessKey": "axiom-test-access", "secretKey": "axiom-test-only-secret-key"}
       ],
       "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    },
+    {
+      "name": "axiom-test-scoped",
+      "credentials": [
+        {"accessKey": "axiom-test-scoped", "secretKey": "axiom-test-only-scoped-secret"}
+      ],
+      "actions": ["Read:axiom-test", "Write:axiom-test", "List:axiom-test"]
     }
   ]
 }

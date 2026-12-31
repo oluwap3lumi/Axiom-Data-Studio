@@ -36,6 +36,11 @@ ADMIN_PROVISIONING_MODES = ("sign_in", "cli")
 BACKUP_ENCRYPTION_MODES = ("auto", "required", "off")
 POOL_NAME = r"[a-z0-9][a-z0-9_-]{0,63}"
 DATABASE_MIGRATION_MODES = ("startup", "external")
+# ADR-024 object storage. "none": no encryption header (the operator accepts the bucket's own
+# behaviour); "" (unset) is refused in server mode so the choice is always explicit.
+S3_SSE_MODES = ("", "AES256", "aws:kms", "none")
+S3_CHECK_MODES = ("auto", "strict")
+S3_VERSIONING_MODES = ("off", "required")
 # ADR-023: PostgreSQL role names Axiom grants privileges to (lower case, unquoted identifiers).
 PG_ROLE_NAME = r"[a-z_][a-z0-9_]{0,62}"
 
@@ -200,10 +205,20 @@ class Settings:
     s3_access_key_id: str | None = field(default=None, repr=False)
     s3_secret_access_key: str | None = field(default=None, repr=False)
     s3_ca_file: str | None = None
-    # Server-side encryption requested on every upload and checked afterwards:
-    # "" (bucket default), "AES256" (SSE-S3) or "aws:kms" (with s3_kms_key_id).
+    # Server-side encryption requested on every upload and checked afterwards: "AES256"
+    # (SSE-S3), "aws:kms" (SSE-KMS, with s3_kms_key_id) or "none"; unset is refused in server
+    # mode (ADR-024). Existing objects stored without it are uploaded again, encrypted.
     s3_sse: str = ""
     s3_kms_key_id: str = ""
+    # ADR-024: http only to this computer and only with AXIOM_S3_ALLOW_LOOPBACK_HTTP=1 (tests).
+    s3_allow_loopback_http: bool = False
+    # Bucket checks at start-up. "auto": refuse a bucket shown to be public or wrongly set up,
+    # warn about what the provider cannot report; "strict": also refuse anything unverified.
+    s3_checks: str = "auto"
+    s3_versioning: str = "off"  # "required": refuse to start unless bucket versioning is on
+    # Unreferenced objects younger than this are never deleted; content older than half of it
+    # is uploaded again when reused, so a live upload is never mistaken for an orphan.
+    s3_orphan_grace_days: int = 30
     # P8.4 connectors. Secrets (passwords, tokens) are encrypted with this key (32 bytes,
     # base64); unset: a key file under home/secrets is created on first use.
     secrets_key: str | None = field(default=None, repr=False)
@@ -330,8 +345,12 @@ class Settings:
             s3_access_key_id=os.environ.get("AXIOM_S3_ACCESS_KEY_ID") or None,
             s3_secret_access_key=os.environ.get("AXIOM_S3_SECRET_ACCESS_KEY") or None,
             s3_ca_file=os.environ.get("AXIOM_S3_CA_FILE") or None,
-            s3_sse=_choice("AXIOM_S3_SSE", "", ("", "AES256", "aws:kms")),
+            s3_sse=_choice("AXIOM_S3_SSE", "", S3_SSE_MODES),
             s3_kms_key_id=os.environ.get("AXIOM_S3_KMS_KEY_ID", ""),
+            s3_allow_loopback_http=os.environ.get("AXIOM_S3_ALLOW_LOOPBACK_HTTP", "") == "1",
+            s3_checks=_choice("AXIOM_S3_CHECKS", "auto", S3_CHECK_MODES),
+            s3_versioning=_choice("AXIOM_S3_VERSIONING", "off", S3_VERSIONING_MODES),
+            s3_orphan_grace_days=_int("AXIOM_S3_ORPHAN_GRACE_DAYS", 30),
             secrets_key=os.environ.get("AXIOM_SECRETS_KEY") or None,
             connector_allowed_hosts=_list("AXIOM_CONNECTOR_ALLOWED_HOSTS"),
             connector_ca_file=os.environ.get("AXIOM_CONNECTOR_CA_FILE") or None,
@@ -391,6 +410,11 @@ class Settings:
             raise ValueError("AXIOM_METRICS_TOKEN must be at least 32 characters")
         if not self.server_mode:
             return self
+        if self.object_store and not self.s3_sse:
+            raise ValueError(
+                "Server mode with object storage needs AXIOM_S3_SSE: AES256 (SSE-S3), aws:kms "
+                "(SSE-KMS) or none (only if the provider encrypts by other means)"
+            )
         missing = [
             n
             for n, v in (
@@ -490,9 +514,11 @@ class Settings:
         if self.s3_endpoint:
             parts = urlsplit(self.s3_endpoint)
             loopback = parts.hostname in LOOPBACK_HOSTS
-            if parts.scheme != "https" and not (parts.scheme == "http" and loopback):
+            plain_ok = parts.scheme == "http" and loopback and self.s3_allow_loopback_http
+            if parts.scheme != "https" and not plain_ok:
                 raise ValueError(
-                    "AXIOM_S3_ENDPOINT must use https (http is allowed only on this computer)"
+                    "AXIOM_S3_ENDPOINT must use https (http only on this computer with "
+                    "AXIOM_S3_ALLOW_LOOPBACK_HTTP=1, for tests)"
                 )
             if parts.path not in ("", "/") or parts.query or parts.username:
                 raise ValueError("AXIOM_S3_ENDPOINT must be a bare https://host[:port] address")
@@ -500,3 +526,13 @@ class Settings:
             raise ValueError("Set both AXIOM_S3_ACCESS_KEY_ID and AXIOM_S3_SECRET_ACCESS_KEY")
         if self.s3_sse == "aws:kms" and not self.s3_kms_key_id:
             raise ValueError("AXIOM_S3_SSE=aws:kms needs AXIOM_S3_KMS_KEY_ID")
+        if self.s3_kms_key_id and self.s3_sse != "aws:kms":
+            raise ValueError("AXIOM_S3_KMS_KEY_ID is used only with AXIOM_S3_SSE=aws:kms")
+        if self.s3_sse not in S3_SSE_MODES:
+            raise ValueError("AXIOM_S3_SSE must be AES256, aws:kms or none")
+        if self.s3_checks not in S3_CHECK_MODES:
+            raise ValueError("AXIOM_S3_CHECKS must be auto or strict")
+        if self.s3_versioning not in S3_VERSIONING_MODES:
+            raise ValueError("AXIOM_S3_VERSIONING must be off or required")
+        if not 1 <= self.s3_orphan_grace_days <= 3650:
+            raise ValueError("AXIOM_S3_ORPHAN_GRACE_DAYS must be between 1 and 3650")

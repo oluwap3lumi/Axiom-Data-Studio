@@ -15,6 +15,8 @@ uv run axiom-admin user-disable <user id>         # also ends all of its session
 uv run axiom-admin user-enable | sessions-revoke | admin-grant | admin-revoke <user id>
 uv run axiom-admin project-owner <project id> <user id>   # first owner of an ownerless project
 uv run axiom-admin database-check [--migration-role]  # ADR-023: role, TLS, extensions, schema
+uv run axiom-admin storage-check [--other-bucket NAME]   # ADR-024: bucket exposure, encryption
+uv run axiom-admin storage-orphans | storage-delete-orphans [--older-than-days N] [--confirm]
 """
 
 from __future__ import annotations
@@ -109,11 +111,14 @@ def main(argv: list[str] | None = None) -> int:
     po.add_argument("project_id")
     po.add_argument("user_id")
     po.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
-    args = p.parse_args(argv)
-    from axiom_api import admin_accounts  # noqa: PLC0415
+    from axiom_api import admin_accounts, admin_storage  # noqa: PLC0415
 
+    admin_storage.add_parsers(sub)
+    args = p.parse_args(argv)
     if args.cmd in admin_accounts.COMMANDS:
         return admin_accounts.run(_settings(args.home), args.cmd, args)
+    if args.cmd in admin_storage.COMMANDS:
+        return admin_storage.run(_settings(args.home), args.cmd, args)
     if args.cmd == "audit-verify":
         return _audit_verify(_settings(args.home))
     if args.cmd == "database-check":

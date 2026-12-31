@@ -19,6 +19,7 @@ browser ──TLS──► reverse proxy (TLS, HSTS, rate limits)
   - the S3 settings;
   - `AXIOM_SERVICE_TOKEN`, `AXIOM_SECRETS_KEY`, `AXIOM_SIGNING_KEY` and `AXIOM_METRICS_TOKEN`.
 - **Runners.** Runners need no inbound ports. Run them on Linux with `AXIOM_JOB_SANDBOX=required` ([ADR-015](../adr/ADR-015-worker-pools-job-sandbox.md)).
+- **Object storage.** Private bucket, encryption confirmed per upload, start-up exposure checks, versioning, and owner-approved deletion of unreferenced content: **[object-storage.md](object-storage.md)** (ADR-024).
 - **Database roles.** The API connects as the app role and the runners as the worker role, both with `AXIOM_DATABASE_MIGRATIONS=external`; only `axiom-migrate` uses the owner role. Setup, TLS, pools and the upgrade path: **[postgresql.md](postgresql.md)** (ADR-023).
 
 ## Reverse proxy
@@ -191,7 +192,8 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 - [ ] leaver process: disable at the provider **and** `axiom-admin user-disable` (Axiom has no back-channel logout)
 - [ ] projects created in local mode given an owner with `axiom-admin project-owner`
 - [ ] PostgreSQL per [postgresql.md](postgresql.md): `hostssl`-only `pg_hba`, roles from `provision.sql`, API as app role and runners as worker role with `AXIOM_DATABASE_MIGRATIONS=external`, `axiom-admin database-check` exits 0, encrypted storage and encrypted database backups
-- [ ] S3 bucket private, with server-side encryption (`AXIOM_S3_SSE`), versioning or object lock if required
+- [ ] S3 bucket private, with server-side encryption (`AXIOM_S3_SSE`), versioning (`AXIOM_S3_VERSIONING=required`) and a lifecycle rule; `axiom-admin storage-check --other-bucket <another>` exits 0 ([object-storage.md](object-storage.md), ADR-024)
+- [ ] API and runner S3 credentials cannot delete; `storage-delete-orphans` runs with a separate maintenance identity
 - [ ] all keys in the table above generated, stored in a secret manager, and backed up apart from data backups
 - [ ] runners on Linux, `AXIOM_JOB_SANDBOX=required`, one OS user and `AXIOM_HOME` per pool, `TasksMax`/`MemoryMax` set
 - [ ] runners with `Delegate=memory` and `AXIOM_JOB_CGROUP=required`; the start-up log shows `enforcement=hard: cgroup v2`

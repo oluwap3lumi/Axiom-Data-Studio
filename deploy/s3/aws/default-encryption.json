@@ -1,0 +1,11 @@
+{
+  "Rules": [
+    {
+      "ApplyServerSideEncryptionByDefault": {
+        "SSEAlgorithm": "aws:kms",
+        "KMSMasterKeyID": "arn:aws:kms:REGION:111122223333:key/AXIOM_KEY_ID"
+      },
+      "BucketKeyEnabled": true
+    }
+  ]
+}

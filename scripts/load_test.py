@@ -164,6 +164,8 @@ def start(args: argparse.Namespace, work: Path) -> Deployment:
         "AXIOM_S3_REGION": "us-east-1",
         "AXIOM_S3_ACCESS_KEY_ID": args.s3_access_key_id,
         "AXIOM_S3_SECRET_ACCESS_KEY": args.s3_secret_access_key,
+        "AXIOM_S3_SSE": args.s3_sse,
+        "AXIOM_S3_ALLOW_LOOPBACK_HTTP": "1",  # the test service listens on 127.0.0.1
         "AXIOM_CONNECTOR_ALLOWED_HOSTS": "127.0.0.1",
         "AXIOM_MAX_UPLOAD_BYTES": str(64 * 1024 * 1024),
         "AXIOM_LOG_FORMAT": "json",
@@ -565,6 +567,12 @@ def main() -> int:
     p.add_argument(
         "--s3-secret-access-key",
         default=os.environ.get("AXIOM_TEST_S3_SECRET_ACCESS_KEY", "axiom-test-only-secret-key"),
+    )
+    p.add_argument(
+        "--s3-sse",
+        default=os.environ.get("AXIOM_TEST_S3_SSE", "AES256"),
+        choices=("AES256", "none"),
+        help="server-side encryption to request (ADR-024)",
     )
     args = p.parse_args()
     levels = args.users or [10]
