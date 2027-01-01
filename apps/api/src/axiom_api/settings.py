@@ -166,6 +166,59 @@ def _choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
     return raw
 
 
+S3_TARGET_FIELDS = (
+    "bucket",
+    "prefix",
+    "endpoint",
+    "region",
+    "access_key_id",
+    "secret_access_key",
+    "ca_file",
+    "sse",
+    "kms_key_id",
+    "lock_mode",
+    "lock_days",
+)
+
+
+@dataclass(frozen=True)
+class S3Target:
+    """A separate, write-once S3 destination: off-site backups (ADR-028) or the external
+    audit trail (ADR-029). ``env`` is the variable prefix, e.g. ``AXIOM_AUDIT_S3``."""
+
+    env: str
+    bucket: str
+    prefix: str
+    endpoint: str
+    region: str
+    access_key_id: str | None = field(repr=False)
+    secret_access_key: str | None = field(repr=False)
+    ca_file: str | None
+    sse: str
+    kms_key_id: str
+    lock_mode: str
+    lock_days: int
+
+
+def _s3_target_env(kind: str) -> dict[str, object]:
+    """``AXIOM_<KIND>_S3_*`` -> Settings fields ``<kind>_s3_*``."""
+    env = f"AXIOM_{kind.upper()}_S3_"
+    f = f"{kind}_s3_"
+    return {
+        f + "bucket": os.environ.get(env + "BUCKET", ""),
+        f + "prefix": os.environ.get(env + "PREFIX", ""),
+        f + "endpoint": (os.environ.get(env + "ENDPOINT") or "").rstrip("/"),
+        f + "region": os.environ.get(env + "REGION", ""),
+        f + "access_key_id": _secret(env + "ACCESS_KEY_ID"),
+        f + "secret_access_key": _secret(env + "SECRET_ACCESS_KEY"),
+        f + "ca_file": os.environ.get(env + "CA_FILE") or None,
+        f + "sse": _choice(env + "SSE", "", S3_SSE_MODES),
+        f + "kms_key_id": os.environ.get(env + "KMS_KEY_ID", ""),
+        f + "lock_mode": _choice(env + "LOCK_MODE", "", BACKUP_LOCK_MODES),
+        f + "lock_days": _int(env + "LOCK_DAYS", 0),
+    }
+
+
 @dataclass(frozen=True)
 class Settings:
     home: Path
@@ -333,6 +386,26 @@ class Settings:
     backup_s3_kms_key_id: str = ""
     backup_s3_lock_mode: str = ""
     backup_s3_lock_days: int = 0
+    # ADR-029 audit trail. Checkpoints are signed with a key of their own (32-byte Ed25519 seed,
+    # base64) that only the host running `axiom-admin audit-checkpoint` holds, never the API or
+    # runners; verifiers trust its public key (and earlier ones) through audit_trusted_keys.
+    audit_signing_key: str | None = field(default=None, repr=False)
+    audit_trusted_keys: tuple[str, ...] = ()
+    # External append-only destination for checkpoints and event segments (S3 Object Lock).
+    audit_s3_bucket: str = ""
+    audit_s3_prefix: str = ""
+    audit_s3_endpoint: str = ""
+    audit_s3_region: str = ""
+    audit_s3_access_key_id: str | None = field(default=None, repr=False)
+    audit_s3_secret_access_key: str | None = field(default=None, repr=False)
+    audit_s3_ca_file: str | None = None
+    audit_s3_sse: str = ""
+    audit_s3_kms_key_id: str = ""
+    audit_s3_lock_mode: str = ""
+    audit_s3_lock_days: int = 0
+    # Days audit events stay in the database before `audit-purge` may remove them (only events
+    # already covered by an externally stored checkpoint). 0: keep them forever.
+    audit_retention_days: int = 0
     rate_limit: str = "auto"
     rate_limit_reads_per_minute: int = 600
     rate_limit_writes_per_minute: int = 120
@@ -372,6 +445,17 @@ class Settings:
     @property
     def backup_offsite(self) -> bool:
         return bool(self.backup_s3_bucket)
+
+    @property
+    def audit_external(self) -> bool:
+        return bool(self.audit_s3_bucket)
+
+    def s3_target(self, kind: str) -> S3Target:
+        """``backup`` or ``audit``: that destination's settings."""
+        return S3Target(
+            f"AXIOM_{kind.upper()}_S3",
+            *(getattr(self, f"{kind}_s3_{name}") for name in S3_TARGET_FIELDS),
+        )
 
     @property
     def database_path(self) -> Path:
@@ -478,17 +562,15 @@ class Settings:
             backup_recipient=os.environ.get("AXIOM_BACKUP_RECIPIENT") or None,
             backup_encryption=_choice("AXIOM_BACKUP_ENCRYPTION", "auto", BACKUP_ENCRYPTION_MODES),
             backup_work_dir=os.environ.get("AXIOM_BACKUP_WORK_DIR") or None,
-            backup_s3_bucket=os.environ.get("AXIOM_BACKUP_S3_BUCKET", ""),
-            backup_s3_prefix=os.environ.get("AXIOM_BACKUP_S3_PREFIX", ""),
-            backup_s3_endpoint=(os.environ.get("AXIOM_BACKUP_S3_ENDPOINT") or "").rstrip("/"),
-            backup_s3_region=os.environ.get("AXIOM_BACKUP_S3_REGION", ""),
-            backup_s3_access_key_id=_secret("AXIOM_BACKUP_S3_ACCESS_KEY_ID"),
-            backup_s3_secret_access_key=_secret("AXIOM_BACKUP_S3_SECRET_ACCESS_KEY"),
-            backup_s3_ca_file=os.environ.get("AXIOM_BACKUP_S3_CA_FILE") or None,
-            backup_s3_sse=_choice("AXIOM_BACKUP_S3_SSE", "", S3_SSE_MODES),
-            backup_s3_kms_key_id=os.environ.get("AXIOM_BACKUP_S3_KMS_KEY_ID", ""),
-            backup_s3_lock_mode=_choice("AXIOM_BACKUP_S3_LOCK_MODE", "", BACKUP_LOCK_MODES),
-            backup_s3_lock_days=_int("AXIOM_BACKUP_S3_LOCK_DAYS", 0),
+            **_s3_target_env("backup"),  # type: ignore[arg-type]
+            **_s3_target_env("audit"),  # type: ignore[arg-type]
+            audit_signing_key=_secret("AXIOM_AUDIT_SIGNING_KEY"),
+            audit_trusted_keys=tuple(
+                k.strip()
+                for k in os.environ.get("AXIOM_AUDIT_TRUSTED_KEYS", "").split(",")
+                if k.strip()
+            ),
+            audit_retention_days=_int("AXIOM_AUDIT_RETENTION_DAYS", 0),
             rate_limit=_choice("AXIOM_RATE_LIMIT", "auto", RATE_LIMIT_MODES),
             rate_limit_reads_per_minute=_int("AXIOM_RATE_LIMIT_READS_PER_MINUTE", 600),
             rate_limit_writes_per_minute=_int("AXIOM_RATE_LIMIT_WRITES_PER_MINUTE", 120),
@@ -511,7 +593,9 @@ class Settings:
     def validated(self) -> Settings:
         """Refuse configurations that would be unsafe or cannot work."""
         self._validate_storage()
-        self._validate_backup_offsite()
+        self._validate_target(self.s3_target("backup"))
+        self._validate_target(self.s3_target("audit"))
+        self._validate_audit()
         self._validate_keys()
         import re  # noqa: PLC0415
 
@@ -557,6 +641,12 @@ class Settings:
             raise ValueError(
                 "Server mode with an off-site backup bucket needs AXIOM_BACKUP_S3_SSE: AES256, "
                 "aws:kms or none (archives are encrypted by Axiom either way)"
+            )
+        if self.audit_external and not (self.audit_s3_sse and self.audit_s3_lock_mode):
+            raise ValueError(
+                "Server mode with an external audit bucket needs AXIOM_AUDIT_S3_SSE and "
+                "AXIOM_AUDIT_S3_LOCK_MODE + AXIOM_AUDIT_S3_LOCK_DAYS: the copy must be "
+                "immutable to be evidence"
             )
         missing = [
             n
@@ -753,6 +843,7 @@ class Settings:
             "AXIOM_OIDC_CLIENT_SECRET": self.oidc_client_secret,
             "AXIOM_S3_SECRET_ACCESS_KEY": self.s3_secret_access_key,
             "AXIOM_BACKUP_S3_SECRET_ACCESS_KEY": self.backup_s3_secret_access_key,
+            "AXIOM_AUDIT_S3_SECRET_ACCESS_KEY": self.audit_s3_secret_access_key,
             "AXIOM_METRICS_TOKEN": self.metrics_token,
         }
         for name, url in (
@@ -795,51 +886,68 @@ class Settings:
         if not 1 <= self.s3_orphan_grace_days <= 3650:
             raise ValueError("AXIOM_S3_ORPHAN_GRACE_DAYS must be between 1 and 3650")
 
-    def _validate_backup_offsite(self) -> None:
-        """ADR-028: the off-site backup bucket is a separate, fully specified target."""
+    def _validate_target(self, t: S3Target) -> None:
+        """ADR-028/029: a separate, fully specified write-once bucket."""
         import re  # noqa: PLC0415
 
-        if not self.backup_s3_bucket:
+        e = t.env
+        if not t.bucket:
             stray = [
-                name
+                f"{e}_{name}"
                 for name, value in (
-                    ("AXIOM_BACKUP_S3_ENDPOINT", self.backup_s3_endpoint),
-                    ("AXIOM_BACKUP_S3_PREFIX", self.backup_s3_prefix),
-                    ("AXIOM_BACKUP_S3_LOCK_MODE", self.backup_s3_lock_mode),
+                    ("ENDPOINT", t.endpoint),
+                    ("PREFIX", t.prefix),
+                    ("LOCK_MODE", t.lock_mode),
                 )
                 if value
             ]
-            if stray or self.backup_s3_lock_days:
-                raise ValueError(
-                    f"{', '.join(stray) or 'AXIOM_BACKUP_S3_LOCK_DAYS'} need(s) "
-                    "AXIOM_BACKUP_S3_BUCKET"
-                )
+            if stray or t.lock_days:
+                raise ValueError(f"{', '.join(stray) or e + '_LOCK_DAYS'} need(s) {e}_BUCKET")
             return
-        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", self.backup_s3_bucket):
-            raise ValueError("AXIOM_BACKUP_S3_BUCKET is not a valid bucket name")
-        if self.backup_s3_prefix and not re.fullmatch(r"([A-Za-z0-9_-]+/)+", self.backup_s3_prefix):
-            raise ValueError("AXIOM_BACKUP_S3_PREFIX must look like 'name/' or 'a/b/'")
-        _check_s3_endpoint(
-            "AXIOM_BACKUP_S3_ENDPOINT", self.backup_s3_endpoint, self.s3_allow_loopback_http
-        )
-        if self.backup_s3_bucket == self.s3_bucket and (
-            self.backup_s3_endpoint == self.s3_endpoint
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", t.bucket):
+            raise ValueError(f"{e}_BUCKET is not a valid bucket name")
+        if t.prefix and not re.fullmatch(r"([A-Za-z0-9_-]+/)+", t.prefix):
+            raise ValueError(f"{e}_PREFIX must look like 'name/' or 'a/b/'")
+        _check_s3_endpoint(f"{e}_ENDPOINT", t.endpoint, self.s3_allow_loopback_http)
+        if t.bucket == self.s3_bucket and t.endpoint == self.s3_endpoint:
+            raise ValueError(
+                f"{e}_BUCKET must not be the application's bucket: it has to survive the loss "
+                "or compromise of primary storage"
+            )
+        if (t.access_key_id is None) != (t.secret_access_key is None):
+            raise ValueError(f"Set both {e}_ACCESS_KEY_ID and {e}_SECRET_ACCESS_KEY")
+        if t.sse not in S3_SSE_MODES:
+            raise ValueError(f"{e}_SSE must be AES256, aws:kms or none")
+        if (t.sse == "aws:kms") != bool(t.kms_key_id):
+            raise ValueError(f"{e}_KMS_KEY_ID goes with {e}_SSE=aws:kms")
+        if t.lock_mode not in BACKUP_LOCK_MODES:
+            raise ValueError(f"{e}_LOCK_MODE must be GOVERNANCE or COMPLIANCE")
+        if bool(t.lock_mode) != (t.lock_days > 0):
+            raise ValueError(f"{e}_LOCK_MODE and {e}_LOCK_DAYS go together")
+        if not 0 <= t.lock_days <= 36500:
+            raise ValueError(f"{e}_LOCK_DAYS must be between 1 and 36500")
+
+    def _validate_audit(self) -> None:
+        """ADR-029: the checkpoint key is a separate Ed25519 seed."""
+        if self.audit_signing_key:
+            seed = _b64_key("AXIOM_AUDIT_SIGNING_KEY", self.audit_signing_key)
+            if self.signing_key and seed == _b64_key("AXIOM_SIGNING_KEY", self.signing_key):
+                raise ValueError(
+                    "AXIOM_AUDIT_SIGNING_KEY must differ from AXIOM_SIGNING_KEY: the API holds "
+                    "the signing key, and must not be able to sign audit checkpoints"
+                )
+            if signing_key_id(seed) in self.signing_revoked_keys:
+                raise ValueError("AXIOM_AUDIT_SIGNING_KEY is listed in AXIOM_SIGNING_REVOKED_KEYS")
+        for i, key in enumerate(self.audit_trusted_keys, 1):
+            _b64_key(f"AXIOM_AUDIT_TRUSTED_KEYS entry {i}", key)  # 32 raw bytes
+        if self.audit_retention_days and not 30 <= self.audit_retention_days <= 36500:
+            raise ValueError("AXIOM_AUDIT_RETENTION_DAYS must be 0 (keep) or 30 to 36500")
+        if (
+            self.audit_s3_bucket
+            and self.audit_s3_bucket == self.backup_s3_bucket
+            and self.audit_s3_endpoint == self.backup_s3_endpoint
         ):
             raise ValueError(
-                "AXIOM_BACKUP_S3_BUCKET must not be the application's bucket: an off-site "
-                "copy has to survive the loss of primary storage"
+                "AXIOM_AUDIT_S3_BUCKET must not be the backup bucket: the audit trail needs its "
+                "own lock period, credentials and administrators"
             )
-        if (self.backup_s3_access_key_id is None) != (self.backup_s3_secret_access_key is None):
-            raise ValueError(
-                "Set both AXIOM_BACKUP_S3_ACCESS_KEY_ID and AXIOM_BACKUP_S3_SECRET_ACCESS_KEY"
-            )
-        if self.backup_s3_sse not in S3_SSE_MODES:
-            raise ValueError("AXIOM_BACKUP_S3_SSE must be AES256, aws:kms or none")
-        if (self.backup_s3_sse == "aws:kms") != bool(self.backup_s3_kms_key_id):
-            raise ValueError("AXIOM_BACKUP_S3_KMS_KEY_ID goes with AXIOM_BACKUP_S3_SSE=aws:kms")
-        if self.backup_s3_lock_mode not in BACKUP_LOCK_MODES:
-            raise ValueError("AXIOM_BACKUP_S3_LOCK_MODE must be GOVERNANCE or COMPLIANCE")
-        if bool(self.backup_s3_lock_mode) != (self.backup_s3_lock_days > 0):
-            raise ValueError("AXIOM_BACKUP_S3_LOCK_MODE and AXIOM_BACKUP_S3_LOCK_DAYS go together")
-        if not 0 <= self.backup_s3_lock_days <= 36500:
-            raise ValueError("AXIOM_BACKUP_S3_LOCK_DAYS must be between 1 and 36500")

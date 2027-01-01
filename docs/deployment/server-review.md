@@ -104,7 +104,7 @@ Full guide: **[docs/operations/observability.md](../operations/observability.md)
 - **Health.** Probe `/api/v1/live` for restarts and `/api/v1/ready` for traffic, on the API's loopback address.
 - **Metrics.** Scrape `GET /api/v1/metrics` with `Authorization: Bearer $AXIOM_METRICS_TOKEN` from every API host, using `deploy/monitoring/prometheus/prometheus.yml`. Load the rules from `deploy/monitoring/prometheus/rules/`, route them with `deploy/monitoring/alertmanager/alertmanager.yml`, and import the Grafana dashboard from `deploy/monitoring/grafana/`. Runners and maintenance commands report through the database, so runner hosts need no metrics port.
 
-- **Audit.** Run `axiom-admin audit-verify` on a schedule; it exits 1 if the hash chain is broken. Forward audit events to an append-only store if operators must not be able to rewrite them (open item 5).
+- **Audit.** Full guide: [docs/operations/audit.md](../operations/audit.md) ([ADR-029](../adr/ADR-029-audit-tamper-evidence.md)). Run `axiom-admin audit-checkpoint` hourly on an operations host with its own key (`AXIOM_AUDIT_SIGNING_KEY`) and a locked external bucket (`AXIOM_AUDIT_S3_*`, `deploy/audit/`), and `axiom-admin audit-verify --segments` daily; it exits 1 on any tampering. The external checkpoints are what reveal a rewritten or replaced database; keep the key and the bucket out of the database administrators' hands (open item 5).
 
 ## Signed outputs
 
@@ -182,6 +182,9 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 - [ ] **a restore drill (`deploy/backup/restore-drill.sh`) succeeded on your own infrastructure**, its output kept with the date, and the measured times compared with your RTO; repeated monthly
 - [ ] signing public key and the restore runbook ([backup-and-recovery.md](../operations/backup-and-recovery.md) §8) stored where they can be reached without production
 - [ ] backup identity (private key) created offline, stored in two places, and never on a server
-- [ ] scheduled `axiom-admin audit-verify` (`deploy/monitoring/systemd/axiom-audit-verify.timer`); `AxiomBackupNeverSucceeded` and `AxiomAuditVerifyNeverRun` resolved after the first runs
+- [ ] audit signing key (`AXIOM_AUDIT_SIGNING_KEY`) created, held only on the checkpoint host in a root-only `/etc/axiom/audit.env`, its public key published as `AXIOM_AUDIT_TRUSTED_KEYS`
+- [ ] audit bucket with Object Lock in COMPLIANCE mode, in an account the database administrators do not control (`deploy/audit/`); writer credentials only on the checkpoint host
+- [ ] scheduled `axiom-admin audit-checkpoint` and `audit-verify --segments` (`axiom-audit-checkpoint.timer`, `axiom-audit-verify.timer`); the first `audit-verify` shows `checkpoints.external` equal to `checkpoints.database`; `AxiomBackupNeverSucceeded`, `AxiomAuditCheckpointNeverRun` and `AxiomAuditVerifyNeverRun` resolved after the first runs
+- [ ] an audit export verified with `scripts/audit_verify_standalone.py` on a machine outside the deployment
 - [ ] load test run on the target hardware with the expected number of users (`scripts/load_test.py`)
 - [ ] open items in the multi-user threat model reviewed and each one closed or accepted in writing

@@ -133,7 +133,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
 
 
 async def _audit_success(request: Request, response: Response, rid: str) -> None:
-    """Server mode: record every change and every download that was allowed."""
+    """Server mode: record every change, download and row-data read that was allowed."""
     access = getattr(request.state, "access", None)
     state = request.app.state.axiom
     if access is None or access.principal.local or not state.settings.server_mode:
@@ -142,7 +142,8 @@ async def _audit_success(request: Request, response: Response, rid: str) -> None
         "application/json"
     )
     audit_read = access.key.endswith("/audit")
-    if request.method == "GET" and not (downloads or audit_read):
+    data_read = access.key in audit.DATA_READ_ROUTES
+    if request.method == "GET" and not (downloads or audit_read or data_read):
         return
     if access.key.startswith(("GET /auth/", "POST /auth/")):
         return  # sign-in and sign-out record their own events

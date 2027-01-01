@@ -126,7 +126,9 @@ def test_admin_pool_commands_are_audited(
         events = s.scalars(select(AuditEvent).where(AuditEvent.action == "admin set-pool")).all()
         assert len(events) == 1
         assert events[0].project_id == pid
-        assert events[0].target == {"pool": "secure", "previous": "default", "moved_jobs": "1"}
+        target = dict(events[0].target)
+        assert target.pop("operator") and target.pop("host")  # ADR-029: who ran it, where
+        assert target == {"pool": "secure", "previous": "default", "moved_jobs": "1"}
         assert verify_chain(s).ok
 
 

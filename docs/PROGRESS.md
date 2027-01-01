@@ -4,7 +4,80 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Sessions 17–18 added go-live hardening (ADR-018 to ADR-026) and production observability (ADR-027). Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Sessions 17–20 added go-live hardening (ADR-018 to ADR-026), production observability (ADR-027), backups and disaster recovery (ADR-028) and audit tamper evidence (ADR-029). Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+
+## Session 20 — 2027-01-01 (audit logging and tamper evidence: ADR-029)
+
+The owner asked for stronger audit logging and tamper evidence. The requirements:
+- complete coverage of security-sensitive events, with no bypassing operations;
+- no secrets in events;
+- hash and link verification that detects missing, modified and reordered events;
+- periodic signed checkpoints and an independent external append-only destination;
+- history that users, workers and operators cannot modify;
+- restricted audit administration;
+- protected exports and reports;
+- retention;
+- verification independent of the UI;
+- alerts.
+
+Decision record: [ADR-029](adr/ADR-029-audit-tamper-evidence.md). Guide: [operations/audit.md](operations/audit.md). It includes trust boundaries that separate hash-chain integrity from protection against a fully privileged operator. Migration `0019_audit_checkpoints` adds a table and triggers and changes no rows. No new dependency.
+
+- [x] **Coverage.**
+  - Events for sign-in lock-outs (pseudonymised address) and for row-data and document reads (`DATA_READ_ROUTES`).
+  - Newly audited commands: `backup-pull`, `keys-escrow`, `keys-recover`, `audit-verify` and `axiom-migrate`.
+  - Every admin event records the operator and host. Refused account commands are recorded as `denied`.
+  - Targets are masked and bounded.
+  - A test requires every `axiom-admin` command to be classified as read-only or audited.
+- [x] **Append-only tables.** Triggers refuse `UPDATE`, `DELETE` and `TRUNCATE` on `audit_events` and `audit_checkpoints`, even for the owner. The only exception is a transaction-local purge switch, on PostgreSQL only. The app role has `SELECT, INSERT`; the worker role has nothing.
+- [x] **Signed checkpoints** (`audit-checkpoint`, hourly).
+  - They use their own key, `AXIOM_AUDIT_SIGNING_KEY`. It must differ from the API's key, and the API's key is not trusted for checkpoints in server mode.
+  - A checkpoint refuses to sign a broken chain.
+  - Checkpoints and JSON Lines segments are copied to a separate S3 Object Lock bucket (`AXIOM_AUDIT_S3_*`, the generalised `Offsite`). Copies are never replaced. The application and backup buckets are refused.
+- [x] **Verification.**
+  - `audit-verify` reports every problem by kind, with exit codes 0/1/2. It compares against the external copy, and `--segments` downloads every segment.
+  - `--report` writes a signed report to a new owner-only file. `--archive` verifies an export without a database.
+  - `scripts/audit_verify_standalone.py` needs only `cryptography`.
+  - `audit-export` writes a new owner-only directory.
+- [x] **Retention.** `audit-purge` is a dry run by default, with a minimum of 30 days. It removes events only up to a trusted checkpoint that is stored externally with its segment.
+- [x] **Monitoring and deployment.**
+  - Alerts `AxiomAuditCheckpointFailed`, `AxiomAuditCheckpointTooOld` and `AxiomAuditCheckpointNeverRun`, with promtool tests and a runbook.
+  - The `axiom-audit-checkpoint` systemd units; the verify unit now uses `--segments`.
+  - `deploy/audit/`: AWS writer and reader IAM, bucket policy, Object Lock and lifecycle examples.
+- [x] **Docs.** Updated: the audit guide, ADR, README, server review and checklist, PostgreSQL guide (grants, migration 0019), threat model (ADR-029 table, open items 5 and 6), secrets inventory, `.env.example` and the CHANGELOG (breaking changes listed).
+- Defects found while testing:
+  - Target masking hid the backup key `signature_trusted`. It was renamed `trusted_signer` rather than weakening the mask.
+  - Trusted keys fell back to deployment keys even when audit keys were configured.
+  - `test_admin_pool_commands_are_audited` expected the old `set-pool` target, without operator and host. The test was updated.
+
+### Commands executed and results (ADR-029)
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest` (full, SQLite, Windows) | 938 passed, 96 skipped, 1 failed (`test_admin_pool_commands_are_audited`, expected change, test updated; `test_worker_pools.py` then 6 passed) |
+| `uv run pytest` (full) on PostgreSQL + SeaweedFS | 947 passed, 87 skipped, 1 failed (the same test); then `test_worker_pools.py` + `test_audit_trail.py` on PostgreSQL + S3: 17 passed, including the live Object Lock test |
+| `AXIOM_TEST_SERVICES=1 pytest tests/integration/test_postgres_hardening.py` (TLS PostgreSQL) | 39 passed; the app role is refused truncate, update, delete, disabling triggers and the purge switch |
+| Audit, rate-limit and server-mode audit tests in the Linux container (Debian 12, unprivileged) | 20 passed, 1 skipped (the live test needs PostgreSQL + S3) |
+| ruff check / format (395 files), mypy strict (211 files) | clean |
+| `bash scripts/check-monitoring.sh` | all checks passed (new checkpoint alert tests included) |
+| systemd-analyze verify (audit-checkpoint, audit-verify, backup units; Debian 12) | exit 0 |
+| `scripts/release.py --allow-dirty` + `scripts/release_smoke.py` | release smoke test passed |
+| web lint/typecheck/test | not run (no web changes) |
+
+### Known limitations (ADR-029)
+
+- Events written after the last checkpoint can be removed undetected until the next checkpoint. The evidence RPO is the checkpoint interval (1 h).
+- Whoever controls the database, the audit key and the bucket account together can rewrite history undetectably. On a single machine, root can read the audit key.
+- `audit-checkpoint` checks only the events since the previous checkpoint. Earlier tampering is found by `audit-verify`.
+- AWS policies and Object Lock were tested only against SeaweedFS.
+- Audit writes are best effort (counted and alerted).
+- Local mode records only CLI events. Service-token 401s and per-user 429s are metrics only. Runner and scheduler actions are not audit events.
+- Denied requests carry path ids but no resolved `project_id`.
+- A restore from backup is reported as `truncated` or `checkpoint_deleted` (documented).
+- Checkpoint times come from the host clock, not a trusted timestamp.
+
+### Next task
+
+The owner deploys the audit key and the locked bucket on infrastructure the database administrators do not control. They then run the first `audit-checkpoint` and `audit-verify --segments`, and the ADR-028 restore drill. P8 still awaits the owner's review.
 
 ## Session 19 — 2027-01-01 (encrypted backups and disaster recovery: ADR-028)
 
@@ -60,6 +133,15 @@ Decision record: [ADR-028](adr/ADR-028-backup-disaster-recovery.md). Guide and r
 | systemd-analyze verify `axiom-backup.service` / `.timer` (Debian 12) | exit 0 |
 | `bash scripts/check-monitoring.sh` | all checks passed |
 | web lint/typecheck/test | not run (no web changes) |
+
+CI for ADR-028:
+- `b345c3f`, run 53185236019: 8 of 10 jobs passed. Both release-package jobs failed: `scripts/release_smoke.py` asked for the signing key before anything had created it in the fresh workspace.
+- Fixed in `0734427` (the backup now runs first). Run 53187203176: **all ten jobs passed**.
+  - Python on Ubuntu: 943 passed, 76 skipped.
+  - Python on Windows: 930 passed, 89 skipped.
+  - Server storage on PostgreSQL + S3: 951 passed, 68 skipped. This includes the live disaster-recovery drill.
+  - Server mode services: 64 passed, 9 skipped.
+  - Release packages: passed on both operating systems.
 
 ### Known limitations (ADR-028)
 

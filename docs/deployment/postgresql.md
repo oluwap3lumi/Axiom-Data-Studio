@@ -22,7 +22,7 @@ What each role may do (granted by `axiom-migrate`; the rules are in `axiom_api/p
 | `projects` | read, insert, update, delete | read, update |
 | `connector_secrets` (encrypted) | read, insert, update, delete | read |
 | `artifact_signatures` | read, insert, update, delete | read, insert |
-| `audit_events` | **read, insert only** | none |
+| `audit_events`, `audit_checkpoints` | **read, insert only** (triggers also refuse update, delete and truncate by the owner, ADR-029) | none |
 | users, sessions, sign-in attempts, administrator grants, project members, copilot | read, insert, update, delete | none |
 | `alembic_version` | read | read |
 | create, alter or drop anything; roles; databases; extensions; server files | none | none |
@@ -194,7 +194,7 @@ Fixed behaviour:
 
 ## 8. Upgrades and migrations
 
-Migrations live in `apps/api/src/axiom_api/persistence/migrations/versions/` and are numbered and linear (`0001_core` … `0018_observability`).
+Migrations live in `apps/api/src/axiom_api/persistence/migrations/versions/` and are numbered and linear (`0001_core` … `0019_audit_checkpoints`). `0019` adds the `audit_checkpoints` table and the append-only triggers; it changes no existing rows.
 
 - **Versioned:** each revision is applied once and recorded in `alembic_version`. `axiom-migrate --check` tells a pipeline whether one is due.
 - **Repeatable:** running `axiom-migrate` again on a current schema changes nothing except re-applying grants (idempotent). Concurrent runs wait for each other (advisory lock); tested with three at once.

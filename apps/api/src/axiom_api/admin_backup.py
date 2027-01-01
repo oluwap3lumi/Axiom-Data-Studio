@@ -133,7 +133,14 @@ def _run(settings: Settings, cmd: str, args: argparse.Namespace) -> int:
         print(json.dumps(Offsite(settings).list(), indent=2))
         return 0
     if cmd == "backup-pull":
-        print(json.dumps(Offsite(settings).pull(args.name, Path(args.directory)), indent=2))
+        from axiom_api.recovery import audit  # noqa: PLC0415
+
+        pulled = Offsite(settings).pull(args.name, Path(args.directory))
+        # Usually run on a recovery machine without a database: then nothing is recorded.
+        pulled["audited"] = audit(
+            settings, "admin backup-pull", True, {"archive": args.name, "sha256": pulled["sha256"]}
+        )
+        print(json.dumps(pulled, indent=2))
         return 0
     if cmd == "backup-offsite-check":
         report = Offsite(settings).check()

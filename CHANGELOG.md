@@ -2,6 +2,19 @@
 
 ## Unreleased (P8, in development)
 
+- **Audit tamper evidence (ADR-029).** Guide: `docs/operations/audit.md`.
+  - Migration `0019_audit_checkpoints`: table `audit_checkpoints` and triggers that refuse `UPDATE`, `DELETE` and `TRUNCATE` on the audit tables, even for the owner. No existing rows change.
+  - `axiom-admin audit-checkpoint` (hourly) signs the chain's head with a separate key, `AXIOM_AUDIT_SIGNING_KEY`, which must differ from `AXIOM_SIGNING_KEY`. It refuses to sign a broken chain, then copies checkpoints and JSON Lines event segments to a separate bucket under Object Lock (`AXIOM_AUDIT_S3_*`). Copies are never replaced.
+  - `audit-verify` reports every problem by kind: modified, broken link, missing, history rewritten, truncated, checkpoint invalid, untrusted, missing, mismatched or deleted, segment corrupt or missing. It checks the external copy (`--external`, `--segments`), verifies an export without a database (`--archive`), and writes signed private reports (`--report`).
+  - `axiom-admin audit-export` exports the trail. `scripts/audit_verify_standalone.py` verifies an export with only `cryptography`.
+  - `axiom-admin audit-purge`: retention, dry run by default. It removes only events older than N days (at least 30) that are covered by a trusted checkpoint stored externally. `AXIOM_AUDIT_RETENTION_DAYS` sets the default.
+  - More coverage: sign-in lock-outs (pseudonymised address), reads of row data and document text (`DATA_READ_ROUTES`), `backup-pull`, `keys-escrow`, `keys-recover` and `axiom-migrate`. Every admin event carries the operator and host; a refused account command is recorded as `denied`. Target values with sensitive names are masked.
+  - New alerts `AxiomAuditCheckpointFailed`, `AxiomAuditCheckpointTooOld` and `AxiomAuditCheckpointNeverRun`. New systemd units `axiom-audit-checkpoint.{service,timer}`; the verify unit uses `--segments`. `deploy/audit/` has AWS IAM, Object Lock, lifecycle and bucket-policy examples.
+  - **Breaking:** `audit-verify` prints a new JSON report (`problems`, `warnings`, `checkpoints`) and exits 1 on a failed check, 2 on unusable input.
+  - **Breaking:** scripts that updated or deleted audit rows as the owner now fail.
+  - **Breaking:** the backup, verify and restore audit targets name the signer `trusted_signer` (was `signature_trusted`).
+  - Server mode trusts only audit keys (`AXIOM_AUDIT_TRUSTED_KEYS`, the configured audit key) for checkpoints. The audit bucket may not be the application or backup bucket.
+  - No new dependency.
 - **Backups and disaster recovery (ADR-028).** Guide and runbook: `docs/operations/backup-and-recovery.md`.
   - Every archive gets a detached Ed25519 signature, `<archive>.sig.json`. It covers the file as stored and names the inner manifest. `verify` checks it without the decryption key, and tampered or substituted archives are refused before anything is decrypted.
   - **Breaking:** `restore` requires an archive signed by a trusted key (the deployment's, `AXIOM_SIGNING_TRUSTED_KEYS` or `--public-key`). `--allow-unsigned` accepts others knowingly and is audited.

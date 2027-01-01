@@ -55,6 +55,9 @@ class DatabaseRoleError(RuntimeError):
     """The configured database role has more (or other) privileges than it may have."""
 
 
+APPEND_ONLY = frozenset({"audit_events", "audit_checkpoints"})
+
+
 def table_privileges() -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
     """table -> (app privileges, worker privileges), for every table Axiom has."""
     from axiom_api.persistence.scope import DENIED, DIRECT, VIA  # noqa: PLC0415
@@ -69,7 +72,8 @@ def table_privileges() -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
     }
     out: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
     for name in Base.metadata.tables:
-        app = ("SELECT", "INSERT") if name == "audit_events" else FULL
+        # Audit records are append-only for the API role (ADR-023, ADR-029).
+        app = ("SELECT", "INSERT") if name in APPEND_ONLY else FULL
         if name in job_tables:
             worker: tuple[str, ...] = FULL
         elif name in worker_extra:

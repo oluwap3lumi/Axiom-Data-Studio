@@ -43,27 +43,32 @@ def _unavailable(op: str, exc: Exception) -> EngineError:
 
 
 class Offsite:
-    def __init__(self, settings: Settings, client: Any = None) -> None:
-        if not settings.backup_offsite:
+    """A write-once bucket: off-site backups (``kind="backup"``) or, through
+    ``axiom_api.audit_external``, the external audit trail (``kind="audit"``, ADR-029)."""
+
+    def __init__(self, settings: Settings, client: Any = None, *, kind: str = "backup") -> None:
+        t = settings.s3_target(kind)
+        if not t.bucket:
             raise EngineError(
-                "offsite_not_configured", "Set AXIOM_BACKUP_S3_BUCKET (and its credentials)."
+                "offsite_not_configured", f"Set {t.env}_BUCKET (and its credentials)."
             )
         self.settings = settings
-        self.bucket = settings.backup_s3_bucket
-        self.prefix = settings.backup_s3_prefix
-        self.sse = "" if settings.backup_s3_sse in ("", "none") else settings.backup_s3_sse
-        self.lock_mode = settings.backup_s3_lock_mode
-        self.lock_days = settings.backup_s3_lock_days
+        self.target = t
+        self.bucket = t.bucket
+        self.prefix = t.prefix
+        self.sse = "" if t.sse in ("", "none") else t.sse
+        self.lock_mode = t.lock_mode
+        self.lock_days = t.lock_days
         if client is None:
             quiet_sdk_loggers()
             client = S3BlobRemote._make_client(
                 replace(
                     settings,
-                    s3_endpoint=settings.backup_s3_endpoint,
-                    s3_region=settings.backup_s3_region,
-                    s3_access_key_id=settings.backup_s3_access_key_id,
-                    s3_secret_access_key=settings.backup_s3_secret_access_key,
-                    s3_ca_file=settings.backup_s3_ca_file,
+                    s3_endpoint=t.endpoint,
+                    s3_region=t.region,
+                    s3_access_key_id=t.access_key_id,
+                    s3_secret_access_key=t.secret_access_key,
+                    s3_ca_file=t.ca_file,
                 )
             )
         self._client = client
@@ -86,14 +91,14 @@ class Offsite:
             lock = {}
         problems = []
         if versioning != "Enabled":
-            problems.append("versioning is not enabled on the off-site bucket")
+            problems.append(f"versioning is not enabled on {self.bucket}")
         if self.lock_mode and lock.get("ObjectLockEnabled") != "Enabled":
-            problems.append("AXIOM_BACKUP_S3_LOCK_MODE is set but the bucket has no Object Lock")
+            problems.append(f"{self.target.env}_LOCK_MODE is set but the bucket has no Object Lock")
         return {
             "bucket": self.bucket,
             "prefix": self.prefix,
-            "endpoint": self.settings.backup_s3_endpoint or "aws",
-            "region": self.settings.backup_s3_region or None,
+            "endpoint": self.target.endpoint or "aws",
+            "region": self.target.region or None,
             "versioning": versioning or "off",
             "object_lock": lock.get("ObjectLockEnabled") == "Enabled",
             "default_retention": (lock.get("Rule") or {}).get("DefaultRetention"),
@@ -119,7 +124,7 @@ class Offsite:
         if self.sse:
             extra["ServerSideEncryption"] = self.sse
             if self.sse == "aws:kms":
-                extra["SSEKMSKeyId"] = self.settings.backup_s3_kms_key_id
+                extra["SSEKMSKeyId"] = self.target.kms_key_id
         if self.lock_mode:
             extra["ObjectLockMode"] = self.lock_mode
             extra["ObjectLockRetainUntilDate"] = dt.datetime.now(dt.UTC) + dt.timedelta(
@@ -201,6 +206,33 @@ class Offsite:
         out = self._upload(archive, self.prefix + archive.name)
         out["signature"] = self._upload(sig, self.prefix + sig.name) if sig.is_file() else None
         return out
+
+    # -- generic write-once objects (ADR-029) ------------------------------------------------
+    def put_file(self, path: Path, name: str) -> dict[str, Any]:
+        """Store ``path`` as ``<prefix><name>``: never replaces, lock and checksum read back."""
+        return self._upload(path, self.prefix + name)
+
+    def get_file(self, name: str, dest: Path) -> dict[str, Any]:
+        """Download ``<prefix><name>`` to ``dest`` (not overwritten), checked against its sha256."""
+        return self._download(self.prefix + name, dest)
+
+    def list_keys(self, sub: str) -> list[str]:
+        """Names (without the prefix) under ``<prefix><sub>``, sorted."""
+        names: list[str] = []
+        token: str | None = None
+        while True:
+            kwargs: dict[str, Any] = {"Bucket": self.bucket, "Prefix": self.prefix + sub}
+            if token:
+                kwargs["ContinuationToken"] = token
+            try:
+                page = self._client.list_objects_v2(**kwargs)
+            except Exception as exc:
+                raise _unavailable("list", exc) from exc
+            names += [str(o["Key"])[len(self.prefix) :] for o in page.get("Contents", [])]
+            if not page.get("IsTruncated"):
+                break
+            token = page.get("NextContinuationToken")
+        return sorted(names)
 
     # -- list / pull -------------------------------------------------------------------------
     def list(self) -> list[dict[str, Any]]:

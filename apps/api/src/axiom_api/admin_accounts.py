@@ -26,7 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from axiom_api.auth import identity
-from axiom_api.auth.audit import Event, record
+from axiom_api.auth.audit import cli_event, record
 from axiom_api.persistence import models as m
 from axiom_api.persistence.db import engine_for, make_session_factory, session_scope, utcnow
 from axiom_api.settings import Settings
@@ -108,6 +108,9 @@ def run(settings: Settings, cmd: str, args: Any) -> int:
     try:
         result = _dispatch(factory, settings, cmd, args)
     except CommandError as exc:
+        if cmd not in ("users", "admins"):  # a refused change is evidence too (ADR-029)
+            target = {"reason": exc.code, "user": str(getattr(args, "user_id", ""))}
+            _audit(factory, cmd, target, "denied")
         print(f"error: {exc.code}: {exc.message}", file=sys.stderr)
         return 2
     finally:
@@ -116,8 +119,10 @@ def run(settings: Settings, cmd: str, args: Any) -> int:
     return 0
 
 
-def _audit(factory: sessionmaker[Session], action: str, target: dict[str, str]) -> None:
-    record(factory, Event(action=f"admin {action}", outcome="ok", status=200, target=target))
+def _audit(
+    factory: sessionmaker[Session], action: str, target: dict[str, str], outcome: str = "ok"
+) -> None:
+    record(factory, cli_event(action, outcome, target))
 
 
 def _dispatch(factory: sessionmaker[Session], settings: Settings, cmd: str, args: Any) -> Any:

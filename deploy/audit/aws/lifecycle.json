@@ -1,0 +1,12 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-axiom-audit-trail-after-seven-years",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "AXIOM_AUDIT_PREFIX"},
+      "Expiration": {"Days": 2557},
+      "NoncurrentVersionExpiration": {"NoncurrentDays": 30},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 2}
+    }
+  ]
+}

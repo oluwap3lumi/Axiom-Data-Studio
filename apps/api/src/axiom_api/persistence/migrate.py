@@ -126,10 +126,20 @@ def main(argv: list[str] | None = None) -> int:
             from axiom_api.persistence.pg_roles import check_role  # noqa: PLC0415
 
             check_role(engine, separated=False)  # the owner role: no superuser or admin roles
+        before = current_revision(engine)
         upgrade(engine)
         granted = grant_roles(engine, settings)
         ensure_service_token(settings)  # provisioned before API/BFF start (no first-run race)
-        print(f"metadata schema at revision {current_revision(engine)}")
+        after = current_revision(engine)
+        if after != before:  # ADR-029: a schema change is an administrative event
+            from axiom_api.auth.audit import cli_event, record  # noqa: PLC0415
+            from axiom_api.persistence.db import make_session_factory  # noqa: PLC0415
+
+            record(
+                make_session_factory(engine),
+                cli_event("migrate", target={"from": before or "none", "to": after or "none"}),
+            )
+        print(f"metadata schema at revision {after}")
         for role, tables in granted.items():
             print(f"privileges granted to {role} on {tables} table(s)")
         return 0

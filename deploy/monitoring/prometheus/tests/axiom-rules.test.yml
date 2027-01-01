@@ -505,8 +505,8 @@ tests:
         alertgroup: audit-chain
         job: axiom-api
       exp_annotations:
-        summary: The audit log hash chain failed verification
-        description: An audit event was edited or removed, or verification could not run. Treat as a security incident.
+        summary: The audit trail failed verification
+        description: An audit event or signed checkpoint was edited, removed or replaced, the external copy disagrees, or verification could not run. Treat as a security incident.
         runbook: docs/operations/observability.md#axiomauditchainbroken
   - eval_time: 3m
     alertname: AxiomAuditWriteFailures
@@ -521,6 +521,71 @@ tests:
         summary: Audit events could not be written
         description: Changes committed but their audit events were lost; the API log has the actions and request ids.
         runbook: docs/operations/observability.md#axiomauditwritefailures
+- name: failed and overdue audit checkpoints
+  interval: 1m
+  input_series:
+  - series: axiom_ops_last_run_success{job="axiom-api",instance="a",task="audit_checkpoint"}
+    values: 1x120 0x200
+  - series: axiom_ops_last_run_timestamp_seconds{job="axiom-api",instance="a",task="audit_checkpoint",outcome="ok"}
+    values: '0x320'
+  alert_rule_test:
+  - eval_time: 1h
+    alertname: AxiomAuditCheckpointFailed
+    exp_alerts: []
+  - eval_time: 1h
+    alertname: AxiomAuditCheckpointTooOld
+    exp_alerts: []
+  - eval_time: 2h30m
+    alertname: AxiomAuditCheckpointFailed
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        owner: security
+        component: audit
+        alertgroup: audit-checkpoint
+        job: axiom-api
+      exp_annotations:
+        summary: The latest signed audit checkpoint failed
+        description: The checkpoint refused a broken chain, could not sign, or could not copy to the external locked bucket (ADR-029).
+        runbook: docs/operations/observability.md#axiomauditcheckpointfailed
+  - eval_time: 3h15m
+    alertname: AxiomAuditCheckpointTooOld
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: security
+        component: audit
+        alertgroup: audit-checkpoint
+        job: axiom-api
+      exp_annotations:
+        summary: No successful audit checkpoint in the last 3 hours
+        description: Events since the last checkpoint could be removed without detection; the checkpoint schedule is not running.
+        runbook: docs/operations/observability.md#axiomauditcheckpointfailed
+- name: server never checkpointed the audit log
+  interval: 1m
+  input_series:
+  - series: axiom_info{job="axiom-api",instance="a",mode="server",version="0.1.0"}
+    values: 1x200
+  - series: axiom_metrics_database_ok{job="axiom-api",instance="a"}
+    values: 1x200
+  alert_rule_test:
+  - eval_time: 1h
+    alertname: AxiomAuditCheckpointNeverRun
+    exp_alerts: []
+  - eval_time: 2h30m
+    alertname: AxiomAuditCheckpointNeverRun
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: security
+        component: audit
+        alertgroup: audit-checkpoint
+        task: audit_checkpoint
+        outcome: ok
+      exp_annotations:
+        summary: No signed audit checkpoint has ever been made
+        description: Schedule axiom-admin audit-checkpoint (deploy/monitoring/systemd/axiom-audit-checkpoint.timer).
+        runbook: docs/operations/observability.md#axiomauditcheckpointfailed
 - name: high API memory
   interval: 1m
   input_series:

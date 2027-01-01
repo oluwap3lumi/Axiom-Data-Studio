@@ -34,6 +34,8 @@ under `AXIOM_HOME/secrets/` with owner-only permissions.
 | `AXIOM_S3_ACCESS_KEY_ID` | object storage access key id | credential | high | API, runner, `axiom-admin` | with the secret key | identifies the credential |
 | `AXIOM_S3_SECRET_ACCESS_KEY` | object storage secret key | credential | critical | API, runner, `axiom-admin` | §4.6 (or use instance roles and have no key at all) | every project's stored content (ADR-024) |
 | `AXIOM_BACKUP_S3_ACCESS_KEY_ID` / `AXIOM_BACKUP_S3_SECRET_ACCESS_KEY` | off-site backup bucket credentials (ADR-028): write-only on backup hosts, read-only for drills and recovery | credential | high | `axiom-admin backup --push`, `backup-push`, `backup-pull` | with the provider's key policy; or use instance roles | the writer key: new copies, but no reading or deletion with the example policy; the reader key: encrypted archives only, useless without the backup identity |
+| `AXIOM_AUDIT_SIGNING_KEY` | Ed25519 seed that signs audit checkpoints (ADR-029). Must differ from `AXIOM_SIGNING_KEY` | key | critical | `axiom-admin audit-checkpoint` on one audit host only, never the API or runners | yearly or on suspicion: new key with `keygen signing`, the old public key into `AXIOM_AUDIT_TRUSTED_KEYS` (or its id into the revoked list if it leaked) | forged checkpoints for a rewritten audit trail. External copies already under Object Lock stay trustworthy |
+| `AXIOM_AUDIT_S3_ACCESS_KEY_ID` / `AXIOM_AUDIT_S3_SECRET_ACCESS_KEY` | external audit bucket credentials (ADR-029): put, get and list, never delete | credential | high | `axiom-admin audit-checkpoint`, `audit-verify`, `audit-export`, `audit-purge` | with the provider's key policy, or use instance roles | reading audit events (ids and actions, no data values); added objects are rejected unless signed by a trusted audit key |
 | `AXIOM_METRICS_TOKEN` | bearer token for `/api/v1/metrics` | token | high | API, metrics scraper | on suspicion | operational metrics only (no data, ids or names) |
 | `ANTHROPIC_API_KEY` | optional AI copilot provider key | credential | high | API (copilot only) | in the provider console | spending on the account. Prompts contain no rows unless the user opted in (ADR-012) |
 
@@ -45,6 +47,8 @@ under `AXIOM_HOME/secrets/` with owner-only permissions.
 | `AXIOM_KEY_ESCROW_RECIPIENT` | X25519 public key that key escrow files are encrypted for. It must differ from the backup recipient |
 | `AXIOM_SIGNING_TRUSTED_KEYS` | public keys of earlier signing keys whose signatures still count |
 | `AXIOM_SIGNING_REVOKED_KEYS` | ids of signing keys whose signatures must never count |
+| `AXIOM_AUDIT_TRUSTED_KEYS` | public keys of audit checkpoint keys whose checkpoints count. Whoever can add a key here can make forged checkpoints look valid |
+| `AXIOM_AUDIT_S3_BUCKET`, `_ENDPOINT`, `_LOCK_MODE`, `_LOCK_DAYS` | where the external audit trail goes and how long it is locked |
 | `AXIOM_BACKUP_S3_BUCKET`, `_ENDPOINT`, `_LOCK_MODE`, `_LOCK_DAYS` | where off-site copies go and how long they are locked; a changed bucket would send copies elsewhere |
 
 An attacker who could change these could get new backups encrypted to their own key, or

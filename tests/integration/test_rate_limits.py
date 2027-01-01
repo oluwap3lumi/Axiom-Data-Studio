@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from axiom_api.auth.oidc import OidcClient
 from axiom_api.main import create_app
+from axiom_api.persistence.models import AuditEvent
 from axiom_api.settings import Settings
 from axiom_api.state import AppState
 from tests.conftest import TOKEN
@@ -88,6 +91,13 @@ def test_failed_signins_lock_the_address_out(limited: TestClient, idp: FakeIdp) 
     locked = limited.get(f"{V1}/auth/login", headers=attacker, follow_redirects=False)
     assert locked.status_code == 429 and locked.json()["code"] == "locked_out"
     assert int(locked.headers["Retry-After"]) > 800
+    limited.get(f"{V1}/auth/login", headers=attacker, follow_redirects=False)  # refused again
+    # ADR-029: the start of the lock-out is audited once, with the address pseudonymised.
+    with limited.app.state.axiom.sessions() as s:  # type: ignore[attr-defined]
+        events = s.scalars(select(AuditEvent).where(AuditEvent.action == "sign_in_lockout")).all()
+    assert len(events) == 1 and events[0].outcome == "denied" and events[0].status == 429
+    assert events[0].target["client"].startswith("addr-")
+    assert "203.0.113.66" not in json.dumps(events[0].target)
     # Somebody else signs in normally.
     url, login = start(limited)
     code, st = idp.approve(url, sub="sub-carol", email="carol@example.org")

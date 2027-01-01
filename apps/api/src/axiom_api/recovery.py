@@ -18,9 +18,7 @@ restores, verification, off-site copies and pruning leave a tamper-evident recor
 
 from __future__ import annotations
 
-import getpass
 import logging
-import socket
 from pathlib import Path
 from typing import Any
 
@@ -121,7 +119,7 @@ def check_deployment(
     objects: str = "full",
 ) -> dict[str, Any]:
     """Every check above; ``ok`` only if nothing was found. Never modifies the deployment."""
-    from axiom_api.auth.audit import verify_chain  # noqa: PLC0415
+    from axiom_api.audit_trail import chain_check  # noqa: PLC0415
 
     if objects not in OBJECT_MODES:
         raise EngineError("invalid_option", f"objects must be one of {', '.join(OBJECT_MODES)}")
@@ -144,7 +142,7 @@ def check_deployment(
                 )
             ]
         with session_scope(make_session_factory(engine), write=False) as s:
-            chain = verify_chain(s)
+            chain = chain_check(s)
     finally:
         engine.dispose()
     if revision != head:
@@ -183,25 +181,13 @@ def check_deployment(
 def audit(settings: Settings, action: str, ok: bool, target: dict[str, Any]) -> bool:
     """Append an audit event for an administrative backup operation; False (and a log line)
     if there is no database or it cannot be written. The operation's own result stands."""
-    from axiom_api.auth.audit import Event, record  # noqa: PLC0415
+    from axiom_api.auth.audit import cli_event, record  # noqa: PLC0415
 
     if not settings.database_url and not Path(settings.database_path).is_file():
         return False
-    try:
-        operator = getpass.getuser()
-    except (OSError, KeyError):
-        operator = "unknown"
     engine = engine_for(settings, "admin")
     try:
-        record(
-            make_session_factory(engine),
-            Event(
-                action=action,
-                outcome="ok" if ok else "failed",
-                status=200 if ok else 500,
-                target={**target, "operator": operator, "host": socket.gethostname()},
-            ),
-        )
+        record(make_session_factory(engine), cli_event(action, "ok" if ok else "failed", target))
         return True
     except Exception:  # noqa: BLE001 - reported, never turns a finished operation into an error
         log.warning("audit event not written: %s", action)

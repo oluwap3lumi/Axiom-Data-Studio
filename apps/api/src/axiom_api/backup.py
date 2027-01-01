@@ -886,7 +886,7 @@ def restore_backup(
             "archive_sha256": outer.get("archive_sha256") or _sha256(archive),
             "backup_created_at": manifest.get("created_at"),
             "signed_by": (manifest.get("signature") or {}).get("key_id"),
-            "signature_trusted": ok,
+            "trusted_signer": ok,
             "verified": verification["ok"],
         },
     )

@@ -437,7 +437,7 @@ def test_backup_restore_verify_and_prune_are_audited(
     restored = json.loads(capsys.readouterr().out)
     assert restored["ok"] and restored["verification"]["ok"] and restored["audited"]
     event = _events(target, "admin restore")[-1]
-    assert event.outcome == "ok" and event.target["signature_trusted"] == "True"
+    assert event.outcome == "ok" and event.target["trusted_signer"] == "True"
     # The restored chain continues the source's and still verifies.
     assert restored["verification"]["audit_chain"]["ok"]
 

@@ -376,6 +376,11 @@ APP_REFUSED = [
     "SELECT pg_read_file('/etc/passwd')",
     "UPDATE audit_events SET outcome = 'ok'",
     "DELETE FROM audit_events",
+    "TRUNCATE audit_events",
+    "UPDATE audit_checkpoints SET event_seq = 0",
+    "DELETE FROM audit_checkpoints",
+    "ALTER TABLE audit_events DISABLE TRIGGER USER",
+    "SET axiom.audit_purge = 'on'; DELETE FROM audit_events",
     "UPDATE alembic_version SET version_num = 'x'",
     "DELETE FROM alembic_version",
 ]

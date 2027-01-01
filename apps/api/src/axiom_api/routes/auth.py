@@ -170,6 +170,21 @@ def _fail(
                     "fields": {"client": redact(client), "minutes": limiter.limits.lockout_minutes}
                 },
             )
+            # Only the start of a lock-out is recorded: the refused attempts that follow are
+            # counted in metrics, so a flood of them cannot fill the audit trail.
+            audit.record(
+                state.sessions,
+                audit.Event(
+                    action="sign_in_lockout",
+                    outcome="denied",
+                    status=429,
+                    target={
+                        "client": redact(client),
+                        "minutes": limiter.limits.lockout_minutes,
+                    },
+                    request_id=getattr(request.state, "request_id", None),
+                ),
+            )
     audit.record(
         state.sessions,
         audit.Event(

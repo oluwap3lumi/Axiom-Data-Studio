@@ -1,5 +1,10 @@
-# Daily audit hash-chain check, recorded for monitoring (ADR-027: AxiomAuditChainBroken,
-# AxiomAuditVerifyStale). Exits 1 when the chain is broken, so the unit fails as well.
+# Daily audit verification, recorded for monitoring (ADR-027, ADR-029: AxiomAuditChainBroken,
+# AxiomAuditVerifyStale). Checks every event's hash and link, the signed checkpoints, and the
+# external copy (with --segments, every copied event too). Exits 1 when anything is wrong, so
+# the unit fails as well.
+#
+# Optional /etc/axiom/audit-verify.env: AXIOM_AUDIT_TRUSTED_KEYS and the audit bucket's
+# read-only credentials (deploy/audit/aws/iam-audit-reader.json). Never the signing key.
 [Unit]
 Description=Axiom Data Studio audit log verification
 After=network-online.target
@@ -9,8 +14,10 @@ Wants=network-online.target
 Type=oneshot
 User=axiom-api
 EnvironmentFile=/etc/axiom/api.env
-ExecStart=/opt/axiom/venv/bin/axiom-admin audit-verify
+EnvironmentFile=-/etc/axiom/audit-verify.env
+ExecStart=/opt/axiom/venv/bin/axiom-admin audit-verify --segments
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
+ProtectHome=yes
 ReadWritePaths=/var/lib/axiom

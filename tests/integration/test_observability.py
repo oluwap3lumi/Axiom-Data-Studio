@@ -5,6 +5,7 @@ to the job it queued."""
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import json
 import re
@@ -18,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, update
 
-from axiom_api import admin, fleet, observability
+from axiom_api import admin, admin_audit, fleet, observability
 from axiom_api import jobs as jobq
 from axiom_api.main import create_app
 from axiom_api.persistence.db import session_scope, utcnow
@@ -356,7 +357,10 @@ def test_backup_and_audit_results_are_exported(
     assert _value(body, 'axiom_ops_last_run_timestamp_seconds{outcome="failed",task="backup"}')
     assert (_value(body, "axiom_backup_last_size_bytes") or 0) == 0
 
-    assert admin._audit_verify(settings) == 0
+    verify_args = argparse.Namespace(
+        public_key=[], external="auto", segments=False, archive=None, report=None
+    )
+    assert admin_audit.run(settings, "audit-verify", verify_args) == 0
     assert _value(_metrics(mclient), 'axiom_ops_last_run_success{task="audit_verify"}') == 1
     with mstate.sessions() as s:
         rows = s.scalars(select(OpsRun).order_by(OpsRun.finished_at)).all()

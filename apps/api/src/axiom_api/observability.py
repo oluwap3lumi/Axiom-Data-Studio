@@ -105,6 +105,11 @@ def _safe_fields(fields: dict[str, Any]) -> dict[str, Any]:
     return {k: (REDACTED if _SENSITIVE_KEY.search(k) else v) for k, v in fields.items()}
 
 
+def mask_sensitive(fields: dict[str, Any]) -> dict[str, Any]:
+    """``fields`` with values under sensitive-looking names replaced (logs and audit targets)."""
+    return _safe_fields(fields)
+
+
 class JsonFormatter(logging.Formatter):
     def __init__(self, service: str) -> None:
         super().__init__()
@@ -186,6 +191,8 @@ def secret_values(settings: Settings) -> list[str]:
         settings.oidc_client_secret,
         settings.s3_secret_access_key,
         settings.backup_s3_secret_access_key,
+        settings.audit_s3_secret_access_key,
+        settings.audit_signing_key,
         settings.secrets_key,
         *settings.secrets_previous_keys,
         settings.metrics_token,

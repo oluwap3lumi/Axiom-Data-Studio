@@ -86,7 +86,7 @@ def _check(remote: Any, other_buckets: list[str]) -> int:
 
 
 def _orphans(settings: Settings, remote: Any, cmd: str, args: argparse.Namespace) -> int:
-    from axiom_api.auth.audit import Event, record  # noqa: PLC0415
+    from axiom_api.auth.audit import cli_event, record  # noqa: PLC0415
     from axiom_api.persistence.db import engine_for, make_session_factory  # noqa: PLC0415
     from axiom_api.services.storage_gc import delete_orphans  # noqa: PLC0415
 
@@ -102,10 +102,9 @@ def _orphans(settings: Settings, remote: Any, cmd: str, args: argparse.Namespace
         if confirm:
             record(
                 factory,
-                Event(
-                    action="admin storage-delete-orphans",
-                    outcome="ok" if not report.failed and not report.lost else "partial",
-                    status=200,
+                cli_event(
+                    "storage-delete-orphans",
+                    "ok" if not report.failed and not report.lost else "partial",
                     target={
                         "older_than_days": days,
                         "deleted": report.deleted,

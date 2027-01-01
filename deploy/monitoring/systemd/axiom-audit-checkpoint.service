@@ -1,0 +1,26 @@
+# Hourly signed audit checkpoint and external copy (ADR-029: AxiomAuditCheckpointFailed,
+# AxiomAuditCheckpointTooOld). Refuses to sign a chain that no longer matches the previous
+# checkpoint, and exits non-zero when the external copy fails, so the unit fails as well.
+#
+# Install it on an operations host that is not an API or runner host (for example the one
+# that runs backups); it needs /etc/axiom/api.env for database access. /etc/axiom/audit.env
+# holds AXIOM_AUDIT_SIGNING_KEY and the audit bucket's writer credentials
+# (deploy/audit/aws/iam-audit-writer.json): root:root 0600, on this host only. systemd reads
+# it before starting the service. On a single machine the API and runner processes still
+# never receive it, but root on that machine can read it (docs/operations/audit.md section 3).
+[Unit]
+Description=Axiom Data Studio signed audit checkpoint
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=axiom-api
+EnvironmentFile=/etc/axiom/api.env
+EnvironmentFile=/etc/axiom/audit.env
+ExecStart=/opt/axiom/venv/bin/axiom-admin audit-checkpoint
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/axiom

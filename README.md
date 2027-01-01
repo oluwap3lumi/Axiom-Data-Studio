@@ -97,14 +97,14 @@ Jobs run in isolated processes with a hard timeout and memory budget (Windows Jo
 
 ### Server mode with sign-in (in development, P8)
 
-Local mode needs no sign-in and stays the default. Server mode (`AXIOM_AUTH=oidc`) lets several people use one Axiom with their organisation's OpenID Connect sign-in, project roles (viewer, editor, owner) and an audit log; settings are listed in `.env.example`, design in [ADR-013](docs/adr/ADR-013-server-mode-auth-rbac-audit.md) and [ADR-022](docs/adr/ADR-022-oidc-hardening.md), provider setup (generic and Keycloak) in [docs/deployment/oidc.md](docs/deployment/oidc.md). Administrators need a grant bound to their account as well as a listed, verified address; `axiom-admin users`, `user-disable`, `sessions-revoke`, `admin-grant` and `project-owner` are the operator's controls. It is **not yet ready for an internet deployment**: see the open items in the [multi-user threat model](docs/security/multi-user-threat-model.md).
+Local mode needs no sign-in and stays the default. Server mode (`AXIOM_AUTH=oidc`) lets several people use one Axiom with their organisation's OpenID Connect sign-in, project roles (viewer, editor, owner) and an audit log (hash-chained, append-only, with hourly signed checkpoints copied to a locked external bucket: [docs/operations/audit.md](docs/operations/audit.md), [ADR-029](docs/adr/ADR-029-audit-tamper-evidence.md)); settings are listed in `.env.example`, design in [ADR-013](docs/adr/ADR-013-server-mode-auth-rbac-audit.md) and [ADR-022](docs/adr/ADR-022-oidc-hardening.md), provider setup (generic and Keycloak) in [docs/deployment/oidc.md](docs/deployment/oidc.md). Administrators need a grant bound to their account as well as a listed, verified address; `axiom-admin users`, `user-disable`, `sessions-revoke`, `admin-grant` and `project-owner` are the operator's controls. It is **not yet ready for an internet deployment**: see the open items in the [multi-user threat model](docs/security/multi-user-threat-model.md).
 
 Trying it needs Docker for the test identity provider (Keycloak, test users `ada` and `grace`, password `test-only-password`):
 
 ```powershell
 docker compose -f deploy/test/compose.yaml up -d --wait
 $env:AXIOM_TEST_SERVICES="1"; uv run pytest -m services        # tests against real Keycloak
-uv run axiom-admin audit-verify                                   # check the audit hash chain
+uv run axiom-admin audit-verify                                   # check the audit chain and checkpoints
 docker compose -f deploy/test/compose.yaml down
 ```
 

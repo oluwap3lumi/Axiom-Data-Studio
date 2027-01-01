@@ -201,6 +201,7 @@ def _value(settings: Settings, name: str) -> str | None:
         "AXIOM_OIDC_CLIENT_SECRET": settings.oidc_client_secret,
         "AXIOM_S3_SECRET_ACCESS_KEY": settings.s3_secret_access_key,
         "AXIOM_BACKUP_S3_SECRET_ACCESS_KEY": settings.backup_s3_secret_access_key,
+        "AXIOM_AUDIT_S3_SECRET_ACCESS_KEY": settings.audit_s3_secret_access_key,
         "AXIOM_METRICS_TOKEN": settings.metrics_token,
     }.get(name)
 
@@ -231,7 +232,7 @@ def _stored_counts(settings: Settings, key_ids: dict[str, Any], problems: list[s
 # -- secrets-rekey / signatures-resign -------------------------------------------------------
 def _rewrite(settings: Settings, cmd: str, args: argparse.Namespace) -> int:
     from axiom_api import secrets_store, signing  # noqa: PLC0415
-    from axiom_api.auth.audit import Event, record  # noqa: PLC0415
+    from axiom_api.auth.audit import cli_event, record  # noqa: PLC0415
     from axiom_api.objectstore import remote_for  # noqa: PLC0415
     from axiom_api.persistence.db import engine_for, make_session_factory, session_scope  # noqa: PLC0415
     from axiom_engine.storage.local import LocalArtifactStore  # noqa: PLC0415
@@ -265,12 +266,7 @@ def _rewrite(settings: Settings, cmd: str, args: argparse.Namespace) -> int:
             summary = {k: v for k, v in asdict(report).items() if isinstance(v, int | str)}
             record(
                 factory,
-                Event(
-                    action=f"admin {cmd}",
-                    outcome="partial" if failed else "ok",
-                    status=200,
-                    target=summary,
-                ),
+                cli_event(cmd, "partial" if failed else "ok", target=summary),
             )
     finally:
         engine.dispose()
@@ -334,8 +330,29 @@ def _escrow(settings: Settings, out: Path) -> int:
             partial.replace(out)
         finally:
             partial.unlink(missing_ok=True)
+    from axiom_api.recovery import audit  # noqa: PLC0415
+
+    audited = audit(
+        settings,
+        "admin keys-escrow",
+        True,
+        {
+            "recipient": header["recipient"],
+            "secrets_keys": len(ids.get("secrets", [])),
+            "signing_key": ids.get("signing", ""),
+            "model_key": "model_signing_key" in keys,
+        },
+    )
     print(
-        json.dumps({"file": str(out), "recipient": header["recipient"], "key_ids": ids}, indent=2)
+        json.dumps(
+            {
+                "file": str(out),
+                "recipient": header["recipient"],
+                "key_ids": ids,
+                "audited": audited,
+            },
+            indent=2,
+        )
     )
     return 0
 
@@ -356,12 +373,20 @@ def _recover(settings: Settings, src: Path, identity_path: Path, out: Path) -> i
             raise EngineError("escrow_invalid", "This is not a key escrow file.")
         if not keyfiles.create_private(out, json.dumps(payload["keys"], indent=2) + "\n"):
             raise EngineError("key_file_exists", "That file already exists; nothing written.")
+    from axiom_api.recovery import audit  # noqa: PLC0415
+
+    # On a recovery machine there is usually no database yet: then nothing is recorded here,
+    # and the recovery runbook records who recovered the keys.
+    audited = audit(
+        settings, "admin keys-recover", True, {"created_at": str(payload.get("created_at"))}
+    )
     print(
         json.dumps(
             {
                 "file": str(out),
                 "created_at": payload.get("created_at"),
                 "key_ids": payload.get("key_ids"),
+                "audited": audited,
             },
             indent=2,
         )

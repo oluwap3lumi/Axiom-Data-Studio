@@ -371,8 +371,8 @@ groups:
         expr: max by (job) (axiom_ops_last_run_success{task="audit_verify"}) == 0
         labels: {severity: critical, owner: security, component: audit, alertgroup: audit-chain}
         annotations:
-          summary: "The audit log hash chain failed verification"
-          description: "An audit event was edited or removed, or verification could not run. Treat as a security incident."
+          summary: "The audit trail failed verification"
+          description: "An audit event or signed checkpoint was edited, removed or replaced, the external copy disagrees, or verification could not run. Treat as a security incident."
           runbook: "docs/operations/observability.md#axiomauditchainbroken"
       - alert: AxiomAuditVerifyStale
         expr: time() - max by (job) (axiom_ops_last_run_timestamp_seconds{task="audit_verify", outcome="ok"}) > 26 * 3600
@@ -393,6 +393,32 @@ groups:
           summary: "The audit log has never been verified"
           description: "Schedule axiom-admin audit-verify (deploy/monitoring/systemd/axiom-audit-verify.timer)."
           runbook: "docs/operations/observability.md#axiomauditchainbroken"
+      - alert: AxiomAuditCheckpointFailed
+        expr: max by (job) (axiom_ops_last_run_success{task="audit_checkpoint"}) == 0
+        labels: {severity: critical, owner: security, component: audit, alertgroup: audit-checkpoint}
+        annotations:
+          summary: "The latest signed audit checkpoint failed"
+          description: "The checkpoint refused a broken chain, could not sign, or could not copy to the external locked bucket (ADR-029)."
+          runbook: "docs/operations/observability.md#axiomauditcheckpointfailed"
+      - alert: AxiomAuditCheckpointTooOld
+        expr: time() - max by (job) (axiom_ops_last_run_timestamp_seconds{task="audit_checkpoint", outcome="ok"}) > 3 * 3600
+        for: 10m
+        labels: {severity: warning, owner: security, component: audit, alertgroup: audit-checkpoint}
+        annotations:
+          summary: "No successful audit checkpoint in the last 3 hours"
+          description: "Events since the last checkpoint could be removed without detection; the checkpoint schedule is not running."
+          runbook: "docs/operations/observability.md#axiomauditcheckpointfailed"
+      - alert: AxiomAuditCheckpointNeverRun
+        expr: |
+          absent(axiom_ops_last_run_timestamp_seconds{task="audit_checkpoint", outcome="ok"})
+            and on () (max(axiom_info{mode="server"}) == 1)
+            and on () (max(axiom_metrics_database_ok) == 1)
+        for: 2h
+        labels: {severity: warning, owner: security, component: audit, alertgroup: audit-checkpoint}
+        annotations:
+          summary: "No signed audit checkpoint has ever been made"
+          description: "Schedule axiom-admin audit-checkpoint (deploy/monitoring/systemd/axiom-audit-checkpoint.timer)."
+          runbook: "docs/operations/observability.md#axiomauditcheckpointfailed"
       - alert: AxiomAuditWriteFailures
         expr: sum by (job) (increase(axiom_audit_write_failures_total[10m])) > 0
         labels: {severity: critical, owner: security, component: audit, alertgroup: audit-write}

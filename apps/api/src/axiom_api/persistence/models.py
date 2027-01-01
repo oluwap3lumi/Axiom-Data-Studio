@@ -777,6 +777,20 @@ class AuditEvent(Base):
     hash: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
+class AuditCheckpoint(Base):
+    """ADR-029: a signed statement that the audit chain's head was (``event_seq``,
+    ``event_hash``). Append-only, like ``audit_events``. Whether the external copy exists is
+    read from the external bucket itself, never recorded here."""
+
+    __tablename__ = "audit_checkpoints"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    at: Mapped[dt.datetime] = mapped_column(UTCDateTime, nullable=False)
+    event_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    envelope: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+
 # --- P8.4 connectors -----------------------------------------------------------------------
 
 

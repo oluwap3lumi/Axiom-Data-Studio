@@ -153,6 +153,36 @@ INVENTORY: tuple[SecretSpec, ...] = (
         "archives, unreadable without the backup identity",
     ),
     SecretSpec(
+        "AXIOM_AUDIT_SIGNING_KEY",
+        "Ed25519 seed that signs audit checkpoints (ADR-029); must differ from the signing key",
+        "key",
+        "critical",
+        "axiom-admin audit-checkpoint (and audit-verify --report), on one audit host only",
+        "yearly or on suspicion: new key, add the old public key to AXIOM_AUDIT_TRUSTED_KEYS "
+        "(or the revoked list if it leaked)",
+        "forged checkpoints for a rewritten audit trail; external copies already locked stay "
+        "trustworthy evidence",
+    ),
+    SecretSpec(
+        "AXIOM_AUDIT_S3_ACCESS_KEY_ID",
+        "external audit bucket access key id (ADR-029)",
+        "credential",
+        "high",
+        "axiom-admin audit-checkpoint, audit-verify, audit-export, audit-purge",
+        "with AXIOM_AUDIT_S3_SECRET_ACCESS_KEY",
+        "identifies the external audit credential",
+    ),
+    SecretSpec(
+        "AXIOM_AUDIT_S3_SECRET_ACCESS_KEY",
+        "external audit bucket secret key: put, get and list only, never delete",
+        "credential",
+        "high",
+        "axiom-admin audit-checkpoint, audit-verify, audit-export, audit-purge",
+        "create a second access key, switch, delete the old one (or use instance roles)",
+        "reading audit events (ids and actions, no data values); adding objects, which "
+        "verification rejects unless signed by a trusted audit key",
+    ),
+    SecretSpec(
         "AXIOM_METRICS_TOKEN",
         "bearer token for /api/v1/metrics",
         "token",

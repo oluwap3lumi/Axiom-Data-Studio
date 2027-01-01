@@ -11,7 +11,7 @@ Everything here uses your own Prometheus, Alertmanager and Grafana. Axiom does n
 | [`deploy/monitoring/prometheus/tests/axiom-rules.test.yml`](../../deploy/monitoring/prometheus/tests/axiom-rules.test.yml) | `promtool` unit tests for the rules |
 | [`deploy/monitoring/alertmanager/alertmanager.yml`](../../deploy/monitoring/alertmanager/alertmanager.yml) | Routing, grouping and muting |
 | [`deploy/monitoring/grafana/`](../../deploy/monitoring/grafana/) | Dashboard and provisioning files |
-| [`deploy/monitoring/systemd/`](../../deploy/monitoring/systemd/) | Timers for the nightly backup and the daily audit check |
+| [`deploy/monitoring/systemd/`](../../deploy/monitoring/systemd/) | Timers for the nightly backup, the hourly signed audit checkpoint and the daily audit check |
 
 `bash scripts/check-monitoring.sh` validates all of them with `promtool` and `amtool`. CI runs it too, together with `scripts/ci-monitoring-e2e.sh`, where a real Prometheus scrapes a running API.
 
@@ -125,7 +125,7 @@ The series read from the database are then missing. Rules that need them simply 
 | `axiom_runner_cpu_seconds_total`, `axiom_runner_resident_memory_bytes` | counter, gauge | pool, runner | Each runner process (not its jobs) |
 | `axiom_runner_jobs_total`, `axiom_runner_object_store_errors_total`, `axiom_runner_db_errors_total` | counter | pool, runner, … | Counters from each runner |
 | `axiom_user_sessions_active`, `axiom_users_active` | gauge | window (`15m`, `24h`) | Signed-in sessions and active users (server mode) |
-| `axiom_ops_last_run_timestamp_seconds` | gauge | task, outcome | When backup, backup_verify, backup_offsite and audit_verify last finished |
+| `axiom_ops_last_run_timestamp_seconds` | gauge | task, outcome | When backup, backup_verify, backup_offsite, audit_checkpoint and audit_verify last finished |
 | `axiom_ops_last_run_success` | gauge | task | 1 if the latest run succeeded |
 | `axiom_backup_last_size_bytes` | gauge | | Size of the latest successful backup |
 
@@ -148,7 +148,7 @@ The alert thresholds assume these objectives. Change them to suit your workload,
 | Interactive latency | p95 under 1.5 s. Uploads, downloads, exports, SQL runs, copilot messages and render requests are excluded | `AxiomApiHighLatency`, `AxiomApiVeryHighLatency` |
 | Job start | p95 queue delay under 5 minutes | `AxiomJobStartDelayHigh`, `AxiomJobQueueDelayHigh`, `AxiomJobQueueStalled` |
 | Backups | a successful backup at least every 24 h (alerting at 26 h), copied off-site | `AxiomBackupFailed`, `AxiomBackupTooOld`, `AxiomBackupNeverSucceeded`, `AxiomBackupOffsiteFailed`, `AxiomBackupOffsiteTooOld` |
-| Audit integrity | the hash chain verified daily | `AxiomAuditChainBroken`, `AxiomAuditVerifyStale`, `AxiomAuditVerifyNeverRun` |
+| Audit integrity | a signed checkpoint copied to the locked bucket at least every 3 h; the chain, checkpoints and external copy verified daily | `AxiomAuditChainBroken`, `AxiomAuditVerifyStale`, `AxiomAuditVerifyNeverRun`, `AxiomAuditCheckpointFailed`, `AxiomAuditCheckpointTooOld`, `AxiomAuditCheckpointNeverRun` |
 
 The error-budget alerts need at least 100 requests in the hour (300 in 6 hours). Below that a handful of errors is not a meaningful rate; the individual errors are in the logs.
 
@@ -208,9 +208,12 @@ The error-budget alerts need at least 100 requests in the hour (300 in 6 hours).
 | AxiomBackupOffsiteFailed | warning | data-operations | The latest off-site copy failed (ADR-028) |
 | AxiomBackupOffsiteTooOld | warning | data-operations | Off-site copies were made before, but none succeeded in 26 h |
 | AxiomBackupVerifyFailed | critical | data-operations | The latest backup verification failed |
-| AxiomAuditChainBroken | critical | security | The latest audit-chain verification failed |
+| AxiomAuditChainBroken | critical | security | The latest audit verification (chain, checkpoints, external copy) failed |
 | AxiomAuditVerifyStale | warning | security | No successful audit verification in 26 h |
 | AxiomAuditVerifyNeverRun | warning | security | No audit verification has ever been recorded (server mode) |
+| AxiomAuditCheckpointFailed | critical | security | The latest signed audit checkpoint or its external copy failed |
+| AxiomAuditCheckpointTooOld | warning | security | No successful audit checkpoint in 3 h |
+| AxiomAuditCheckpointNeverRun | warning | security | No audit checkpoint has ever been recorded (server mode) |
 | AxiomAuditWriteFailures | critical | security | Audit events could not be written |
 | AxiomApiHighMemory | warning | platform | An API process over 2 GiB resident for 15 min |
 | AxiomApiHighCpu | warning | platform | An API process over 0.9 CPU cores for 15 min |
@@ -351,11 +354,21 @@ The backup may be corrupt, tampered with or unreadable. Do not delete older back
 
 #### AxiomAuditChainBroken
 
-An audit event was edited or removed, or verification could not run. Treat it as a security incident.
-1. Rerun `axiom-admin audit-verify`; it prints `first_bad_seq`.
-2. Preserve the database as it is (take a backup) before anything else.
-3. Compare with the latest backup that verifies.
-4. Review who has the database owner role.
+An audit event or checkpoint was edited, removed or replaced, the external copy disagrees with the database, or verification could not run. Treat it as a security incident.
+1. Rerun `axiom-admin audit-verify --segments --report <file>`. The report lists every problem with its `kind` (`modified`, `broken_link`, `missing`, `truncated`, `history_rewritten`, `checkpoint_deleted`, ...) and `first_bad_seq`. See [audit.md](audit.md) §6.
+2. Preserve the database as it is (take a backup) before anything else. Do not purge.
+3. The external locked bucket is the reference: `axiom-admin audit-export <dir>` (from the bucket) and `scripts/audit_verify_standalone.py <dir> --public-key <key>` on a separate machine.
+4. A restore from backup also shows as `truncated` or `checkpoint_deleted`: check the change log before escalating.
+5. Review who has the database owner role and the audit signing key.
+
+#### AxiomAuditCheckpointFailed
+
+The hourly `axiom-admin audit-checkpoint` failed, or has not succeeded in 3 hours. Events after the last checkpoint could be removed without detection until one succeeds.
+1. Run `axiom-admin audit-checkpoint` by hand; the error code says why.
+   - `audit_chain_broken`: the chain no longer matches the last checkpoint. Follow AxiomAuditChainBroken.
+   - `audit_key_missing` (or a settings error naming `AXIOM_AUDIT_SIGNING_KEY`): the signing key is not in `/etc/axiom/audit.env`, or is not valid.
+   - `offsite_*`: the locked bucket is unreachable, refused the write, or has no Object Lock. An unsafe bucket stops the run before signing; if only the copy failed, the checkpoint stays in the database and the next run copies it.
+2. Check the timer: `systemctl list-timers axiom-audit-checkpoint.timer`.
 
 #### AxiomAuditWriteFailures
 
@@ -397,7 +410,8 @@ This covers `AxiomSignInFailuresHigh`, `AxiomSignInLockouts`, `AxiomServiceToken
 4. **Grafana.** Copy the provisioning files and `dashboards/axiom-overview.json`, and point the data source at Prometheus.
    - The dashboard has a headline row and then rows for the API, the database, jobs and runners, and storage and resources.
    - API restarts are marked as annotations.
-5. **Schedules.** Install `deploy/monitoring/systemd/axiom-backup.{service,timer}` and `axiom-audit-verify.{service,timer}`, then `systemctl enable --now axiom-backup.timer axiom-audit-verify.timer`.
+5. **Schedules.** Install `deploy/monitoring/systemd/axiom-backup.{service,timer}`, `axiom-audit-checkpoint.{service,timer}` and `axiom-audit-verify.{service,timer}`, then `systemctl enable --now axiom-backup.timer axiom-audit-checkpoint.timer axiom-audit-verify.timer`.
+   - The checkpoint unit reads the audit signing key and bucket credentials from `/etc/axiom/audit.env` (root-only); see [audit.md](audit.md) §8.
    - The unit backs up, copies off-site and prunes ([backup-and-recovery.md](backup-and-recovery.md)). Check contents with the monthly restore drill (`deploy/backup/restore-drill.sh`) on another machine, with the backup private key.
 6. **Proxy logs.** The nginx example writes `/var/log/nginx/axiom-access.log` in the `axiom_json` format.
 7. **Probes.** Use `/api/v1/live` for liveness and `/api/v1/ready` for readiness, with a probe timeout above `AXIOM_READY_TIMEOUT_S`.

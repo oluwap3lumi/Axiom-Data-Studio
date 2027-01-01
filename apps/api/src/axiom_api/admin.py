@@ -7,7 +7,7 @@ uv run axiom-admin signing-key                     # this deployment's public si
 uv run axiom-admin restore backups/axiom-2026-12-01.zip --home D:/axiom-restored
 uv run axiom-admin backup-keygen backup-identity.key   # ADR-020: prints the public key
 uv run axiom-admin verify  backups/axiom.zip.enc --identity backup-identity.key
-uv run axiom-admin audit-verify [--home .axiom]   # exit 1 if the audit hash chain is broken
+uv run axiom-admin audit-verify [--home .axiom]   # exit 1 on tampering (ADR-029: admin_audit)
 uv run axiom-admin backup /var/backups/axiom --push   # ADR-028: dated name, signed, off-site
 uv run axiom-admin restore axiom-backup-….zip.enc --identity KEY --home DIR   # trusted only
 uv run axiom-admin recovery-check [--objects full|head|none]   # after a restore
@@ -101,8 +101,6 @@ def main(argv: list[str] | None = None) -> int:
         help="create a private key for encrypted backups (keep it offline); prints the public key",
     )
     g.add_argument("identity_file")
-    a = sub.add_parser("audit-verify", help="check the audit log's hash chain (server mode)")
-    a.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
     pl = sub.add_parser("pools", help="list worker pools with their projects and queued jobs")
     pl.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
     sp = sub.add_parser("set-pool", help="move a project and its queued jobs to a worker pool")
@@ -138,8 +136,15 @@ def main(argv: list[str] | None = None) -> int:
     po.add_argument("project_id")
     po.add_argument("user_id")
     po.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
-    from axiom_api import admin_accounts, admin_backup, admin_keys, admin_storage  # noqa: PLC0415
+    from axiom_api import (  # noqa: PLC0415
+        admin_accounts,
+        admin_audit,
+        admin_backup,
+        admin_keys,
+        admin_storage,
+    )
 
+    admin_audit.add_parsers(sub)
     admin_storage.add_parsers(sub)
     admin_keys.add_parsers(sub)
     admin_backup.add_parsers(sub)
@@ -153,8 +158,8 @@ def main(argv: list[str] | None = None) -> int:
         return admin_storage.run(_settings(args.home), args.cmd, args)
     if args.cmd in admin_keys.COMMANDS:
         return admin_keys.run(_settings(args.home), args.cmd, args)
-    if args.cmd == "audit-verify":
-        return _audit_verify(_settings(args.home))
+    if args.cmd in admin_audit.COMMANDS:
+        return admin_audit.run(_settings(args.home), args.cmd, args)
     if args.cmd == "database-check":
         return _database_check(Settings.from_env(), migration=args.migration_role)
     if args.cmd in ("pools", "set-pool"):
@@ -327,7 +332,7 @@ def _verify(args: argparse.Namespace) -> int:
             {
                 "archive": path.name,
                 "contents_checked": m["contents_checked"],
-                "signature_trusted": trusted_ok,
+                "trusted_signer": trusted_ok,
             },
         )
         out = {
@@ -444,7 +449,7 @@ def _settings(home: str | None) -> Settings:
 
 
 def _pools(settings: Settings, args: argparse.Namespace) -> int:
-    from axiom_api.auth.audit import Event, record  # noqa: PLC0415
+    from axiom_api.auth.audit import cli_event, record  # noqa: PLC0415
     from axiom_api.persistence.db import (  # noqa: PLC0415
         engine_for,
         make_session_factory,
@@ -467,10 +472,8 @@ def _pools(settings: Settings, args: argparse.Namespace) -> int:
             change = set_project_pool(s, args.project_id, args.pool)
         record(
             factory,
-            Event(
-                action="admin set-pool",
-                outcome="ok",
-                status=200,
+            cli_event(
+                "set-pool",
                 project_id=change.project_id,
                 target={
                     "pool": change.pool,
@@ -531,42 +534,6 @@ def _database_check(settings: Settings, *, migration: bool) -> int:
     }
     print(json.dumps(out, indent=2))
     return 1 if report.problems else 0
-
-
-def _audit_verify(settings: Settings) -> int:
-    from axiom_api.auth.audit import verify_chain  # noqa: PLC0415
-    from axiom_api.persistence.db import engine_for, make_session_factory  # noqa: PLC0415
-
-    if not settings.database_url and not settings.database_path.is_file():
-        print(f"error: no_workspace: no metadata database in {settings.home}", file=sys.stderr)
-        return 2
-    from axiom_api.fleet import record_ops_run  # noqa: PLC0415
-    from axiom_api.persistence.db import utcnow  # noqa: PLC0415
-
-    started = utcnow()
-    engine = engine_for(settings, "admin")
-    try:
-        with make_session_factory(engine)() as session:
-            check = verify_chain(session)
-    except Exception as exc:
-        record_ops_run(settings, "audit_verify", "failed", started, {"error": type(exc).__name__})
-        raise
-    finally:
-        engine.dispose()
-    record_ops_run(
-        settings,
-        "audit_verify",
-        "ok" if check.ok else "failed",
-        started,
-        {"events": check.events, "first_bad_seq": check.first_bad_seq},
-    )
-    print(
-        json.dumps(
-            {"ok": check.ok, "events": check.events, "first_bad_seq": check.first_bad_seq},
-            indent=2,
-        )
-    )
-    return 0 if check.ok else 1
 
 
 if __name__ == "__main__":

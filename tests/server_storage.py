@@ -194,3 +194,18 @@ def cleanup() -> None:
     _created.clear()
     admin.dispose()
     _state["admin"] = None
+
+
+def disable_audit_triggers(session: Any) -> None:
+    """Simulate a fully privileged operator (table owner or superuser) switching off the
+    ADR-029 append-only triggers, inside ``session``'s transaction. After this only the
+    hash chain and the signed external checkpoints can show what was changed."""
+    from sqlalchemy import text
+
+    if session.get_bind().dialect.name == "postgresql":
+        for table in ("audit_events", "audit_checkpoints"):
+            session.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER USER"))
+        return
+    for table in ("audit_events", "audit_checkpoints"):
+        for op in ("update", "delete"):
+            session.execute(text(f"DROP TRIGGER IF EXISTS {table}_no_{op}"))

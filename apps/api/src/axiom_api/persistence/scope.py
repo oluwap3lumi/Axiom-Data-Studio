@@ -36,6 +36,7 @@ from axiom_api.persistence.models import (
     AnalysisResult,
     Artifact,
     ArtifactSignature,
+    AuditCheckpoint,
     AuditEvent,
     AuthRequest,
     Base,
@@ -125,6 +126,7 @@ VIA: dict[type[Base], tuple[str, type[Base]]] = {
 DENIED: tuple[type[Base], ...] = (
     AdminGrant,
     ArtifactSignature,
+    AuditCheckpoint,
     AuditEvent,
     AuthRequest,
     ConnectorSecret,

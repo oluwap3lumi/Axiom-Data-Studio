@@ -22,7 +22,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import DBAPIError, ProgrammingError
 
 from axiom_api.admin import main as admin_cli
 from axiom_api.auth.access import RESOLVERS, ROUTE_POLICY, decide, path_resources
@@ -41,6 +41,7 @@ from tests.conftest import FIXTURES, SERVER_KEYS, TOKEN, drain
 from tests.fake_oidc import CLIENT_ID, ISSUER, FakeIdp
 from tests.integration.test_api_decisions import TEMPLATE
 from tests.integration.test_api_workflows import ORDER_TYPES, _import
+from tests.server_storage import disable_audit_triggers
 
 V1 = "/api/v1"
 OPENAPI = Path(__file__).parents[2] / "apps" / "web" / "src" / "lib" / "api" / "openapi.json"
@@ -659,11 +660,17 @@ def test_audit_log_records_changes_denials_and_downloads_without_secrets(
     ds = _import(alice, runner, pid, FIXTURES / "orders.csv", "orders", types=ORDER_TYPES)  # type: ignore[arg-type]
     art = ds["latest_version"]["normalized_artifact"]["id"]
     assert alice.get(f"{V1}/artifacts/{art}/download").status_code == 200
+    version = ds["latest_version"]["id"]
+    assert alice.get(f"{V1}/dataset-versions/{version}/preview").status_code == 200
+    assert alice.get(f"{V1}/dataset-versions/{version}/schema").status_code == 200
     mallory.get(f"{V1}/projects/{pid}")
     events = _ok(alice.get(f"{V1}/projects/{pid}/audit", params={"limit": 200}))["items"]
     actions = [(e["action"], e["outcome"], e["user"]) for e in events]
     assert ("POST /projects/{project_id}/uploads", "ok", "alice@example.org") in actions
     assert ("GET /artifacts/{artifact_id}/download", "ok", "alice@example.org") in actions
+    # ADR-029: reading row values is data access; reading metadata is not recorded.
+    assert ("GET /dataset-versions/{version_id}/preview", "ok", "alice@example.org") in actions
+    assert not any(a == "GET /dataset-versions/{version_id}/schema" for a, _, _ in actions)
     everything = _ok(
         sign_in(app_client, idp, "admin").get(f"{V1}/admin/audit", params={"limit": 200})
     )["items"]
@@ -693,13 +700,22 @@ def test_audit_log_records_changes_denials_and_downloads_without_secrets(
         owner = server_storage.owner_engine(sstate.settings)  # an administrator tampering
         tamper = make_session_factory(owner)
     try:
+        # ADR-029: the append-only triggers refuse even the table owner...
+        with (
+            pytest.raises(DBAPIError, match="append-only"),
+            session_scope(tamper) as s,
+        ):
+            s.execute(text("UPDATE audit_events SET outcome = 'ok' WHERE outcome = 'denied'"))
+        # ...until a fully privileged operator disables them: then only detection is left.
         with session_scope(tamper) as s:
+            disable_audit_triggers(s)
             s.execute(text("UPDATE audit_events SET outcome = 'ok' WHERE outcome = 'denied'"))
         with session_scope(sstate.sessions) as s:
             check = verify_chain(s)
             assert not check.ok and check.first_bad_seq is not None
         assert admin_cli(["audit-verify", "--home", str(sstate.settings.home)]) == 1
         with session_scope(tamper) as s:
+            disable_audit_triggers(s)
             s.execute(text("DELETE FROM audit_events WHERE seq = 2"))
         with session_scope(sstate.sessions) as s:
             assert verify_chain(s).first_bad_seq == 3
