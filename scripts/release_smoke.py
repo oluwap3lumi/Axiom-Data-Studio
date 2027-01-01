@@ -131,6 +131,10 @@ def main() -> int:
         bin_dir = root / ".venv" / ("Scripts" if WIN else "bin")
         admin = str(bin_dir / "axiom-admin")
         backup = str(base / "backup.zip")
+        # The backup creates the signing key if nothing has been signed yet; read it after.
+        subprocess.run(  # noqa: S603
+            [admin, "backup", backup, "--home", str(home)], check=True, stdout=subprocess.DEVNULL
+        )
         key = json.loads(
             subprocess.run(  # noqa: S603
                 [admin, "signing-key", "--home", str(home)],
@@ -140,7 +144,6 @@ def main() -> int:
             ).stdout
         )["public_key"]
         for args in (
-            ["backup", backup, "--home", str(home)],
             ["verify", backup, "--home", str(home), "--require-signature"],
             ["restore", backup, "--home", str(restored), "--public-key", key],
         ):
