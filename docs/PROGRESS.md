@@ -33,7 +33,9 @@ The owner asked for production observability: structured logs with correlation i
 | Local equivalent of the CI end-to-end check (API + Prometheus in one network namespace) | every series scraped, 9 rule groups, `AxiomBackupNeverSucceeded` pending, wrong token refused, token absent from the API log |
 | Grafana 12.1.0 with the provisioned dashboard | rendered; tiles checked by eye |
 
-CI: pending for the ADR-027 commit (see the next entry).
+CI for ADR-027 (`3738c99`, run 53162350635): **all ten jobs passed**, including the new `Monitoring rules + scrape` job:
+- Python on Ubuntu: 929 passed, 75 skipped. Python on Windows: 916 passed, 88 skipped. Server storage on PostgreSQL + S3: 937 passed, 67 skipped. Server mode services: 64 passed, 9 skipped.
+- Monitoring: `check-monitoring.sh` passed; end to end, Prometheus scraped the live API (`up` 1, the wrong-token job 0, database dependency up, process and HTTP series present), loaded 9 rule groups, and held `AxiomBackupNeverSucceeded` pending.
 
 ### Known limitations (ADR-027)
 
