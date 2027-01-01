@@ -4,7 +4,51 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 ## Current phase
 
-**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Session 17 added go-live hardening (ADR-018 to ADR-026). Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+**P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Sessions 17–18 added go-live hardening (ADR-018 to ADR-026) and production observability (ADR-027). Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
+
+## Session 18 — 2027-01-01 (production observability: ADR-027)
+
+The owner asked for production observability: structured logs with correlation ids and no secrets, standardised metrics, liveness/readiness/dependency checks, protected `/metrics`, actionable alerts without duplicates, documented severity/ownership/response, Prometheus and Grafana integration, and restart detection. Decision record: [ADR-027](adr/ADR-027-production-observability.md). Guide: [operations/observability.md](operations/observability.md). No new dependency. Axiom is still **not** claimed to be production ready.
+
+- [x] **Correlation ids.** `trace_id` from nginx `X-Request-ID` (forwarded by the BFF) or W3C `traceparent`, else new; returned as `X-Trace-ID`; stored on queued jobs (`jobs.trace_id`) and set in the runner and job process. Log lines carry `project_id` when known. nginx `axiom_json` access log with the same id.
+- [x] **Redaction.** Sensitive field names masked; signed-URL parameters, bearer/basic credentials and URL passwords rewritten in every line (`observability.redact_text`). Slow statements (`AXIOM_DB_SLOW_QUERY_MS`) logged with type and duration only.
+- [x] **Metrics** (`axiom_api/telemetry.py`, `fleet.py`): DB statement latency, errors by kind, pool use; object-store requests/latency/failures; auth failures by kind and fixed reason; sessions and active users; job failures, retries and durations (15-minute windows); runners up/lost, slots, busy slots, starts, per-runner CPU/memory/counters; last backup, backup verification and audit verification; dependency health and check latency; standard `process_*` series and start time (restart detection). `/metrics` answers when the database is down (`axiom_metrics_database_ok 0`, database series omitted).
+- [x] **Runner registry and maintenance results** through the database (migration `0018_observability`: `runner_instances`, `ops_runs`, `jobs.trace_id`, two indexes). The worker role may write `runner_instances` only. Runner-reported values are validated before export.
+- [x] **Health.** `GET /api/v1/live`; `/ready` checks in parallel with a per-check timeout (`AXIOM_READY_TIMEOUT_S`) and at most 4 in flight per dependency, with per-dependency latency; runner availability reported, not required.
+- [x] **Monitoring examples** in `deploy/monitoring/`: Prometheus scrape config (token file), 56 rules in 9 groups (47 alerts, 9 recording rules) with 18 promtool unit tests, Alertmanager routes and inhibitions with 6 route tests, a generated Grafana dashboard (29 panels, `scripts/build_grafana_dashboard.py`), systemd timers for backups and audit verification. `scripts/check-monitoring.sh` validates them (images pinned by digest); CI job `monitoring` also runs `scripts/ci-monitoring-e2e.sh` (Prometheus scraping a live API).
+- [x] **Docs:** the operations guide (logs, health, metrics catalogue, SLOs, alert table with severity and owner, response procedure per alert, setup, restart detection, limitations); README, `.env.example`, server review and checklist, PostgreSQL migration list, threat model (ADR-027 table), CHANGELOG. A test checks that every alert has the labels, a runbook anchor that exists in the guide, and a row in the alert table.
+- Defects found while testing ADR-027: the readiness guard first refused concurrent probes (now a per-dependency in-flight limit); lost runners would have been counted for 24 h (now 1 h); the promtool tests needed samples within the 5-minute lookback; the dashboard's stat tiles showed green or red for "no data" (now neutral, with explicit "not run" and "never" states); the guide referenced a non-existent `keygen --kind token` option and an unknown setting name (corrected); the new runbook test found 9 alerts missing from the guide's table (added).
+
+### Commands executed and results (ADR-027)
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest` (full, SQLite, Windows) | 915 passed, 89 skipped |
+| `uv run pytest` (full) on PostgreSQL + SeaweedFS (`deploy/test/compose.yaml`) | 923 passed, 81 skipped |
+| `tests/unit/test_telemetry.py` + `tests/integration/test_observability.py` in the Linux container (Debian 12, unprivileged) | 36 passed, 0 skipped |
+| ruff check / format (379 files), mypy strict (204 files) | clean |
+| web lint, typecheck, test (52) | clean, 52 passed |
+| `bash scripts/check-monitoring.sh` (promtool 3.5.0 config/rules/tests, amtool 0.28.1 config and routes) | all checks passed |
+| systemd-analyze verify of the 4 monitoring units (Debian 12) | exit 0 |
+| Local equivalent of the CI end-to-end check (API + Prometheus in one network namespace) | every series scraped, 9 rule groups, `AxiomBackupNeverSucceeded` pending, wrong token refused, token absent from the API log |
+| Grafana 12.1.0 with the provisioned dashboard | rendered; tiles checked by eye |
+
+CI: pending for the ADR-027 commit (see the next entry).
+
+### Known limitations (ADR-027)
+
+- Runner figures are self-reported by the worker role: validated, not proof.
+- `*_last_15m` series are window gauges computed from job rows, not counters.
+- Process memory and file-descriptor series exist only on Linux.
+- A failure that cannot reach the database is not recorded; staleness alerts cover it.
+- Thresholds and the 99.5% SLO are starting assumptions, not measured on a real workload.
+- No OpenTelemetry spans; correlation is by `trace_id` in logs and jobs.
+- The backup timer does not verify backups (verification needs the offline identity).
+- Alertmanager grouping and inhibition are checked by config and route tests, not by a live notification; receivers are placeholders the operator fills in.
+
+### Next task
+
+The owner reviews ADR-027 and decides between a team deployment (server-review checklist, now including monitoring) and staying local-only.
 
 ## Session 17 — 2026-12-30/31 (go-live hardening: ADR-018 to ADR-026)
 

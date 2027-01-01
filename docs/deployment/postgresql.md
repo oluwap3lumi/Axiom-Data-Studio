@@ -194,7 +194,7 @@ Fixed behaviour:
 
 ## 8. Upgrades and migrations
 
-Migrations live in `apps/api/src/axiom_api/persistence/migrations/versions/` and are numbered and linear (`0001_core` … `0017_admin_grants`).
+Migrations live in `apps/api/src/axiom_api/persistence/migrations/versions/` and are numbered and linear (`0001_core` … `0018_observability`).
 
 - **Versioned:** each revision is applied once and recorded in `alembic_version`. `axiom-migrate --check` tells a pipeline whether one is due.
 - **Repeatable:** running `axiom-migrate` again on a current schema changes nothing except re-applying grants (idempotent). Concurrent runs wait for each other (advisory lock); tested with three at once.

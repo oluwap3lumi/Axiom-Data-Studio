@@ -1,0 +1,16 @@
+# Daily audit hash-chain check, recorded for monitoring (ADR-027: AxiomAuditChainBroken,
+# AxiomAuditVerifyStale). Exits 1 when the chain is broken, so the unit fails as well.
+[Unit]
+Description=Axiom Data Studio audit log verification
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=axiom-api
+EnvironmentFile=/etc/axiom/api.env
+ExecStart=/opt/axiom/venv/bin/axiom-admin audit-verify
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/axiom

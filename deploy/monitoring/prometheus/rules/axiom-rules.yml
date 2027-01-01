@@ -1,0 +1,471 @@
+# Axiom Data Studio: recording and alerting rules (ADR-027).
+#
+# Thresholds assume the service objectives in docs/operations/observability.md:
+#   * availability: 99.5% of API requests answer without a 5xx, over 30 days;
+#   * latency: interactive requests (not uploads, downloads, exports, SQL runs or copilot
+#     messages) answer within 1.5 s at the 95th percentile;
+#   * jobs start within 5 minutes of being queued, at the 95th percentile;
+#   * a verified backup at least every 24 hours (26 h allows for a late run).
+# Tune them to your workload; keep the "for" durations so single blips do not page.
+#
+# Labels on every alert:
+#   severity   critical (page the on-call), warning (ticket or chat, next working hours),
+#              info (recorded, not sent: see alertmanager.yml)
+#   owner      platform | security | data-operations (roles; map them to your teams)
+#   component  api | database | runners | jobs | storage | backup | audit | host | auth
+#   alertgroup alerts that describe the same problem at different severities; Alertmanager
+#              mutes the warning while the critical one fires.
+#
+# Series computed from the shared database (axiom_jobs*, axiom_runner*, axiom_ops_*) are
+# exported by every API host: rules take max by (...) so one problem fires once.
+
+groups:
+  - name: axiom-recording
+    interval: 30s
+    rules:
+      - record: axiom:http_requests:rate5m
+        expr: sum by (job) (rate(axiom_http_requests_total[5m]))
+      - record: axiom:http_errors:ratio_rate5m
+        expr: |
+          sum by (job) (rate(axiom_http_requests_total{status=~"5.."}[5m]))
+            / sum by (job) (rate(axiom_http_requests_total[5m]))
+      - record: axiom:http_errors:ratio_rate30m
+        expr: |
+          sum by (job) (rate(axiom_http_requests_total{status=~"5.."}[30m]))
+            / sum by (job) (rate(axiom_http_requests_total[30m]))
+      - record: axiom:http_errors:ratio_rate1h
+        expr: |
+          sum by (job) (rate(axiom_http_requests_total{status=~"5.."}[1h]))
+            / sum by (job) (rate(axiom_http_requests_total[1h]))
+      - record: axiom:http_errors:ratio_rate6h
+        expr: |
+          sum by (job) (rate(axiom_http_requests_total{status=~"5.."}[6h]))
+            / sum by (job) (rate(axiom_http_requests_total[6h]))
+      # Interactive requests only: large transfers and long computations are excluded.
+      - record: axiom:http_request_duration:p95_5m
+        expr: |
+          histogram_quantile(0.95, sum by (job, le) (rate(axiom_http_request_duration_seconds_bucket{route!~"unmatched|/api/v1/(live|ready|health|metrics)|.*/(uploads|download|exports?|query-runs|messages|renders|inspect)"}[5m])))
+      - record: axiom:db_query_duration:p95_5m
+        expr: histogram_quantile(0.95, sum by (job, instance, le) (rate(axiom_db_query_duration_seconds_bucket[5m])))
+      - record: axiom:job_failures:last15m
+        expr: max by (job, pool, kind) (sum by (job, instance, pool, kind) (axiom_job_failures_last_15m))
+      - record: axiom:jobs_finished:last15m
+        expr: max by (job, pool, kind) (sum by (job, instance, pool, kind) (axiom_jobs_finished_last_15m))
+      - record: axiom:jobs_queued
+        expr: max by (job, pool) (sum by (job, instance, pool) (axiom_jobs{state="queued"}))
+
+  - name: axiom-api
+    rules:
+      - alert: AxiomApiDown
+        expr: up{job="axiom-api"} == 0
+        for: 3m
+        labels: {severity: critical, owner: platform, component: api, alertgroup: api-down}
+        annotations:
+          summary: "Axiom API {{ $labels.instance }} cannot be scraped"
+          description: "The API process is down, unreachable, or refused the metrics token (a wrong token answers 404)."
+          runbook: "docs/operations/observability.md#axiomapidown"
+      - alert: AxiomApiTargetMissing
+        expr: absent(up{job="axiom-api"})
+        for: 10m
+        labels: {severity: critical, owner: platform, component: api, alertgroup: api-down}
+        annotations:
+          summary: "No Axiom API target is configured in Prometheus"
+          description: "Prometheus has no axiom-api scrape target, so no other Axiom alert can fire."
+          runbook: "docs/operations/observability.md#axiomapidown"
+      - alert: AxiomApiErrorBudgetBurnFast
+        expr: |
+          axiom:http_errors:ratio_rate1h > (14.4 * 0.005)
+            and axiom:http_errors:ratio_rate5m > (14.4 * 0.005)
+            and on (job) sum by (job) (increase(axiom_http_requests_total[1h])) > 100
+        for: 2m
+        labels: {severity: critical, owner: platform, component: api, alertgroup: api-errors}
+        annotations:
+          summary: "Axiom API errors are using the monthly error budget 14x too fast"
+          description: "More than 7.2% of API requests failed with a 5xx over the last hour and the last 5 minutes."
+          runbook: "docs/operations/observability.md#axiomapierrorbudgetburn"
+      - alert: AxiomApiErrorBudgetBurnSlow
+        expr: |
+          axiom:http_errors:ratio_rate6h > (6 * 0.005)
+            and axiom:http_errors:ratio_rate30m > (6 * 0.005)
+            and on (job) sum by (job) (increase(axiom_http_requests_total[6h])) > 300
+        for: 15m
+        labels: {severity: warning, owner: platform, component: api, alertgroup: api-errors}
+        annotations:
+          summary: "Axiom API errors are using the monthly error budget 6x too fast"
+          description: "More than 3% of API requests failed with a 5xx over the last 6 hours and the last 30 minutes."
+          runbook: "docs/operations/observability.md#axiomapierrorbudgetburn"
+      - alert: AxiomApiHighLatency
+        expr: |
+          axiom:http_request_duration:p95_5m > 1.5
+            and on (job) axiom:http_requests:rate5m > 0.05
+        for: 15m
+        labels: {severity: warning, owner: platform, component: api, alertgroup: api-latency}
+        annotations:
+          summary: "Axiom API interactive requests are slow"
+          description: "The 95th percentile of interactive requests has been above 1.5 s for 15 minutes."
+          runbook: "docs/operations/observability.md#axiomapihighlatency"
+      - alert: AxiomApiVeryHighLatency
+        expr: |
+          axiom:http_request_duration:p95_5m > 5
+            and on (job) axiom:http_requests:rate5m > 0.05
+        for: 10m
+        labels: {severity: critical, owner: platform, component: api, alertgroup: api-latency}
+        annotations:
+          summary: "Axiom API interactive requests are very slow"
+          description: "The 95th percentile of interactive requests has been above 5 s for 10 minutes."
+          runbook: "docs/operations/observability.md#axiomapihighlatency"
+      - alert: AxiomApiRestarted
+        expr: changes(process_start_time_seconds{job="axiom-api"}[15m]) > 0
+        labels: {severity: info, owner: platform, component: api, alertgroup: api-restart}
+        annotations:
+          summary: "Axiom API {{ $labels.instance }} restarted"
+          description: "The process start time changed: a deployment, a crash or an out-of-memory kill."
+          runbook: "docs/operations/observability.md#axiomapirestartloop"
+      - alert: AxiomApiRestartLoop
+        expr: changes(process_start_time_seconds{job="axiom-api"}[1h]) >= 3
+        labels: {severity: warning, owner: platform, component: api, alertgroup: api-restart}
+        annotations:
+          summary: "Axiom API {{ $labels.instance }} restarted 3 or more times in an hour"
+          description: "The API is crash-looping or being killed (check the journal and memory limits)."
+          runbook: "docs/operations/observability.md#axiomapirestartloop"
+
+  - name: axiom-database
+    rules:
+      - alert: AxiomDatabaseUnavailable
+        expr: axiom_dependency_up{job="axiom-api", dependency="database"} == 0
+        for: 2m
+        labels: {severity: critical, owner: platform, component: database, alertgroup: database-down}
+        annotations:
+          summary: "Axiom API {{ $labels.instance }} cannot reach the metadata database"
+          description: "The database did not answer a SELECT 1 within AXIOM_READY_TIMEOUT_S on consecutive scrapes."
+          runbook: "docs/operations/observability.md#axiomdatabaseunavailable"
+      - alert: AxiomDatabaseSchemaMismatch
+        expr: |
+          axiom_dependency_up{job="axiom-api", dependency="schema"} == 0
+            and on (job, instance) axiom_dependency_up{job="axiom-api", dependency="database"} == 1
+        for: 5m
+        labels: {severity: critical, owner: platform, component: database, alertgroup: database-schema}
+        annotations:
+          summary: "Axiom API {{ $labels.instance }} and the database schema are at different versions"
+          description: "The schema is not at this release's migration head: a deployment is half done or migrations were not run."
+          runbook: "docs/operations/observability.md#axiomdatabaseschemamismatch"
+      - alert: AxiomDatabaseSlow
+        expr: axiom:db_query_duration:p95_5m > 0.25
+        for: 15m
+        labels: {severity: warning, owner: platform, component: database, alertgroup: database-slow}
+        annotations:
+          summary: "Metadata database statements are slow on {{ $labels.instance }}"
+          description: "The 95th percentile statement time has been above 250 ms for 15 minutes."
+          runbook: "docs/operations/observability.md#axiomdatabaseslow"
+      - alert: AxiomDatabasePoolSaturated
+        expr: |
+          max by (job, instance) (axiom_db_pool_connections{state="in_use"})
+            / max by (job, instance) (axiom_db_pool_max_connections) >= 0.9
+        for: 10m
+        labels: {severity: warning, owner: platform, component: database, alertgroup: database-pool}
+        annotations:
+          summary: "Database connection pool of {{ $labels.instance }} is at least 90% used"
+          description: "Requests will soon wait for connections (AXIOM_DATABASE_POOL_SIZE, AXIOM_DATABASE_MAX_OVERFLOW)."
+          runbook: "docs/operations/observability.md#axiomdatabasepoolsaturated"
+      - alert: AxiomDatabasePoolTimeouts
+        expr: increase(axiom_db_errors_total{kind="pool_timeout"}[10m]) > 0
+        labels: {severity: warning, owner: platform, component: database, alertgroup: database-pool}
+        annotations:
+          summary: "Requests on {{ $labels.instance }} timed out waiting for a database connection"
+          description: "The pool was exhausted for AXIOM_DATABASE_POOL_TIMEOUT_S; those requests answered 503."
+          runbook: "docs/operations/observability.md#axiomdatabasepoolsaturated"
+
+  - name: axiom-runners
+    rules:
+      - alert: AxiomNoRunnerForQueuedJobs
+        expr: |
+          axiom:jobs_queued > 0
+            unless on (job, pool) (max by (job, pool) (axiom_runners{status="up"}) > 0)
+        for: 5m
+        labels: {severity: critical, owner: platform, component: runners, alertgroup: runners-down}
+        annotations:
+          summary: "Jobs are waiting in pool {{ $labels.pool }} and no runner is up"
+          description: "No runner of this pool renewed its registration; queued jobs will not start."
+          runbook: "docs/operations/observability.md#axiomnorunnerforqueuedjobs"
+      - alert: AxiomWorkerPoolExhausted
+        expr: |
+          (max by (job, pool) (axiom_runner_slots_busy) >= max by (job, pool) (axiom_runner_slots))
+            and on (job, pool) (max by (job, pool) (axiom_job_queue_oldest_age_seconds) > 300)
+        for: 15m
+        labels: {severity: warning, owner: platform, component: runners, alertgroup: runners-capacity}
+        annotations:
+          summary: "Every job slot of pool {{ $labels.pool }} is busy and jobs wait over 5 minutes"
+          description: "The pool has been saturated for 15 minutes: add runners or slots, or find the long jobs."
+          runbook: "docs/operations/observability.md#axiomworkerpoolexhausted"
+      - alert: AxiomRunnerLost
+        expr: max by (job, pool) (axiom_runners{status="lost"}) > 0
+        labels: {severity: warning, owner: platform, component: runners, alertgroup: runners-lost}
+        annotations:
+          summary: "A runner of pool {{ $labels.pool }} stopped without a clean shutdown"
+          description: "Its registration stopped being renewed (killed, crashed, or cut off from the database)."
+          runbook: "docs/operations/observability.md#axiomrunnerlost"
+      - alert: AxiomRunnerRestartLoop
+        expr: |
+          max by (job, pool) (axiom_runner_starts_last_hour)
+            > on (job, pool) (2 * max by (job, pool) (axiom_runners{status="up"}) + 1)
+        labels: {severity: warning, owner: platform, component: runners, alertgroup: runners-restart}
+        annotations:
+          summary: "Runners of pool {{ $labels.pool }} keep restarting"
+          description: "More than two starts per running runner in the last hour (a deployment restarts each once)."
+          runbook: "docs/operations/observability.md#axiomrunnerrestartloop"
+      - alert: AxiomJobLeaseExpired
+        expr: max by (job, pool) (axiom_jobs_lease_expired) > 0
+        for: 10m
+        labels: {severity: warning, owner: platform, component: runners, alertgroup: runners-lost}
+        annotations:
+          summary: "Running jobs in pool {{ $labels.pool }} have an expired lease"
+          description: "Their runner stopped renewing them and no runner has recovered them for 10 minutes."
+          runbook: "docs/operations/observability.md#axiomrunnerlost"
+      - alert: AxiomRunnerHighMemory
+        expr: max by (job, pool, runner) (axiom_runner_resident_memory_bytes) > 1073741824
+        for: 15m
+        labels: {severity: warning, owner: platform, component: runners, alertgroup: runners-resources}
+        annotations:
+          summary: "Runner {{ $labels.runner }} uses more than 1 GiB"
+          description: "The runner process itself (not its jobs, which have their own limits) is growing."
+          runbook: "docs/operations/observability.md#axiomhighresourceuse"
+
+  - name: axiom-jobs
+    rules:
+      - alert: AxiomJobQueueDelayHigh
+        expr: max by (job, pool) (axiom_job_queue_oldest_age_seconds) > 900
+        for: 5m
+        labels: {severity: warning, owner: platform, component: jobs, alertgroup: jobs-queue}
+        annotations:
+          summary: "The oldest queued job in pool {{ $labels.pool }} has waited over 15 minutes"
+          description: "Jobs are queuing faster than runners take them."
+          runbook: "docs/operations/observability.md#axiomjobqueuedelay"
+      - alert: AxiomJobQueueStalled
+        expr: max by (job, pool) (axiom_job_queue_oldest_age_seconds) > 3600
+        for: 5m
+        labels: {severity: critical, owner: platform, component: jobs, alertgroup: jobs-queue}
+        annotations:
+          summary: "The oldest queued job in pool {{ $labels.pool }} has waited over an hour"
+          description: "The queue is stalled or far beyond capacity."
+          runbook: "docs/operations/observability.md#axiomjobqueuedelay"
+      - alert: AxiomJobStartDelayHigh
+        expr: max by (job, pool) (axiom_job_start_delay_seconds{quantile="0.95"}) > 300
+        for: 15m
+        labels: {severity: warning, owner: platform, component: jobs, alertgroup: jobs-queue}
+        annotations:
+          summary: "Jobs in pool {{ $labels.pool }} take over 5 minutes to start"
+          description: "The 95th percentile queue delay of jobs started in the last 15 minutes is above the objective."
+          runbook: "docs/operations/observability.md#axiomjobqueuedelay"
+      - alert: AxiomJobFailuresRepeated
+        expr: |
+          axiom:job_failures:last15m >= 5
+            and on (job, pool, kind) (axiom:job_failures:last15m / axiom:jobs_finished:last15m) > 0.5
+        for: 5m
+        labels: {severity: warning, owner: platform, component: jobs, alertgroup: jobs-failing}
+        annotations:
+          summary: "Most {{ $labels.kind }} jobs in pool {{ $labels.pool }} are failing"
+          description: "At least 5 failures and over half of the finished jobs in the last 15 minutes."
+          runbook: "docs/operations/observability.md#axiomjobfailuresrepeated"
+      - alert: AxiomJobFailuresAll
+        expr: |
+          axiom:job_failures:last15m >= 10
+            and on (job, pool, kind) (axiom:job_failures:last15m / axiom:jobs_finished:last15m) >= 0.9
+        for: 10m
+        labels: {severity: critical, owner: platform, component: jobs, alertgroup: jobs-failing}
+        annotations:
+          summary: "Nearly every {{ $labels.kind }} job in pool {{ $labels.pool }} fails"
+          description: "At least 10 failures and 90% of the finished jobs in the last 15 minutes."
+          runbook: "docs/operations/observability.md#axiomjobfailuresrepeated"
+
+  - name: axiom-storage
+    rules:
+      - alert: AxiomObjectStoreUnavailable
+        expr: axiom_dependency_up{job="axiom-api", dependency="object_store"} == 0
+        for: 3m
+        labels: {severity: critical, owner: platform, component: storage, alertgroup: storage-down}
+        annotations:
+          summary: "Axiom API {{ $labels.instance }} cannot reach the object store"
+          description: "The bucket check (HeadBucket) failed or timed out on consecutive scrapes."
+          runbook: "docs/operations/observability.md#axiomobjectstoreunavailable"
+      - alert: AxiomObjectStoreErrors
+        expr: |
+          sum by (job, instance) (increase(axiom_object_store_errors_total[10m])) >= 5
+            or sum by (job, pool) (increase(axiom_runner_object_store_errors_total[10m])) >= 5
+        for: 5m
+        labels: {severity: warning, owner: platform, component: storage, alertgroup: storage-errors}
+        annotations:
+          summary: "Object-store operations are failing"
+          description: "5 or more uploads, downloads or checks failed in 10 minutes (API or runner)."
+          runbook: "docs/operations/observability.md#axiomobjectstoreunavailable"
+      - alert: AxiomDiskSpaceLow
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|overlay|squashfs|nsfs|ramfs"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|devtmpfs|overlay|squashfs|nsfs|ramfs"} < 0.10
+        for: 10m
+        labels: {severity: warning, owner: platform, component: host, alertgroup: disk}
+        annotations:
+          summary: "Less than 10% free on {{ $labels.mountpoint }} ({{ $labels.instance }})"
+          description: "AXIOM_HOME, staging and the local artifact cache need free space; uploads and jobs fail when it runs out."
+          runbook: "docs/operations/observability.md#axiomdiskspacelow"
+      - alert: AxiomDiskSpaceCritical
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|overlay|squashfs|nsfs|ramfs"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|devtmpfs|overlay|squashfs|nsfs|ramfs"} < 0.05
+        for: 5m
+        labels: {severity: critical, owner: platform, component: host, alertgroup: disk}
+        annotations:
+          summary: "Less than 5% free on {{ $labels.mountpoint }} ({{ $labels.instance }})"
+          description: "The filesystem is nearly full."
+          runbook: "docs/operations/observability.md#axiomdiskspacelow"
+
+  - name: axiom-maintenance
+    rules:
+      - alert: AxiomBackupFailed
+        expr: max by (job) (axiom_ops_last_run_success{task="backup"}) == 0
+        labels: {severity: warning, owner: data-operations, component: backup, alertgroup: backup}
+        annotations:
+          summary: "The latest Axiom backup failed"
+          description: "axiom-admin backup recorded a failure; the error code is in ops_runs and the backup job's log."
+          runbook: "docs/operations/observability.md#axiombackupfailed"
+      - alert: AxiomBackupTooOld
+        expr: time() - max by (job) (axiom_ops_last_run_timestamp_seconds{task="backup", outcome="ok"}) > 26 * 3600
+        for: 10m
+        labels: {severity: critical, owner: data-operations, component: backup, alertgroup: backup}
+        annotations:
+          summary: "No successful Axiom backup in the last 26 hours"
+          description: "The backup schedule is not running or every run fails."
+          runbook: "docs/operations/observability.md#axiombackupfailed"
+      - alert: AxiomBackupNeverSucceeded
+        expr: |
+          absent(axiom_ops_last_run_timestamp_seconds{task="backup", outcome="ok"})
+            and on () (max(axiom_metrics_database_ok) == 1)
+        for: 1h
+        labels: {severity: warning, owner: data-operations, component: backup, alertgroup: backup}
+        annotations:
+          summary: "No successful Axiom backup has ever been recorded"
+          description: "Schedule axiom-admin backup (deploy/monitoring/systemd/axiom-backup.timer)."
+          runbook: "docs/operations/observability.md#axiombackupfailed"
+      - alert: AxiomBackupVerifyFailed
+        expr: max by (job) (axiom_ops_last_run_success{task="backup_verify"}) == 0
+        labels: {severity: critical, owner: data-operations, component: backup, alertgroup: backup-verify}
+        annotations:
+          summary: "The latest backup verification failed"
+          description: "A backup did not match its checksums or signature, or could not be read: do not rely on it."
+          runbook: "docs/operations/observability.md#axiombackupverifyfailed"
+      - alert: AxiomAuditChainBroken
+        expr: max by (job) (axiom_ops_last_run_success{task="audit_verify"}) == 0
+        labels: {severity: critical, owner: security, component: audit, alertgroup: audit-chain}
+        annotations:
+          summary: "The audit log hash chain failed verification"
+          description: "An audit event was edited or removed, or verification could not run. Treat as a security incident."
+          runbook: "docs/operations/observability.md#axiomauditchainbroken"
+      - alert: AxiomAuditVerifyStale
+        expr: time() - max by (job) (axiom_ops_last_run_timestamp_seconds{task="audit_verify", outcome="ok"}) > 26 * 3600
+        for: 10m
+        labels: {severity: warning, owner: security, component: audit, alertgroup: audit-verify}
+        annotations:
+          summary: "The audit log has not been verified in 26 hours"
+          description: "The audit-verify schedule is not running."
+          runbook: "docs/operations/observability.md#axiomauditchainbroken"
+      - alert: AxiomAuditVerifyNeverRun
+        expr: |
+          absent(axiom_ops_last_run_timestamp_seconds{task="audit_verify", outcome="ok"})
+            and on () (max(axiom_info{mode="server"}) == 1)
+            and on () (max(axiom_metrics_database_ok) == 1)
+        for: 1h
+        labels: {severity: warning, owner: security, component: audit, alertgroup: audit-verify}
+        annotations:
+          summary: "The audit log has never been verified"
+          description: "Schedule axiom-admin audit-verify (deploy/monitoring/systemd/axiom-audit-verify.timer)."
+          runbook: "docs/operations/observability.md#axiomauditchainbroken"
+      - alert: AxiomAuditWriteFailures
+        expr: sum by (job) (increase(axiom_audit_write_failures_total[10m])) > 0
+        labels: {severity: critical, owner: security, component: audit, alertgroup: audit-write}
+        annotations:
+          summary: "Audit events could not be written"
+          description: "Changes committed but their audit events were lost; the API log has the actions and request ids."
+          runbook: "docs/operations/observability.md#axiomauditwritefailures"
+
+  - name: axiom-resources
+    rules:
+      - alert: AxiomApiHighMemory
+        expr: process_resident_memory_bytes{job="axiom-api"} > 2147483648
+        for: 15m
+        labels: {severity: warning, owner: platform, component: api, alertgroup: api-resources}
+        annotations:
+          summary: "Axiom API {{ $labels.instance }} uses more than 2 GiB"
+          description: "Resident memory has been above 2 GiB for 15 minutes."
+          runbook: "docs/operations/observability.md#axiomhighresourceuse"
+      - alert: AxiomApiHighCpu
+        expr: rate(process_cpu_seconds_total{job="axiom-api"}[5m]) > 0.9
+        for: 15m
+        labels: {severity: warning, owner: platform, component: api, alertgroup: api-resources}
+        annotations:
+          summary: "Axiom API {{ $labels.instance }} is using a full CPU core"
+          description: "One API process uses about one core at most; add processes or hosts if this persists."
+          runbook: "docs/operations/observability.md#axiomhighresourceuse"
+      - alert: AxiomApiFileDescriptors
+        expr: process_open_fds{job="axiom-api"} / process_max_fds{job="axiom-api"} > 0.8
+        for: 10m
+        labels: {severity: warning, owner: platform, component: api, alertgroup: api-resources}
+        annotations:
+          summary: "Axiom API {{ $labels.instance }} has used 80% of its file descriptors"
+          description: "Connections or files are leaking, or LimitNOFILE is too low."
+          runbook: "docs/operations/observability.md#axiomhighresourceuse"
+      - alert: AxiomHostHighCpu
+        expr: 1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.9
+        for: 15m
+        labels: {severity: warning, owner: platform, component: host, alertgroup: host-cpu}
+        annotations:
+          summary: "Host {{ $labels.instance }} CPU is over 90% busy"
+          description: "Jobs or the API are short of CPU; job cpu.max limits may be set too high for the host."
+          runbook: "docs/operations/observability.md#axiomhighresourceuse"
+      - alert: AxiomHostLowMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 10m
+        labels: {severity: warning, owner: platform, component: host, alertgroup: host-memory}
+        annotations:
+          summary: "Host {{ $labels.instance }} has less than 10% memory available"
+          description: "The kernel may start killing processes; check job memory limits against the host."
+          runbook: "docs/operations/observability.md#axiomhighresourceuse"
+
+  - name: axiom-security
+    rules:
+      - alert: AxiomSignInFailuresHigh
+        expr: sum by (job) (increase(axiom_auth_failures_total{kind="sign_in", reason!="cancelled"}[10m])) > 30
+        for: 5m
+        labels: {severity: warning, owner: security, component: auth, alertgroup: auth-signin}
+        annotations:
+          summary: "Many failed sign-ins"
+          description: "More than 30 failed sign-ins in 10 minutes across API hosts: possible credential or callback abuse."
+          runbook: "docs/operations/observability.md#axiomauthenticationabuse"
+      - alert: AxiomSignInLockouts
+        expr: sum by (job) (increase(axiom_signin_lockouts_total[15m])) > 0
+        labels: {severity: warning, owner: security, component: auth, alertgroup: auth-signin}
+        annotations:
+          summary: "A client address was locked out after failed sign-ins"
+          description: "AXIOM_SIGNIN_LOCKOUT_FAILURES was reached; the lock-out log line names the redacted address."
+          runbook: "docs/operations/observability.md#axiomauthenticationabuse"
+      - alert: AxiomServiceTokenRejected
+        expr: sum by (job, instance) (increase(axiom_auth_failures_total{kind="service_token"}[10m])) > 5
+        labels: {severity: warning, owner: security, component: auth, alertgroup: auth-token}
+        annotations:
+          summary: "Requests without a valid service token reached API {{ $labels.instance }}"
+          description: "Only the web server (BFF) holds the token: something else on the host is calling the API, or the BFF is misconfigured."
+          runbook: "docs/operations/observability.md#axiomauthenticationabuse"
+      - alert: AxiomPermissionDenialsHigh
+        expr: sum by (job) (increase(axiom_auth_failures_total{kind="permission"}[10m])) > 100
+        for: 10m
+        labels: {severity: warning, owner: security, component: auth, alertgroup: auth-permission}
+        annotations:
+          summary: "Many requests are refused for lack of permission"
+          description: "More than 100 permission denials in 10 minutes: probing of other projects, or a broken client."
+          runbook: "docs/operations/observability.md#axiomauthenticationabuse"
+      - alert: AxiomRateLimitedHigh
+        expr: sum by (job) (increase(axiom_rate_limited_total[10m])) > 200
+        for: 10m
+        labels: {severity: warning, owner: security, component: auth, alertgroup: auth-ratelimit}
+        annotations:
+          summary: "Many requests are refused by the rate limits"
+          description: "More than 200 requests answered 429 in 10 minutes: abuse, or limits too low for real use."
+          runbook: "docs/operations/observability.md#axiomauthenticationabuse"

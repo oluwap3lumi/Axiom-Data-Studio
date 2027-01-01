@@ -96,17 +96,11 @@ Verify and restore decrypt into a temporary file: next to the archive for verify
 
 ## Monitoring
 
-- **Logs.** Set `AXIOM_LOG_FORMAT=json` (the default in server mode). Every line carries `service` and, where relevant, `request_id`, `job_id` and `run_id`. The API's error answers include the same `request_id`, so a user's report can be matched to a log line. Logs never contain row values, SQL text, tokens or exception messages.
-- **Metrics.** Scrape `GET /api/v1/metrics` with `Authorization: Bearer $AXIOM_METRICS_TOKEN` from every API host. Suggested alerts:
+Full guide: **[docs/operations/observability.md](../operations/observability.md)** ([ADR-027](../adr/ADR-027-production-observability.md)).
 
-| Alert | Expression (PromQL sketch) |
-| --- | --- |
-| API errors | `sum(rate(axiom_http_requests_total{status=~"5.."}[5m])) / sum(rate(axiom_http_requests_total[5m])) > 0.01` |
-| Slow API | `histogram_quantile(0.95, sum by (le) (rate(axiom_http_request_duration_seconds_bucket[5m]))) > 2` |
-| Jobs waiting | `max(axiom_job_queue_oldest_age_seconds) > 600` |
-| Runner gone | `sum(axiom_jobs_lease_expired) > 0` for 5 minutes |
-| Audit writes failing | `increase(axiom_audit_write_failures_total[15m]) > 0` |
-| Not ready | the proxy's probe of `/api/v1/ready` failing |
+- **Logs.** Set `AXIOM_LOG_FORMAT=json` (the default in server mode). Every line carries `service` and, where relevant, `request_id`, `trace_id`, `project_id`, `job_id` and `run_id`. The `trace_id` is nginx's `$request_id`, so the proxy's access log, the API's lines and the jobs a request queued share it. The API's error answers include the `request_id`, so a user's report can be matched to a log line. Logs never contain row values, SQL text, tokens or exception messages.
+- **Health.** Probe `/api/v1/live` for restarts and `/api/v1/ready` for traffic, on the API's loopback address.
+- **Metrics.** Scrape `GET /api/v1/metrics` with `Authorization: Bearer $AXIOM_METRICS_TOKEN` from every API host, using `deploy/monitoring/prometheus/prometheus.yml`. Load the rules from `deploy/monitoring/prometheus/rules/`, route them with `deploy/monitoring/alertmanager/alertmanager.yml`, and import the Grafana dashboard from `deploy/monitoring/grafana/`. Runners and maintenance commands report through the database, so runner hosts need no metrics port.
 
 - **Audit.** Run `axiom-admin audit-verify` on a schedule; it exits 1 if the hash chain is broken. Forward audit events to an append-only store if operators must not be able to rewrite them (open item 5).
 
@@ -180,9 +174,9 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 - [ ] `axiom-runner --check` passes inside each unit (the unit's `ExecStartPre`); the start-up log shows `enforcement=hard: cgroup v2`
 - [ ] each pool's `IPAddressAllow=` lists only its database, object store and resolver; `169.254.0.0/16` is not reachable from pool users
 - [ ] projects that must not see each other's data are in different pools
-- [ ] JSON logs collected; metrics scraped; the alerts above configured
+- [ ] JSON logs collected (API, runners, nginx `axiom_json`); every API host scraped with the token; the rules in `deploy/monitoring/` loaded and `scripts/check-monitoring.sh` passing; Alertmanager receivers mapped to the owners in [observability.md](../operations/observability.md); a test alert delivered
 - [ ] scheduled `axiom-admin backup` with `AXIOM_BACKUP_ENCRYPTION=required` + `verify --identity … --require-signature`, and a tested restore
 - [ ] backup identity (private key) created offline, stored in two places, and never on a server
-- [ ] scheduled `axiom-admin audit-verify`
+- [ ] scheduled `axiom-admin audit-verify` (`deploy/monitoring/systemd/axiom-audit-verify.timer`); `AxiomBackupNeverSucceeded` and `AxiomAuditVerifyNeverRun` resolved after the first runs
 - [ ] load test run on the target hardware with the expected number of users (`scripts/load_test.py`)
 - [ ] open items in the multi-user threat model reviewed and each one closed or accepted in writing

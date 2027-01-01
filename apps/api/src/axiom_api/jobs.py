@@ -21,6 +21,7 @@ from typing import Any
 from sqlalchemy import and_, func, select, text, update
 from sqlalchemy.orm import Session
 
+from axiom_api import observability
 from axiom_api.persistence.db import new_id, utcnow
 from axiom_api.persistence.models import Job, NodeRun, Project, Run
 
@@ -103,6 +104,8 @@ def enqueue(
         # Only runners of the project's pool take the job (P8.3).
         pool=session.scalar(select(Project.worker_pool).where(Project.id == project_id))
         or "default",
+        # ADR-027: the request (or job) that queued it, so their logs join up.
+        trace_id=observability.valid_trace_id(observability.trace_id.get()),
     )
     session.add(run)
     session.flush()

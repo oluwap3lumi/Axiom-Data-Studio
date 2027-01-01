@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from axiom_api import telemetry
 from axiom_api.auth import audit, identity
 from axiom_api.auth.access import cookie_name, is_admin
 from axiom_api.auth.oidc import Identity, random_token, sha256_hex
@@ -158,6 +159,7 @@ def login(
 def _fail(
     state: AppState, request: Request, reason: str, user_id: str | None = None
 ) -> RedirectResponse:
+    telemetry.auth_failure("sign_in", reason)
     limiter = state.rate_limiter
     if limiter is not None and reason != "cancelled":  # the user chose to cancel: no attack
         client = client_key(request.headers.get(CLIENT_HEADER))

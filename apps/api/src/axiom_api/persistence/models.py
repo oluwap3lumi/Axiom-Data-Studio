@@ -91,6 +91,8 @@ class Job(Base):
         Index("ix_jobs_state_created", "state", "created_at"),
         Index("ix_jobs_queue_seq", "queue_seq", unique=True),
         Index("ix_jobs_pool_state", "pool", "state"),
+        Index("ix_jobs_finished_at", "finished_at"),
+        Index("ix_jobs_started_at", "started_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -111,6 +113,8 @@ class Job(Base):
     error_details: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     queue_seq: Mapped[int] = mapped_column(Integer, nullable=False)
     pool: Mapped[str] = mapped_column(String(64), nullable=False, default="default")
+    # ADR-027: the trace id of the request that queued the job (32 hex digits), if any.
+    trace_id: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
     started_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
     finished_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
@@ -834,3 +838,39 @@ class DatasetSource(Base):
     watermark: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     last_load_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+# --- ADR-027 observability -----------------------------------------------------------------
+
+
+class RunnerInstance(Base):
+    """A runner process: registered at start, renewed while it runs, marked stopped on a
+    clean exit. ``stats`` holds its process and job counters (numbers only)."""
+
+    __tablename__ = "runner_instances"
+    __table_args__ = (Index("ix_runner_instances_seen", "last_seen_at"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # the runner's lease owner
+    pool: Mapped[str] = mapped_column(String(64), nullable=False)
+    version: Mapped[str] = mapped_column(String(32), nullable=False)
+    slots: Mapped[int] = mapped_column(Integer, nullable=False)
+    busy: Mapped[int] = mapped_column(Integer, nullable=False)
+    started_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, nullable=False)
+    last_seen_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, nullable=False)
+    stopped_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime)
+    stats: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class OpsRun(Base):
+    """The outcome of a maintenance task run by ``axiom-admin`` (backup, backup_verify,
+    audit_verify). ``details`` holds counts and error codes, never paths or secrets."""
+
+    __tablename__ = "ops_runs"
+    __table_args__ = (Index("ix_ops_runs_task_finished", "task", "finished_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    task: Mapped[str] = mapped_column(String(32), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)  # ok | failed
+    started_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, nullable=False)
+    finished_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)

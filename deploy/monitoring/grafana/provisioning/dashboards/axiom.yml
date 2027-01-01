@@ -1,0 +1,9 @@
+# Loads deploy/monitoring/grafana/dashboards/*.json (copy them to the path below).
+apiVersion: 1
+providers:
+  - name: axiom
+    folder: Axiom
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/axiom

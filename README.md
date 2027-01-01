@@ -162,11 +162,12 @@ $env:AXIOM_TEST_SERVICES="1"; uv run pytest tests/integration/test_connectors_sq
 
 ### Monitoring, signed outputs and load tests (P8.5)
 
-Design: [ADR-017](docs/adr/ADR-017-observability-signing-load.md). Running a team deployment: [server deployment review](docs/deployment/server-review.md).
+Design: [ADR-017](docs/adr/ADR-017-observability-signing-load.md) and [ADR-027](docs/adr/ADR-027-production-observability.md). Operations guide with alerts and response procedures: [docs/operations/observability.md](docs/operations/observability.md). Running a team deployment: [server deployment review](docs/deployment/server-review.md).
 
-- **Logs:** one JSON object per line in server mode (`AXIOM_LOG_FORMAT`), with `request_id`, `job_id` and `run_id`. Logs never include data values, SQL text, tokens or exception messages.
-- **Readiness:** `GET /api/v1/ready` answers 503 with the names of the failed checks (database, schema version, object store, signing key).
-- **Metrics:** `GET /api/v1/metrics` serves Prometheus text with request rates and latencies by route template, job counts, queue age, queue delay and expired leases.
+- **Logs:** one JSON object per line in server mode (`AXIOM_LOG_FORMAT`), with `request_id`, `trace_id` (shared by a request and the jobs it queued), `project_id`, `job_id` and `run_id`. Logs never include data values, SQL text, tokens or exception messages.
+- **Health:** `GET /api/v1/live` checks only the process. `GET /api/v1/ready` answers 503 with the names of the failed checks (database, schema version, object store, signing key), with each dependency's latency. Checks run in parallel with a timeout (`AXIOM_READY_TIMEOUT_S`).
+- **Metrics:** `GET /api/v1/metrics` serves Prometheus text: request rates and latencies by route template, auth failures, sessions, database latency and pool use, object-store failures, queue age and delay, job failures and retries, runners and their slots, backups, audit verification, dependency health and process CPU, memory and restarts.
+  - `deploy/monitoring/` has a Prometheus scrape example, alert rules with unit tests, an Alertmanager example and a Grafana dashboard. `scripts/check-monitoring.sh` validates them.
   - It needs `Authorization: Bearer $AXIOM_METRICS_TOKEN`.
   - Without the token it answers 404.
 - **Signatures:** report renders, workflow export zips and backups are signed with the deployment's Ed25519 key (`AXIOM_SIGNING_KEY`, or a key file created in `AXIOM_HOME/secrets/`). Anyone with the public key can check them:

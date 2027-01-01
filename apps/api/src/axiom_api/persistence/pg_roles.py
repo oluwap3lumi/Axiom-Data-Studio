@@ -65,6 +65,7 @@ def table_privileges() -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
         "projects": ("SELECT", "UPDATE"),  # jobs read and touch their own project only
         "connector_secrets": ("SELECT",),  # the runner decrypts the one a job needs
         "artifact_signatures": ("SELECT", "INSERT"),  # written by the runner after a job
+        "runner_instances": FULL,  # ADR-027: each runner registers and renews its own row
     }
     out: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
     for name in Base.metadata.tables:

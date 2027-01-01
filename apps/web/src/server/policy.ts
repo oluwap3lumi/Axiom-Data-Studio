@@ -16,7 +16,15 @@ export const CSRF_HEADER = "x-axiom-csrf";
 export const ALLOWED_METHODS = new Set(["GET", "POST"]);
 
 // Request headers forwarded upstream (everything else is dropped; cookies: see below).
-export const FORWARD_REQUEST_HEADERS = ["content-type", "x-axiom-filename", "accept"];
+// x-request-id / traceparent: the proxy's request id for log correlation (ADR-027); the API
+// accepts only 32 hex digits and never trusts them for anything else.
+export const FORWARD_REQUEST_HEADERS = [
+  "content-type",
+  "x-axiom-filename",
+  "accept",
+  "x-request-id",
+  "traceparent",
+];
 // Response headers forwarded back to the browser.
 export const FORWARD_RESPONSE_HEADERS = [
   "content-type",

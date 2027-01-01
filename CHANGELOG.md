@@ -2,6 +2,14 @@
 
 ## Unreleased (P8, in development)
 
+- **Production observability (ADR-027).**
+  - A `trace_id` joins a request, the jobs it queued and their logs. It comes from the proxy's `X-Request-ID` or a W3C `traceparent`, or is generated, and is returned as `X-Trace-ID`. nginx writes JSON access logs with the same id; the BFF forwards both headers. Log lines also carry `project_id` when known.
+  - Logs drop fields with sensitive names and redact signed-URL parameters, bearer/basic credentials and URL passwords. Slow statements (`AXIOM_DB_SLOW_QUERY_MS`, default 1000) are logged with their type and duration only.
+  - New metrics: database statement latency, errors and pool use; object-store requests, latency and failures; authentication failures by kind and reason; active sessions and users; job failures, retries and durations; runners up and lost, slots and restarts; last backup, backup verification and audit verification; dependency health and check latency; process CPU, memory, file descriptors and start time. `/metrics` stays token-protected and still answers when the database is down.
+  - Runners register in the database and renew with their slot use. `axiom-admin backup`, `verify` and `audit-verify` record their outcome. Every API host exports both, with no new port on runners.
+  - `GET /api/v1/live` (process only). `/ready` runs its checks in parallel with a timeout (`AXIOM_READY_TIMEOUT_S`, default 5 s) and reports each dependency's latency.
+  - `deploy/monitoring/`: Prometheus scrape example, 56 alert and recording rules with promtool tests, an Alertmanager example with grouping and inhibition, a generated Grafana dashboard and systemd timers for backups and audit verification. `scripts/check-monitoring.sh` validates them; CI also runs Prometheus against a live API. Guide with severities, owners and response procedures: `docs/operations/observability.md`.
+  - Migration `0018_observability`: tables `runner_instances` and `ops_runs`, nullable `jobs.trace_id`, two indexes. No data rewritten; no new dependency.
 - **Job execution hardening (ADR-026).**
   - A seccomp-bpf filter on every thread of a job process: no new processes (fork bombs, `subprocess`), namespaces, `ptrace`, mounts, `bpf`, `io_uring`, keyrings or modules, and only IPv4/IPv6 sockets. x86_64 and aarch64.
   - Landlock is now applied while the job process has a single thread: before, the cancellation listener thread stayed unrestricted. `/etc` is granted entry by entry (certificates, name resolution, time zone, …) instead of whole. Job processes are not dumpable and write no core dumps.

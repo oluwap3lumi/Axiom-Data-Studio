@@ -136,37 +136,60 @@ def main(argv: list[str] | None = None) -> int:
         return _backup_keygen(Path(args.identity_file))
     try:
         if args.cmd == "backup":
-            rep = create_backup(_settings(args.home), Path(args.archive))
-            print(
-                json.dumps(
-                    {
-                        "archive": str(rep.path),
-                        "schema_revision": rep.schema_revision,
-                        "files": rep.files,
-                        "bytes": rep.bytes,
-                        "counts": rep.counts,
-                        "encrypted_for": rep.encrypted_for,
-                    },
-                    indent=2,
-                )
-            )
-        elif args.cmd == "verify":
+            return _backup(_settings(args.home), Path(args.archive))
+        if args.cmd == "verify":
             return _verify(args)
-        else:
-            m = restore_backup(Path(args.archive), _settings(args.home), _identity(args))
-            print(
-                json.dumps(
-                    {
-                        "ok": True,
-                        "restored_schema_revision": m["restored_schema_revision"],
-                        "counts": m["counts"],
-                    },
-                    indent=2,
-                )
+        m = restore_backup(Path(args.archive), _settings(args.home), _identity(args))
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "restored_schema_revision": m["restored_schema_revision"],
+                    "counts": m["counts"],
+                },
+                indent=2,
             )
+        )
     except EngineError as exc:
         print(f"error: {exc.code}: {exc.message}", file=sys.stderr)
         return 2
+    return 0
+
+
+def _backup(settings: Settings, archive: Path) -> int:
+    """ADR-027: the outcome is recorded for monitoring (``axiom_ops_last_run_*``)."""
+    from axiom_api.fleet import record_ops_run  # noqa: PLC0415
+    from axiom_api.persistence.db import utcnow  # noqa: PLC0415
+
+    started = utcnow()
+    try:
+        rep = create_backup(settings, archive)
+    except EngineError as exc:
+        record_ops_run(settings, "backup", "failed", started, {"error": exc.code})
+        raise
+    except Exception as exc:
+        record_ops_run(settings, "backup", "failed", started, {"error": type(exc).__name__})
+        raise
+    record_ops_run(
+        settings,
+        "backup",
+        "ok",
+        started,
+        {"bytes": rep.bytes, "files": rep.files, "encrypted": bool(rep.encrypted_for)},
+    )
+    print(
+        json.dumps(
+            {
+                "archive": str(rep.path),
+                "schema_revision": rep.schema_revision,
+                "files": rep.files,
+                "bytes": rep.bytes,
+                "counts": rep.counts,
+                "encrypted_for": rep.encrypted_for,
+            },
+            indent=2,
+        )
+    )
     return 0
 
 
@@ -191,11 +214,26 @@ def _verify(args: argparse.Namespace) -> int:
         }
         ok = bool(out["content_matches"]) and bool(out["signature_valid"])
     elif _is_backup(path):
+        from axiom_api.fleet import record_ops_run  # noqa: PLC0415
+        from axiom_api.persistence.db import utcnow  # noqa: PLC0415
+
+        started = utcnow()
         try:
             m = verify_backup(path, trusted, _identity(args))
         except EngineError as exc:
+            record_ops_run(
+                _settings(args.home), "backup_verify", "failed", started, {"error": exc.code}
+            )
             print(f"error: {exc.code}: {exc.message}", file=sys.stderr)
             return 1 if exc.code in ("backup_corrupt", "backup_signature_invalid") else 2
+        verified = m["signature"].get("verified") if isinstance(m["signature"], dict) else None
+        record_ops_run(
+            _settings(args.home),
+            "backup_verify",
+            "ok" if verified or not args.require_signature else "failed",
+            started,
+            {"files": len(m["files"]), "signature_verified": bool(verified)},
+        )
         out = {
             "kind": "backup",
             "schema_revision": m["schema_revision"],
@@ -398,12 +436,26 @@ def _audit_verify(settings: Settings) -> int:
     if not settings.database_url and not settings.database_path.is_file():
         print(f"error: no_workspace: no metadata database in {settings.home}", file=sys.stderr)
         return 2
+    from axiom_api.fleet import record_ops_run  # noqa: PLC0415
+    from axiom_api.persistence.db import utcnow  # noqa: PLC0415
+
+    started = utcnow()
     engine = engine_for(settings, "admin")
     try:
         with make_session_factory(engine)() as session:
             check = verify_chain(session)
+    except Exception as exc:
+        record_ops_run(settings, "audit_verify", "failed", started, {"error": type(exc).__name__})
+        raise
     finally:
         engine.dispose()
+    record_ops_run(
+        settings,
+        "audit_verify",
+        "ok" if check.ok else "failed",
+        started,
+        {"events": check.events, "first_bad_seq": check.first_bad_seq},
+    )
     print(
         json.dumps(
             {"ok": check.ok, "events": check.events, "first_bad_seq": check.first_bad_seq},

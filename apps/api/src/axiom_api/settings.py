@@ -287,6 +287,10 @@ class Settings:
     log_level: str = "INFO"
     # Bearer token for /api/v1/metrics; unset: the endpoint does not exist (404).
     metrics_token: str | None = field(default=None, repr=False)
+    # ADR-027: statements at least this slow are counted and logged (type and time only);
+    # 0 turns the log line off. Readiness checks taking longer than ready_timeout_s fail.
+    db_slow_query_ms: int = 1000
+    ready_timeout_s: float = 5.0
     # ADR-019 rate limits: "auto" = on in server mode, off in local mode (one user).
     # ADR-020 encrypted backups: the recipient's X25519 public key (base64). "auto" encrypts
     # when a recipient is set; "required" refuses to write an unencrypted backup.
@@ -428,6 +432,8 @@ class Settings:
             log_format=_choice("AXIOM_LOG_FORMAT", "auto", ("auto", "json", "text")),
             log_level=_choice("AXIOM_LOG_LEVEL", "INFO", ("DEBUG", "INFO", "WARNING", "ERROR")),
             metrics_token=_secret("AXIOM_METRICS_TOKEN"),
+            db_slow_query_ms=_int("AXIOM_DB_SLOW_QUERY_MS", 1000),
+            ready_timeout_s=_float("AXIOM_READY_TIMEOUT_S", 5.0) or 5.0,
             backup_recipient=os.environ.get("AXIOM_BACKUP_RECIPIENT") or None,
             backup_encryption=_choice("AXIOM_BACKUP_ENCRYPTION", "auto", BACKUP_ENCRYPTION_MODES),
             rate_limit=_choice("AXIOM_RATE_LIMIT", "auto", RATE_LIMIT_MODES),
@@ -482,6 +488,10 @@ class Settings:
             raise ValueError("AXIOM_SIGNIN_LOCKOUT_FAILURES must be 0 (off) or more")
         if self.metrics_token is not None and len(self.metrics_token) < 32:
             raise ValueError("AXIOM_METRICS_TOKEN must be at least 32 characters")
+        if self.db_slow_query_ms < 0:
+            raise ValueError("AXIOM_DB_SLOW_QUERY_MS must be 0 (off) or more")
+        if not 0.5 <= self.ready_timeout_s <= 60:
+            raise ValueError("AXIOM_READY_TIMEOUT_S must be between 0.5 and 60")
         if not self.server_mode:
             return self
         if self.object_store and not self.s3_sse:

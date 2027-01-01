@@ -54,6 +54,7 @@ class ChildSpec:
     memory_limit_bytes: int
     duckdb_memory_limit: str
     handlers_module: str
+    trace_id: str | None = None  # ADR-027: for the job's log lines
     # Connector jobs (P8.4): the decrypted connection secret and the source's TCP port.
     secret: str | None = field(default=None, repr=False)
     extra_ports: tuple[int, ...] = ()
@@ -187,6 +188,8 @@ def child_main(control: Connection, results: Connection, spec: ChildSpec) -> Non
     observability.configure_logging(spec.settings, "job")
     observability.job_id.set(spec.job_id)
     observability.run_id.set(spec.run_id)
+    observability.trace_id.set(observability.valid_trace_id(spec.trace_id))
+    observability.project_id.set(spec.project_id)
     log = logging.getLogger("axiom.runner.child")
     started = time.perf_counter()
     exec_ctx = ExecutionContext(

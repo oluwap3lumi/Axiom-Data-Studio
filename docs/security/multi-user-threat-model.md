@@ -209,6 +209,18 @@ One organisation per deployment (ADR-013). A TLS reverse proxy run by the operat
 | A forged backup is restored | an invalid backup signature fails verify and restore; an untrusted or missing one is reported (`--require-signature` refuses it) | `test_workflow_export_and_backup_signatures` |
 | Load exposes races between projects | multi-user load test on PostgreSQL + S3; it found and fixed a cross-project queue-number collision | `test_jobs_queued_from_job_code_get_a_global_queue_number`; CI load smoke |
 
+## Threats and controls (ADR-027, production observability)
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| Logs leak secrets through extra fields, signed URLs, credentials in headers or URLs | fields with sensitive names are masked; signed-URL parameters, bearer/basic credentials and URL passwords are rewritten in every line; slow-statement logs carry type and duration only | `test_sensitive_field_names_are_masked`, `test_secret_shaped_text_is_masked_anywhere`, `test_redaction_keeps_ordinary_text`, `test_statements_are_timed_and_errors_counted` |
+| A client forges a trace id to poison or confuse logs | only 32-hex ids (or a valid `traceparent`) are accepted, all-zero refused; otherwise a new id | `test_trace_id_comes_from_the_proxy_or_traceparent_or_is_new` |
+| Metrics or the new series are read without authorisation | the same token-protected endpoint; the metrics token must differ from the service token; the scrape example reads it from a file; CI checks a wrong token is refused and the token is not logged | `test_metrics_stay_protected`, `scripts/ci-monitoring-e2e.sh` |
+| Attacker-chosen text becomes metric labels (cardinality or injection) | auth reasons come from a fixed list (others fold into `other`), statement types from a fixed list, runner counter keys must match `^[a-z0-9_]{1,40}$` with finite non-negative values | `test_unknown_auth_reasons_are_folded`, `test_statement_type_vocabulary_is_fixed`, `test_forged_runner_stats_cannot_inject_series`, `test_runner_counters_from_the_database_are_checked` |
+| A compromised worker role hides failures or fakes health | the worker role can write `runner_instances` only, not `ops_runs`; runner figures are treated as operational signals, not evidence; backup and audit status come from the admin commands | `pg_roles` grants; `test_every_table_has_a_scope_rule` |
+| Slow or hanging dependencies hang health probes or exhaust threads | per-check timeout, at most 4 in-flight checks per dependency | `test_a_hanging_check_fails_within_the_timeout` |
+| A failed backup or broken audit chain goes unnoticed | outcomes recorded and alerted (`AxiomBackupFailed`, `AxiomBackupTooOld`, `AxiomAuditChainBroken`, `AxiomAuditVerifyStale`); staleness alerts cover a failure that cannot reach the database | `test_backup_and_audit_results_are_exported`, promtool tests in `deploy/monitoring/prometheus/tests/` |
+
 ## Open items (must be closed before an internet deployment)
 
 1. **Backup encryption** (closed for the archive by ADR-020 when `AXIOM_BACKUP_ENCRYPTION=required`): archives are encrypted for an offline X25519 key. Open: unencrypted archives are still possible with `auto` and no recipient; custody of the private key is the operator's; verify and restore write a temporary plaintext copy; database storage encryption and the encryption of database snapshots and WAL archives are the database operator's job (requirements in `docs/deployment/postgresql.md`); S3 server-side encryption is checked against SeaweedFS SSE-S3 and a stub for SSE-KMS (ADR-024); objects stored before encryption was configured are re-encrypted only when reused.

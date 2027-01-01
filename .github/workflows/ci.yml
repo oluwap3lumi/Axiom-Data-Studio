@@ -212,6 +212,26 @@ jobs:
         if: always()
         run: docker compose -f deploy/test/compose.yaml down -v
 
+  monitoring:
+    # ADR-027: the Prometheus, Alertmanager and Grafana examples, checked with the official
+    # tools, and a real Prometheus scraping a running API with the metrics token.
+    name: Monitoring rules + scrape · ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - run: uv sync --locked
+      - name: promtool and amtool (config, rules, rule unit tests, alert routing)
+        run: bash scripts/check-monitoring.sh
+      - name: Prometheus scrapes the API (authorised, wrong token refused, rules evaluate)
+        run: bash scripts/ci-monitoring-e2e.sh
+
   supply-chain:
     name: Dependency vulnerabilities + licenses
     runs-on: ubuntu-latest

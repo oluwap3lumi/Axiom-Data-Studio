@@ -150,6 +150,10 @@ def install_handlers(app: FastAPI) -> None:
     async def _database(request: Request, exc: Exception) -> JSONResponse:
         """ADR-023: outages, pool exhaustion and timeouts are a 503 with a fixed message; the
         driver's message (which can name hosts and roles) stays out of the answer and log."""
+        if isinstance(exc, PoolTimeoutError):  # raised by the pool: no engine event fires
+            from axiom_api.telemetry import DB_ERRORS  # noqa: PLC0415
+
+            DB_ERRORS.inc(kind="pool_timeout")
         if not database_unavailable(exc):
             log.exception("unhandled database error request_id=%s", _request_id(request))
             return error_response(request, 500, "internal_error", "An unexpected error occurred.")

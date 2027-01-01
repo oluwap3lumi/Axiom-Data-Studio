@@ -1,0 +1,21 @@
+# Nightly encrypted backup (ADR-020), recorded for monitoring (ADR-027: AxiomBackupFailed,
+# AxiomBackupTooOld). Install to /etc/systemd/system/ with axiom-backup.timer.
+#
+# Verification needs the backup private key, which stays off this host: run
+# `axiom-admin verify <archive> --identity <key> --require-signature` on the restore-test
+# machine (with AXIOM_DATABASE_URL set there, so the result is recorded as backup_verify).
+[Unit]
+Description=Axiom Data Studio backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=axiom-api
+EnvironmentFile=/etc/axiom/api.env
+# AXIOM_BACKUP_ENCRYPTION=required and AXIOM_BACKUP_RECIPIENT belong in api.env.
+ExecStart=/bin/sh -ec 'exec /opt/axiom/venv/bin/axiom-admin backup "/var/backups/axiom/axiom-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).zip"'
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/axiom /var/lib/axiom

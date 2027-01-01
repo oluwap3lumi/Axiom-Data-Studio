@@ -191,10 +191,18 @@ def make_postgres_engine(url: str, opts: PgOptions | None = None) -> Engine:
 
 
 def engine_for(settings: Settings, purpose: str = "api") -> Engine:
-    """The metadata engine: PostgreSQL if ``AXIOM_DATABASE_URL`` is set, else SQLite."""
+    """The metadata engine: PostgreSQL if ``AXIOM_DATABASE_URL`` is set, else SQLite.
+    Statements are timed and database errors counted (ADR-027)."""
+    from axiom_api.telemetry import instrument_engine  # noqa: PLC0415 - import cycle
+
     if settings.database_url:
-        return make_postgres_engine(settings.database_url, PgOptions.for_purpose(settings, purpose))
-    return make_engine(settings.database_path)
+        engine = make_postgres_engine(
+            settings.database_url, PgOptions.for_purpose(settings, purpose)
+        )
+    else:
+        engine = make_engine(settings.database_path)
+    instrument_engine(engine, settings.db_slow_query_ms)
+    return engine
 
 
 def migration_engine_for(settings: Settings) -> Engine:

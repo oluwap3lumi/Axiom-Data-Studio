@@ -1,0 +1,68 @@
+# Example Alertmanager configuration for Axiom Data Studio (ADR-027).
+# Placeholders only: put receiver URLs and keys in files read at start-up (*_file options),
+# never in this file or the repository. See docs/operations/observability.md.
+
+route:
+  receiver: platform-chat
+  # One notification per problem: alerts of the same name and pool (or host) are grouped,
+  # so five API hosts reporting the same database outage send one message.
+  group_by: [alertname, pool]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    - matchers: [severity="info"]
+      receiver: blackhole # recorded in Alertmanager and on the dashboard, not sent
+    - matchers: [severity="critical", owner="security"]
+      receiver: security-page
+      repeat_interval: 1h
+    - matchers: [severity="critical"]
+      receiver: platform-page
+      repeat_interval: 1h
+    - matchers: [owner="security"]
+      receiver: security-chat
+    - matchers: [owner="data-operations"]
+      receiver: data-operations-chat
+
+inhibit_rules:
+  # The critical alert of a group mutes its warning (error budget fast vs slow, queue
+  # stalled vs delayed, disk critical vs low, ...).
+  - source_matchers: [severity="critical"]
+    target_matchers: [severity="warning"]
+    equal: [alertgroup, pool, instance]
+  # A down database explains slow requests, API errors, stalled queues and missing runners
+  # (which cannot renew their registration): page for the database only.
+  - source_matchers: [alertname="AxiomDatabaseUnavailable"]
+    target_matchers:
+      - component=~"api|jobs|runners|database"
+      - alertname!="AxiomDatabaseUnavailable"
+      - alertname!="AxiomApiDown"
+  # A down or unscrapable API explains everything derived from its metrics.
+  - source_matchers: [alertname="AxiomApiTargetMissing"]
+    target_matchers: [alertname!="AxiomApiTargetMissing"]
+  # A missing object store explains the operation errors.
+  - source_matchers: [alertname="AxiomObjectStoreUnavailable"]
+    target_matchers: [alertname="AxiomObjectStoreErrors"]
+
+receivers:
+  - name: blackhole
+  - name: platform-page
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/platform-page-url # pager integration webhook
+        send_resolved: true
+  - name: platform-chat
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/platform-chat-url
+        send_resolved: true
+  - name: security-page
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/security-page-url
+        send_resolved: true
+  - name: security-chat
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/security-chat-url
+        send_resolved: true
+  - name: data-operations-chat
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/data-operations-chat-url
+        send_resolved: true

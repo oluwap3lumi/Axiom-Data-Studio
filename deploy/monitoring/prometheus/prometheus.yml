@@ -1,0 +1,62 @@
+# Example Prometheus configuration for Axiom Data Studio (ADR-027).
+# Copy to /etc/prometheus/prometheus.yml and replace the example addresses. Placeholders
+# only: no secret is stored in this file. See docs/operations/observability.md.
+
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+  external_labels:
+    deployment: axiom-production # one value per Axiom deployment
+
+rule_files:
+  - /etc/prometheus/rules/axiom-rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["127.0.0.1:9093"]
+
+scrape_configs:
+  # Every Axiom API process. HTTP, authentication, database-pool and process series are
+  # per process, so list every API host. Job, runner and maintenance series come from the
+  # shared database and are the same on every host (the rules use max without(instance)).
+  #
+  # /api/v1/metrics answers only with AXIOM_METRICS_TOKEN; any other request gets 404. The
+  # token file holds the token only (mode 0600, owned by the prometheus user). Reach the
+  # API on loopback, or through the private metrics listener in deploy/nginx/axiom.conf;
+  # never through the public site (nginx and the BFF both refuse that path).
+  - job_name: axiom-api
+    metrics_path: /api/v1/metrics
+    scheme: http
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/axiom-metrics-token
+    scrape_timeout: 20s # the scrape runs bounded dependency checks (AXIOM_READY_TIMEOUT_S)
+    static_configs:
+      - targets: ["127.0.0.1:8000"]
+        labels:
+          service: axiom-api
+  # Through the private metrics listener instead (TLS on the monitoring network):
+  # - job_name: axiom-api
+  #   metrics_path: /metrics
+  #   scheme: https
+  #   tls_config:
+  #     ca_file: /etc/prometheus/tls/monitoring-ca.pem
+  #   authorization:
+  #     type: Bearer
+  #     credentials_file: /etc/prometheus/secrets/axiom-metrics-token
+  #   static_configs:
+  #     - targets: ["axiom-api-1.internal:9443", "axiom-api-2.internal:9443"]
+
+  # Host CPU, memory, disk and network of every API and runner host (node_exporter,
+  # Apache-2.0, installed separately). Runners expose no port of their own: they report
+  # through the database (axiom_runner_* series on the API).
+  - job_name: node
+    static_configs:
+      - targets: ["127.0.0.1:9100"]
+
+  # Optional: PostgreSQL server statistics (postgres_exporter, Apache-2.0) with its own
+  # read-only monitoring role. Axiom's own series cover what the application sees.
+  # - job_name: postgres
+  #   static_configs:
+  #     - targets: ["127.0.0.1:9187"]

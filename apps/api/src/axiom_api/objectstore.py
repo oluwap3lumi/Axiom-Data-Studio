@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from axiom_api.settings import LOOPBACK_HOSTS, Settings
+from axiom_api.telemetry import OBJECT_STORE_ERRORS, InstrumentedClient
 from axiom_engine.errors import EngineError
 
 log = logging.getLogger("axiom.objectstore")
@@ -58,6 +59,7 @@ def _code(exc: Exception) -> str:
 
 def _unavailable(op: str, exc: Exception) -> EngineError:
     code = _code(exc)
+    OBJECT_STORE_ERRORS.inc(operation=op)
     log.warning("object store %s failed: %s", op, code[:80])
     return EngineError(
         "object_store_unavailable",
@@ -119,7 +121,10 @@ class S3BlobRemote:
         self.kms_key_id = settings.s3_kms_key_id
         # Content older than this is uploaded again when reused (see storage_gc).
         self.refresh_after = dt.timedelta(days=settings.s3_orphan_grace_days / 2)
-        self._client = client if client is not None else self._make_client(settings)
+        # ADR-027: every call is timed and counted (operation and outcome only).
+        self._client = InstrumentedClient(
+            client if client is not None else self._make_client(settings)
+        )
         self._anonymous = anonymous
 
     @staticmethod
@@ -426,6 +431,7 @@ class S3BlobRemote:
         except Exception as exc:
             raise _unavailable("put", exc) from exc
         if not self._encrypted_as_configured(response):
+            OBJECT_STORE_ERRORS.inc(operation="put")
             raise EngineError(
                 "object_store_unencrypted",
                 "The object store did not confirm the requested server-side encryption.",

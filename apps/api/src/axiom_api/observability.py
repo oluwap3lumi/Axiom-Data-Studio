@@ -1,8 +1,10 @@
 """Logs and metrics for operators (P8.5). See ADR-017.
 
 * **Logs**: ``AXIOM_LOG_FORMAT=json`` (the default in server mode) writes one JSON object per
-  line with the time (UTC), level, logger, message and the request, job and run ids of the
-  current context. Exceptions are logged as their type and stack frames (file, line,
+  line with the time (UTC), level, logger, message and the request, trace, project, job and
+  run ids of the current context (ADR-027). Field values whose key names a secret, and
+  secret-shaped text anywhere in a line (signed-URL parameters, bearer tokens, passwords in
+  URLs), are masked. Exceptions are logged as their type and stack frames (file, line,
   function) only: exception messages can quote data values (a failed type conversion, a
   database error), so they are left out of JSON logs. ``text`` keeps the earlier format for
   local debugging.
@@ -16,12 +18,17 @@ from __future__ import annotations
 
 import contextvars
 import datetime as dt
+import importlib
 import json
 import logging
 import math
+import os
+import re
 import sys
 import threading
+import time
 import traceback
+import uuid
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -31,17 +38,71 @@ from axiom_api.settings import Settings
 request_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_id", default=None)
 job_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("job_id", default=None)
 run_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("run_id", default=None)
+# ADR-027: the id that ties a request to the proxy's log line and to the jobs it queued, and
+# the project a request or job works on (an id only, never a name).
+trace_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("trace_id", default=None)
+project_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("project_id", default=None)
+CONTEXT_VARS = (
+    ("request_id", request_id),
+    ("trace_id", trace_id),
+    ("project_id", project_id),
+    ("job_id", job_id),
+    ("run_id", run_id),
+)
+PROCESS_START = time.time()  # process_start_time_seconds: restarts show as a new value
+
+_TRACEPARENT = re.compile(r"^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$")
+_HEX32 = re.compile(r"^[0-9a-f]{32}$")
+_NO_TRACE = "0" * 32
+
+
+def incoming_trace_id(request_id_header: str | None, traceparent: str | None) -> str:
+    """The trace id of a request: the proxy's ``X-Request-ID`` (nginx ``$request_id``, 32 hex
+    digits, optionally with dashes), else the W3C ``traceparent`` trace id, else a new one.
+    Anything else is ignored, so a caller cannot put arbitrary text into the logs."""
+    if request_id_header and len(request_id_header) <= 64:
+        value = request_id_header.strip().lower().replace("-", "")
+        if _HEX32.match(value) and value != _NO_TRACE:
+            return value
+    if traceparent and len(traceparent) <= 64:
+        m = _TRACEPARENT.match(traceparent.strip().lower())
+        if m and m.group(1) != _NO_TRACE:
+            return m.group(1)
+    return uuid.uuid4().hex
+
+
+def valid_trace_id(value: object) -> str | None:
+    return value if isinstance(value, str) and _HEX32.match(value) else None
 
 
 @contextmanager
-def job_context(job: str, run: str) -> Iterator[None]:
-    """Tag every log line written while a job runs with its job and run ids."""
-    t1, t2 = job_id.set(job), run_id.set(run)
+def job_context(
+    job: str, run: str, trace: str | None = None, project: str | None = None
+) -> Iterator[None]:
+    """Tag every log line written while a job runs with its job, run, trace and project ids."""
+    tokens = [
+        (job_id, job_id.set(job)),
+        (run_id, run_id.set(run)),
+        (trace_id, trace_id.set(trace)),
+        (project_id, project_id.set(project)),
+    ]
     try:
         yield
     finally:
-        job_id.reset(t1)
-        run_id.reset(t2)
+        for var, token in reversed(tokens):
+            var.reset(token)
+
+
+# Field names whose values are never written (defence in depth: callers pass ids and codes).
+_SENSITIVE_KEY = re.compile(
+    r"pass(word|wd|phrase)?$|secret|token|authori[sz]ation|cookie|api_?key|private_?key|"
+    r"credential|signature|^dsn$|connection_?string|^sig$",
+    re.IGNORECASE,
+)
+
+
+def _safe_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    return {k: (REDACTED if _SENSITIVE_KEY.search(k) else v) for k, v in fields.items()}
 
 
 class JsonFormatter(logging.Formatter):
@@ -59,13 +120,13 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }
-        for key, var in (("request_id", request_id), ("job_id", job_id), ("run_id", run_id)):
+        for key, var in CONTEXT_VARS:
             value = var.get()
             if value:
                 out[key] = value
         fields = getattr(record, "fields", None)
         if isinstance(fields, dict):  # never overwrite the fixed keys
-            out.update({k: v for k, v in fields.items() if k not in out})
+            out.update({k: v for k, v in _safe_fields(fields).items() if k not in out})
         if record.exc_info and record.exc_info[0] is not None:
             exc_type, _exc, tb = record.exc_info
             out["exc_type"] = exc_type.__name__
@@ -86,11 +147,33 @@ class TextFormatter(logging.Formatter):
         line = super().format(record)
         fields = getattr(record, "fields", None)
         if isinstance(fields, dict) and fields:
-            line += " " + " ".join(f"{k}={v}" for k, v in fields.items())
+            line += " " + " ".join(f"{k}={v}" for k, v in _safe_fields(fields).items())
         return line
 
 
 REDACTED = "[redacted]"
+# Secret-shaped text, whatever wrote it: signed-URL parameters (S3 SigV4, Azure SAS, GCS),
+# bearer tokens and passwords in URLs (ADR-027).
+SECRET_PATTERNS = (
+    (
+        re.compile(
+            r"(?i)\b((?:X-Amz-(?:Signature|Credential|Security-Token)|X-Goog-(?:Signature|"
+            r"Credential)|Signature|sig|AWSAccessKeyId|access_token|id_token|code)=)[^&\s\"'<>]+"
+        ),
+        r"\1" + REDACTED,
+    ),
+    (re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 " + REDACTED),
+    (
+        re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,20}://[^:/@\s\"']{1,256}):[^@\s\"'/]{1,256}@"),
+        r"\1:" + REDACTED + "@",
+    ),
+)
+
+
+def redact_text(line: str) -> str:
+    for pattern, replacement in SECRET_PATTERNS:
+        line = pattern.sub(replacement, line)
+    return line
 
 
 def secret_values(settings: Settings) -> list[str]:
@@ -127,7 +210,8 @@ def _anthropic_key() -> str | None:
 
 
 class RedactingFormatter(logging.Formatter):
-    """Masks known secret values anywhere in a formatted line, exception text included.
+    """Masks known secret values anywhere in a formatted line, exception text included, and
+    secret-shaped text (``SECRET_PATTERNS``).
 
     Defence in depth: Axiom does not log secrets on purpose (settings have ``repr=False``,
     database errors hide parameters, S3 errors carry codes only). This catches what a
@@ -142,7 +226,7 @@ class RedactingFormatter(logging.Formatter):
         for value in self.values:
             if value in line:
                 line = line.replace(value, REDACTED)
-        return line
+        return redact_text(line)
 
 
 def configure_logging(settings: Settings, service: str) -> None:
@@ -244,6 +328,86 @@ class Histogram:
 def gauge(name: str, help_text: str, samples: Iterable[tuple[dict[str, str], float]]) -> list[str]:
     lines = [f"# HELP {name} {help_text}", f"# TYPE {name} gauge"]
     lines += [f"{name}{_fmt_labels(_labels(lbl))} {_num(v)}" for lbl, v in samples]
+    return lines
+
+
+class Gauge:
+    """A value set in process (slots in use, for example)."""
+
+    def __init__(self, name: str, help_text: str) -> None:
+        self.name, self.help = name, help_text
+        self._values: dict[Labels, float] = {}
+        self._lock = threading.Lock()
+
+    def set(self, value: float, **labels: str) -> None:
+        with self._lock:
+            self._values[_labels(labels)] = value
+
+    def add(self, amount: float, **labels: str) -> None:
+        key = _labels(labels)
+        with self._lock:
+            self._values[key] = self._values.get(key, 0.0) + amount
+
+    def render(self) -> list[str]:
+        with self._lock:
+            items = sorted(self._values.items())
+        lines = [f"# HELP {self.name} {self.help}", f"# TYPE {self.name} gauge"]
+        lines += [f"{self.name}{_fmt_labels(k)} {_num(v)}" for k, v in items]
+        return lines
+
+
+def process_stats() -> dict[str, float]:
+    """This process: CPU seconds (every platform), and on Linux resident and virtual memory,
+    open and maximum file descriptors and threads. Missing values are left out, not 0."""
+    times = os.times()
+    out: dict[str, float] = {"cpu_seconds": times.user + times.system}
+    posix: Any = os  # sysconf and resource exist on POSIX only
+    try:
+        page = posix.sysconf("SC_PAGE_SIZE")
+        with open("/proc/self/statm", encoding="ascii") as fh:
+            size, resident = (int(v) for v in fh.read().split()[:2])
+        out["resident_bytes"], out["virtual_bytes"] = resident * page, size * page
+        out["open_fds"] = float(len(os.listdir("/proc/self/fd")))
+        with open("/proc/self/status", encoding="ascii") as fh:
+            for row in fh:
+                if row.startswith("Threads:"):
+                    out["threads"] = float(row.split()[1])
+    except (OSError, ValueError, AttributeError):
+        pass  # not Linux
+    try:
+        resource: Any = importlib.import_module("resource")  # POSIX only
+        soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+        if soft != resource.RLIM_INFINITY:
+            out["max_fds"] = float(soft)
+    except ImportError:
+        pass
+    return out
+
+
+_PROCESS_SERIES = (
+    ("cpu_seconds", "process_cpu_seconds_total", "counter", "User and system CPU time."),
+    ("resident_bytes", "process_resident_memory_bytes", "gauge", "Resident memory."),
+    ("virtual_bytes", "process_virtual_memory_bytes", "gauge", "Virtual memory size."),
+    ("open_fds", "process_open_fds", "gauge", "Open file descriptors."),
+    ("max_fds", "process_max_fds", "gauge", "Maximum open file descriptors."),
+    ("threads", "process_threads", "gauge", "Operating-system threads."),
+)
+
+
+def process_lines() -> list[str]:
+    """The standard Prometheus ``process_*`` series for this process (names as the official
+    client libraries use them, so ready-made dashboards work)."""
+    stats = process_stats()
+    lines: list[str] = []
+    for key, name, kind, help_text in _PROCESS_SERIES:
+        if key in stats:
+            lines += [f"# HELP {name} {help_text}", f"# TYPE {name} {kind}"]
+            lines.append(f"{name} {_num(stats[key])}")
+    lines += [
+        "# HELP process_start_time_seconds Start time of the process (Unix seconds).",
+        "# TYPE process_start_time_seconds gauge",
+        f"process_start_time_seconds {_num(round(PROCESS_START, 3))}",
+    ]
     return lines
 
 

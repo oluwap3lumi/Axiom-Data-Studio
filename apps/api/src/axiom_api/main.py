@@ -68,12 +68,20 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         rid = uuid.uuid4().hex
         request.state.request_id = rid
         token = observability.request_id.set(rid)
+        # ADR-027: the proxy's request id (or a W3C traceparent) joins this request's log
+        # lines to the proxy's and to the jobs it queues. Validated: 32 hex digits only.
+        trace = observability.incoming_trace_id(
+            request.headers.get("x-request-id"), request.headers.get("traceparent")
+        )
+        trace_token = observability.trace_id.set(trace)
+        project_token = observability.project_id.set(None)
         started = time.perf_counter()
         status = 500
         try:
             response = await call_next(request)
             status = response.status_code
             response.headers["X-Request-ID"] = rid
+            response.headers["X-Trace-ID"] = trace
             response.headers["Cache-Control"] = "no-store"
             await _audit_success(request, response, rid)
             return response
@@ -93,6 +101,8 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
                     }
                 },
             )
+            observability.project_id.reset(project_token)
+            observability.trace_id.reset(trace_token)
             observability.request_id.reset(token)
 
     app.include_router(health.router, prefix=API_PREFIX)

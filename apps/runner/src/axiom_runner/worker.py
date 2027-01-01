@@ -39,9 +39,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from axiom_api import __version__, fleet, observability, signing, telemetry
 from axiom_api import jobs as jobq
-from axiom_api import observability, signing
-from axiom_api.persistence.db import session_scope
+from axiom_api.persistence.db import session_scope, utcnow
 from axiom_api.persistence.scope import ProjectScopedStore, scoped_sessions
 from axiom_api.services.maintenance import cleanup_stale_staging, find_orphan_blobs
 from axiom_api.state import AppState
@@ -243,6 +243,11 @@ class Runner:
         self.inline_handlers = dict(handlers or HANDLERS)
         self.owner = f"{socket.gethostname()[:24]}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         self.stop_event = threading.Event()
+        # ADR-027: what the registration row reports (busy slots, finished jobs by state).
+        self.started_at = utcnow()
+        self._busy = 0
+        self._finished: dict[str, int] = {}
+        self._counts_lock = threading.Lock()
         settings = state.settings
         self.isolated = settings.job_isolation == "process"
         if self.isolated:
@@ -344,6 +349,10 @@ class Runner:
         if removed:
             log.info("removed %d stale staging director(ies)", removed)
         with session_scope(self.state.sessions) as s:
+            pruned = fleet.prune_runners(s)
+        if pruned:
+            log.info("removed %d runner registration(s) older than 24 hours", pruned)
+        with session_scope(self.state.sessions) as s:
             report = find_orphan_blobs(s, self.state.store)
         if report.orphan_count:
             log.warning(
@@ -378,13 +387,24 @@ class Runner:
                 return None
             job_id, run_id, project_id = job.id, job.run_id, job.project_id
             kind, payload = job.kind, dict(job.payload)
-        with observability.job_context(job_id, run_id):
-            self._run_claimed(job_id, run_id, project_id, kind, payload)
+            trace = observability.valid_trace_id(job.trace_id)
+        with self._counts_lock:
+            self._busy += 1
+        try:
+            with observability.job_context(job_id, run_id, trace, project_id):
+                state = self._run_claimed(job_id, run_id, project_id, kind, payload)
+        finally:
+            with self._counts_lock:
+                self._busy -= 1
+        with self._counts_lock:
+            self._finished[state] = self._finished.get(state, 0) + 1
         return job_id
 
     def _run_claimed(
         self, job_id: str, run_id: str, project_id: str, kind: str, payload: dict[str, Any]
-    ) -> None:
+    ) -> str:
+        """Run a claimed job and record its outcome; returns the final state (or
+        ``lease_lost`` when the result was discarded)."""
         log.info("claimed job=%s kind=%s", job_id, kind)
         staging = self.state.store.new_staging_dir()
         owner_file = _mark_staging(staging)
@@ -405,7 +425,7 @@ class Runner:
                 owner_file.unlink()
         if outcome.lease_lost:
             log.error("job=%s lost its lease; result discarded", job_id)
-            return
+            return "lease_lost"
         if outcome.state == jobq.JobState.SUCCEEDED:
             outcome = self._sign_outputs(run_id, outcome)
         with session_scope(self.state.sessions) as s:
@@ -422,7 +442,14 @@ class Runner:
                 environment_hash=environment_hash(env),
                 resource_usage=outcome.usage,
             )
-        log.info("finished job=%s state=%s usage=%s", job_id, outcome.state, outcome.usage)
+        log.info(
+            "finished job=%s state=%s usage=%s",
+            job_id,
+            outcome.state,
+            outcome.usage,
+            extra={"fields": {"kind": kind, "state": str(outcome.state), "error": outcome.code}},
+        )
+        return str(outcome.state)
 
     def _sign_outputs(self, run_id: str, outcome: Outcome) -> Outcome:
         """Sign the run's signable artifacts here, in the runner: job processes never hold the
@@ -553,6 +580,7 @@ class Runner:
             memory_limit_bytes=limit_bytes,
             duckdb_memory_limit=duckdb_budget(settings.job_memory_mb, settings.duckdb_memory_limit),
             handlers_module=settings.runner_handlers,
+            trace_id=observability.trace_id.get(),
             secret=claim.secret,
             extra_ports=claim.extra_ports,
         )
@@ -807,9 +835,74 @@ class Runner:
                 log.exception("scheduler tick failed")
             self.stop_event.wait(interval)
 
+    # -- registration (ADR-027) ---------------------------------------------------------
+    def stats(self) -> dict[str, Any]:
+        """Numbers for the registration row: this process, not its jobs."""
+        proc = observability.process_stats()
+        with self._counts_lock:
+            finished = dict(self._finished)
+        out: dict[str, Any] = {
+            "cpu_seconds": round(proc["cpu_seconds"], 3),
+            "jobs": finished,
+            "object_store_errors": telemetry.counter_values(telemetry.OBJECT_STORE_ERRORS),
+            "db_errors": telemetry.counter_values(telemetry.DB_ERRORS),
+        }
+        if "resident_bytes" in proc:
+            out["resident_bytes"] = proc["resident_bytes"]
+        return out
+
+    def _slots(self) -> int:
+        return max(1, self.state.settings.max_concurrent_jobs)
+
+    def register(self) -> bool:
+        try:
+            with session_scope(self.state.sessions) as s:
+                fleet.register_runner(
+                    s,
+                    runner_id=self.owner,
+                    pool=self.state.settings.worker_pool,
+                    slots=self._slots(),
+                    version=__version__,
+                )
+            return True
+        except Exception:  # noqa: BLE001 - retried by the registration loop
+            log.warning("runner registration failed; retrying")
+            return False
+
+    def renew(self) -> None:
+        with self._counts_lock:
+            busy = self._busy
+        with session_scope(self.state.sessions) as s:
+            fleet.renew_runner(
+                s,
+                runner_id=self.owner,
+                pool=self.state.settings.worker_pool,
+                slots=self._slots(),
+                busy=busy,
+                version=__version__,
+                stats=self.stats(),
+                started_at=self.started_at,
+            )
+
+    def _registry_loop(self) -> None:
+        interval = fleet.registry_interval(self.state.settings)
+        while not self.stop_event.wait(interval):
+            try:
+                self.renew()
+            except Exception:  # noqa: BLE001 - shows as a lost runner if it persists
+                log.warning("runner registration not renewed; retrying")
+
+    def unregister(self) -> None:
+        try:
+            with session_scope(self.state.sessions) as s:
+                fleet.stop_runner(s, self.owner)
+        except Exception:  # noqa: BLE001 - the row then ages into "lost"
+            log.warning("runner stop not recorded")
+
     def serve(self) -> None:
         self.recover()
         self.maintenance()
+        self.register()
         settings = self.state.settings
         log.info(
             "runner %s started (pool=%s, isolation=%s, sandbox=%s/%s, slots=%d, timeout=%ss, "
@@ -832,6 +925,7 @@ class Runner:
             slots.append(
                 threading.Thread(target=self._scheduler_loop, name="scheduler", daemon=True)
             )
+        slots.append(threading.Thread(target=self._registry_loop, name="registry", daemon=True))
         for t in slots:
             t.start()
         while not self.stop_event.is_set():
@@ -839,4 +933,5 @@ class Runner:
             self.stop_event.wait(max(5.0, settings.job_lease_seconds / 2))
         for t in slots:
             t.join(timeout=settings.cancel_grace_s + 30)
+        self.unregister()
         log.info("runner %s stopped", self.owner)

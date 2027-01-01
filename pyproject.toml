@@ -40,6 +40,8 @@ known-first-party = ["axiom_engine", "axiom_cli", "axiom_api", "axiom_runner", "
 "examples/**" = ["S311"]
 # Lazy imports are deliberate: platform-specific modules; engine loaded only in the measured child.
 "scripts/benchmark*.py" = ["PLC0415", "T201", "E501"]
+# Dashboard generator: PromQL queries are single long strings; panel helpers take layout args.
+"scripts/build_grafana_dashboard.py" = ["E501", "PLR0917", "PLR0913", "T201"]
 "**/migrations/**" = ["N999"]
 # Method metadata (citations, assumption statements) are long prose strings that the
 # formatter cannot wrap; code lines are still formatted to 100 columns by ruff format.

@@ -1,0 +1,576 @@
+# promtool unit tests for axiom-rules.yml (ADR-027):
+#   promtool test rules deploy/monitoring/prometheus/tests/axiom-rules.test.yml
+# Each test feeds synthetic series and checks that the failure condition fires (or not).
+rule_files:
+- ../rules/axiom-rules.yml
+evaluation_interval: 30s
+tests:
+- name: sustained 5xx burns the error budget fast
+  interval: 1m
+  input_series:
+  - series: axiom_http_requests_total{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",status="200"}
+    values: 0+540x120
+  - series: axiom_http_requests_total{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",status="500"}
+    values: 0+60x120
+  alert_rule_test:
+  - eval_time: 70m
+    alertname: AxiomApiErrorBudgetBurnFast
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        owner: platform
+        component: api
+        alertgroup: api-errors
+        job: axiom-api
+      exp_annotations:
+        summary: Axiom API errors are using the monthly error budget 14x too fast
+        description: More than 7.2% of API requests failed with a 5xx over the last hour and the last 5 minutes.
+        runbook: docs/operations/observability.md#axiomapierrorbudgetburn
+  - eval_time: 70m
+    alertname: AxiomApiHighLatency
+    exp_alerts: []
+- name: a low error rate does not alert
+  interval: 1m
+  input_series:
+  - series: axiom_http_requests_total{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",status="200"}
+    values: 0+999x400
+  - series: axiom_http_requests_total{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",status="500"}
+    values: 0+1x400
+  alert_rule_test:
+  - eval_time: 6h10m
+    alertname: AxiomApiErrorBudgetBurnFast
+    exp_alerts: []
+  - eval_time: 6h10m
+    alertname: AxiomApiErrorBudgetBurnSlow
+    exp_alerts: []
+- name: slow interactive requests alert, slow exports do not
+  interval: 1m
+  input_series:
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="0.005"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="0.01"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="0.025"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="0.05"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="0.1"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="0.25"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="0.5"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="1"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="2.5"}
+    values: 0+60x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="5"}
+    values: 0+60x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="10"}
+    values: 0+60x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="30"}
+    values: 0+60x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",le="+Inf"}
+    values: 0+60x40
+  - series: axiom_http_requests_total{job="axiom-api",instance="a",method="GET",route="/api/v1/projects",status="200"}
+    values: 0+60x40
+  alert_rule_test:
+  - eval_time: 25m
+    alertname: AxiomApiHighLatency
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: platform
+        component: api
+        alertgroup: api-latency
+        job: axiom-api
+      exp_annotations:
+        summary: Axiom API interactive requests are slow
+        description: The 95th percentile of interactive requests has been above 1.5 s for 15 minutes.
+        runbook: docs/operations/observability.md#axiomapihighlatency
+  - eval_time: 25m
+    alertname: AxiomApiVeryHighLatency
+    exp_alerts: []
+- name: slow downloads are excluded from the latency objective
+  interval: 1m
+  input_series:
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="0.005"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="0.01"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="0.025"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="0.05"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="0.1"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="0.25"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="0.5"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="1"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="2.5"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="5"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="10"}
+    values: 0+0x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="30"}
+    values: 0+60x40
+  - series: axiom_http_request_duration_seconds_bucket{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",le="+Inf"}
+    values: 0+60x40
+  - series: axiom_http_requests_total{job="axiom-api",instance="a",method="GET",route="/api/v1/artifacts/{artifact_id}/download",status="200"}
+    values: 0+60x40
+  alert_rule_test:
+  - eval_time: 25m
+    alertname: AxiomApiHighLatency
+    exp_alerts: []
+- name: database unavailable and API down
+  interval: 1m
+  input_series:
+  - series: axiom_dependency_up{job="axiom-api",instance="a",dependency="database"}
+    values: 1 1 0x10
+  - series: axiom_dependency_up{job="axiom-api",instance="a",dependency="schema"}
+    values: 1 1 0x10
+  - series: up{job="axiom-api",instance="b"}
+    values: 1 0x10
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: AxiomDatabaseUnavailable
+    exp_alerts: []
+  - eval_time: 5m
+    alertname: AxiomDatabaseUnavailable
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        owner: platform
+        component: database
+        alertgroup: database-down
+        job: axiom-api
+        instance: a
+        dependency: database
+      exp_annotations:
+        summary: Axiom API a cannot reach the metadata database
+        description: The database did not answer a SELECT 1 within AXIOM_READY_TIMEOUT_S on consecutive scrapes.
+        runbook: docs/operations/observability.md#axiomdatabaseunavailable
+  - eval_time: 8m
+    alertname: AxiomDatabaseSchemaMismatch
+    exp_alerts: []
+  - eval_time: 5m
+    alertname: AxiomApiDown
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        owner: platform
+        component: api
+        alertgroup: api-down
+        job: axiom-api
+        instance: b
+      exp_annotations:
+        summary: Axiom API b cannot be scraped
+        description: The API process is down, unreachable, or refused the metrics token (a wrong token answers 404).
+        runbook: docs/operations/observability.md#axiomapidown
+- name: worker pool exhausted, duplicated across two API hosts, fires once
+  interval: 1m
+  input_series:
+  - series: axiom_runner_slots{job="axiom-api",instance="a",pool="default"}
+    values: 4x30
+  - series: axiom_runner_slots{job="axiom-api",instance="b",pool="default"}
+    values: 4x30
+  - series: axiom_runner_slots_busy{job="axiom-api",instance="a",pool="default"}
+    values: 4x30
+  - series: axiom_runner_slots_busy{job="axiom-api",instance="b",pool="default"}
+    values: 4x30
+  - series: axiom_job_queue_oldest_age_seconds{job="axiom-api",instance="a",pool="default"}
+    values: 600x30
+  - series: axiom_job_queue_oldest_age_seconds{job="axiom-api",instance="b",pool="default"}
+    values: 600x30
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: AxiomWorkerPoolExhausted
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: AxiomWorkerPoolExhausted
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: platform
+        component: runners
+        alertgroup: runners-capacity
+        job: axiom-api
+        pool: default
+      exp_annotations:
+        summary: Every job slot of pool default is busy and jobs wait over 5 minutes
+        description: 'The pool has been saturated for 15 minutes: add runners or slots, or find the long jobs.'
+        runbook: docs/operations/observability.md#axiomworkerpoolexhausted
+- name: queued jobs with no runner up
+  interval: 1m
+  input_series:
+  - series: axiom_jobs{job="axiom-api",instance="a",pool="gpu",kind="profile",state="queued"}
+    values: 3x20
+  - series: axiom_runners{job="axiom-api",instance="a",pool="gpu",status="up"}
+    values: '0x20'
+  - series: axiom_runners{job="axiom-api",instance="a",pool="gpu",status="lost"}
+    values: 1x20
+  - series: axiom_jobs{job="axiom-api",instance="a",pool="default",kind="profile",state="queued"}
+    values: 3x20
+  - series: axiom_runners{job="axiom-api",instance="a",pool="default",status="up"}
+    values: 2x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: AxiomNoRunnerForQueuedJobs
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        owner: platform
+        component: runners
+        alertgroup: runners-down
+        job: axiom-api
+        pool: gpu
+      exp_annotations:
+        summary: Jobs are waiting in pool gpu and no runner is up
+        description: No runner of this pool renewed its registration; queued jobs will not start.
+        runbook: docs/operations/observability.md#axiomnorunnerforqueuedjobs
+  - eval_time: 10m
+    alertname: AxiomRunnerLost
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: platform
+        component: runners
+        alertgroup: runners-lost
+        job: axiom-api
+        pool: gpu
+      exp_annotations:
+        summary: A runner of pool gpu stopped without a clean shutdown
+        description: Its registration stopped being renewed (killed, crashed, or cut off from the database).
+        runbook: docs/operations/observability.md#axiomrunnerlost
+- name: runner restart loop, but not a rolling deployment
+  interval: 1m
+  input_series:
+  - series: axiom_runner_starts_last_hour{job="axiom-api",instance="a",pool="default"}
+    values: 4x5
+  - series: axiom_runners{job="axiom-api",instance="a",pool="default",status="up"}
+    values: 1x5
+  - series: axiom_runner_starts_last_hour{job="axiom-api",instance="a",pool="etl"}
+    values: 4x5
+  - series: axiom_runners{job="axiom-api",instance="a",pool="etl",status="up"}
+    values: 4x5
+  alert_rule_test:
+  - eval_time: 2m
+    alertname: AxiomRunnerRestartLoop
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: platform
+        component: runners
+        alertgroup: runners-restart
+        job: axiom-api
+        pool: default
+      exp_annotations:
+        summary: Runners of pool default keep restarting
+        description: More than two starts per running runner in the last hour (a deployment restarts each once).
+        runbook: docs/operations/observability.md#axiomrunnerrestartloop
+- name: a growing queue delay warns, then pages
+  interval: 1m
+  input_series:
+  - series: axiom_job_queue_oldest_age_seconds{job="axiom-api",instance="a",pool="default"}
+    values: 0+60x90
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: AxiomJobQueueDelayHigh
+    exp_alerts: []
+  - eval_time: 22m
+    alertname: AxiomJobQueueDelayHigh
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: platform
+        component: jobs
+        alertgroup: jobs-queue
+        job: axiom-api
+        pool: default
+      exp_annotations:
+        summary: The oldest queued job in pool default has waited over 15 minutes
+        description: Jobs are queuing faster than runners take them.
+        runbook: docs/operations/observability.md#axiomjobqueuedelay
+  - eval_time: 22m
+    alertname: AxiomJobQueueStalled
+    exp_alerts: []
+  - eval_time: 67m
+    alertname: AxiomJobQueueStalled
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        owner: platform
+        component: jobs
+        alertgroup: jobs-queue
+        job: axiom-api
+        pool: default
+      exp_annotations:
+        summary: The oldest queued job in pool default has waited over an hour
+        description: The queue is stalled or far beyond capacity.
+        runbook: docs/operations/observability.md#axiomjobqueuedelay
+- name: repeated failures of one job kind
+  interval: 1m
+  input_series:
+  - series: axiom_job_failures_last_15m{job="axiom-api",instance="a",pool="default",kind="connector.load",error_code="connector_unreachable"}
+    values: 6x20
+  - series: axiom_jobs_finished_last_15m{job="axiom-api",instance="a",pool="default",kind="connector.load",state="failed"}
+    values: 6x20
+  - series: axiom_jobs_finished_last_15m{job="axiom-api",instance="a",pool="default",kind="connector.load",state="succeeded"}
+    values: 2x20
+  - series: axiom_job_failures_last_15m{job="axiom-api",instance="a",pool="default",kind="profile",error_code="out_of_memory"}
+    values: 6x20
+  - series: axiom_jobs_finished_last_15m{job="axiom-api",instance="a",pool="default",kind="profile",state="failed"}
+    values: 6x20
+  - series: axiom_jobs_finished_last_15m{job="axiom-api",instance="a",pool="default",kind="profile",state="succeeded"}
+    values: 50x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: AxiomJobFailuresRepeated
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: platform
+        component: jobs
+        alertgroup: jobs-failing
+        job: axiom-api
+        pool: default
+        kind: connector.load
+      exp_annotations:
+        summary: Most connector.load jobs in pool default are failing
+        description: At least 5 failures and over half of the finished jobs in the last 15 minutes.
+        runbook: docs/operations/observability.md#axiomjobfailuresrepeated
+  - eval_time: 15m
+    alertname: AxiomJobFailuresAll
+    exp_alerts: []
+- name: object store unreachable and runner upload errors
+  interval: 1m
+  input_series:
+  - series: axiom_dependency_up{job="axiom-api",instance="a",dependency="object_store"}
+    values: '0x10'
+  - series: axiom_runner_object_store_errors_total{job="axiom-api",instance="a",pool="default",runner="h:1:ab",operation="put"}
+    values: 0+1x20
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: AxiomObjectStoreUnavailable
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        owner: platform
+        component: storage
+        alertgroup: storage-down
+        job: axiom-api
+        instance: a
+        dependency: object_store
+      exp_annotations:
+        summary: Axiom API a cannot reach the object store
+        description: The bucket check (HeadBucket) failed or timed out on consecutive scrapes.
+        runbook: docs/operations/observability.md#axiomobjectstoreunavailable
+  - eval_time: 15m
+    alertname: AxiomObjectStoreErrors
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: platform
+        component: storage
+        alertgroup: storage-errors
+        job: axiom-api
+        pool: default
+      exp_annotations:
+        summary: Object-store operations are failing
+        description: 5 or more uploads, downloads or checks failed in 10 minutes (API or runner).
+        runbook: docs/operations/observability.md#axiomobjectstoreunavailable
+- name: failed and overdue backups
+  interval: 1m
+  input_series:
+  - series: axiom_ops_last_run_success{job="axiom-api",instance="a",task="backup"}
+    values: 1x1500 0x200
+  - series: axiom_ops_last_run_timestamp_seconds{job="axiom-api",instance="a",task="backup",outcome="ok"}
+    values: '0x1700'
+  - series: axiom_metrics_database_ok{job="axiom-api",instance="a"}
+    values: 1x1700
+  alert_rule_test:
+  - eval_time: 20h
+    alertname: AxiomBackupTooOld
+    exp_alerts: []
+  - eval_time: 26h
+    alertname: AxiomBackupFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: data-operations
+        component: backup
+        alertgroup: backup
+        job: axiom-api
+      exp_annotations:
+        summary: The latest Axiom backup failed
+        description: axiom-admin backup recorded a failure; the error code is in ops_runs and the backup job's log.
+        runbook: docs/operations/observability.md#axiombackupfailed
+  - eval_time: 27h
+    alertname: AxiomBackupTooOld
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        owner: data-operations
+        component: backup
+        alertgroup: backup
+        job: axiom-api
+      exp_annotations:
+        summary: No successful Axiom backup in the last 26 hours
+        description: The backup schedule is not running or every run fails.
+        runbook: docs/operations/observability.md#axiombackupfailed
+  - eval_time: 27h
+    alertname: AxiomBackupNeverSucceeded
+    exp_alerts: []
+- name: no backup ever recorded
+  interval: 1m
+  input_series:
+  - series: axiom_metrics_database_ok{job="axiom-api",instance="a"}
+    values: 1x200
+  alert_rule_test:
+  - eval_time: 2h
+    alertname: AxiomBackupNeverSucceeded
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: data-operations
+        component: backup
+        alertgroup: backup
+        task: backup
+        outcome: ok
+      exp_annotations:
+        summary: No successful Axiom backup has ever been recorded
+        description: Schedule axiom-admin backup (deploy/monitoring/systemd/axiom-backup.timer).
+        runbook: docs/operations/observability.md#axiombackupfailed
+- name: audit chain broken and audit writes lost
+  interval: 1m
+  input_series:
+  - series: axiom_ops_last_run_success{job="axiom-api",instance="a",task="audit_verify"}
+    values: 1 1 0x5
+  - series: axiom_ops_last_run_timestamp_seconds{job="axiom-api",instance="a",task="audit_verify",outcome="ok"}
+    values: '0x6'
+  - series: axiom_audit_write_failures_total{job="axiom-api",instance="a"}
+    values: 0 0 1 1 1
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: AxiomAuditChainBroken
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        owner: security
+        component: audit
+        alertgroup: audit-chain
+        job: axiom-api
+      exp_annotations:
+        summary: The audit log hash chain failed verification
+        description: An audit event was edited or removed, or verification could not run. Treat as a security incident.
+        runbook: docs/operations/observability.md#axiomauditchainbroken
+  - eval_time: 3m
+    alertname: AxiomAuditWriteFailures
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        owner: security
+        component: audit
+        alertgroup: audit-write
+        job: axiom-api
+      exp_annotations:
+        summary: Audit events could not be written
+        description: Changes committed but their audit events were lost; the API log has the actions and request ids.
+        runbook: docs/operations/observability.md#axiomauditwritefailures
+- name: high API memory
+  interval: 1m
+  input_series:
+  - series: process_resident_memory_bytes{job="axiom-api",instance="a"}
+    values: 3000000000x30
+  - series: process_open_fds{job="axiom-api",instance="a"}
+    values: 100x30
+  - series: process_max_fds{job="axiom-api",instance="a"}
+    values: 1024x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: AxiomApiHighMemory
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: platform
+        component: api
+        alertgroup: api-resources
+        job: axiom-api
+        instance: a
+      exp_annotations:
+        summary: Axiom API a uses more than 2 GiB
+        description: Resident memory has been above 2 GiB for 15 minutes.
+        runbook: docs/operations/observability.md#axiomhighresourceuse
+  - eval_time: 20m
+    alertname: AxiomApiFileDescriptors
+    exp_alerts: []
+- name: sign-in abuse across two API hosts
+  interval: 1m
+  input_series:
+  - series: axiom_auth_failures_total{job="axiom-api",instance="a",kind="sign_in",reason="expired"}
+    values: 0+3x30
+  - series: axiom_auth_failures_total{job="axiom-api",instance="b",kind="sign_in",reason="wrong_browser"}
+    values: 0+3x30
+  - series: axiom_auth_failures_total{job="axiom-api",instance="a",kind="sign_in",reason="cancelled"}
+    values: 0+50x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: AxiomSignInFailuresHigh
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: security
+        component: auth
+        alertgroup: auth-signin
+        job: axiom-api
+      exp_annotations:
+        summary: Many failed sign-ins
+        description: 'More than 30 failed sign-ins in 10 minutes across API hosts: possible credential or callback abuse.'
+        runbook: docs/operations/observability.md#axiomauthenticationabuse
+- name: cancelled sign-ins are not abuse
+  interval: 1m
+  input_series:
+  - series: axiom_auth_failures_total{job="axiom-api",instance="a",kind="sign_in",reason="cancelled"}
+    values: 0+50x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: AxiomSignInFailuresHigh
+    exp_alerts: []
+- name: API restart detection
+  interval: 5m
+  input_series:
+  - series: process_start_time_seconds{job="axiom-api",instance="a"}
+    values: 100 100 400 700 1000 1000 1000
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: AxiomApiRestarted
+    exp_alerts:
+    - exp_labels:
+        severity: info
+        owner: platform
+        component: api
+        alertgroup: api-restart
+        job: axiom-api
+        instance: a
+      exp_annotations:
+        summary: Axiom API a restarted
+        description: 'The process start time changed: a deployment, a crash or an out-of-memory kill.'
+        runbook: docs/operations/observability.md#axiomapirestartloop
+  - eval_time: 20m
+    alertname: AxiomApiRestartLoop
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: platform
+        component: api
+        alertgroup: api-restart
+        job: axiom-api
+        instance: a
+      exp_annotations:
+        summary: Axiom API a restarted 3 or more times in an hour
+        description: The API is crash-looping or being killed (check the journal and memory limits).
+        runbook: docs/operations/observability.md#axiomapirestartloop

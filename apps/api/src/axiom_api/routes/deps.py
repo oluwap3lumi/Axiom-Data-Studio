@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import Depends, Header, Query, Request
 
+from axiom_api import observability, telemetry
 from axiom_api.auth import audit
 from axiom_api.auth.access import (
     LOCAL,
@@ -31,6 +32,7 @@ def require_token(request: Request, authorization: Annotated[str | None, Header(
     if authorization and authorization.startswith("Bearer "):
         presented = authorization.removeprefix("Bearer ").strip()
     if not token_matches(presented, expected):
+        telemetry.auth_failure("service_token", "unauthorized")
         raise ApiError(401, "unauthorized", "A valid service token is required.")
 
 
@@ -75,6 +77,7 @@ def authorize(request: Request) -> None:
     key = route_key(request)
     if not settings.server_mode:
         request.state.access = Access(LOCAL, None, "owner", key)
+        observability.project_id.set(request.path_params.get("project_id"))
         return
     principal: Principal | None = None
     token = request.cookies.get(cookie_name(settings))
@@ -88,7 +91,9 @@ def authorize(request: Request) -> None:
     session = begin_session(state.sessions, write=False)
     try:
         request.state.access = decide(session, settings, principal, key, params)
+        observability.project_id.set(request.state.access.project_id)
     except ApiError as exc:
+        telemetry.auth_failure("session" if exc.status == 401 else "permission", exc.code)
         audit.record(
             state.sessions,
             audit.Event(
