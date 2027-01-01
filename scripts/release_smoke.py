@@ -131,10 +131,18 @@ def main() -> int:
         bin_dir = root / ".venv" / ("Scripts" if WIN else "bin")
         admin = str(bin_dir / "axiom-admin")
         backup = str(base / "backup.zip")
+        key = json.loads(
+            subprocess.run(  # noqa: S603
+                [admin, "signing-key", "--home", str(home)],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+        )["public_key"]
         for args in (
             ["backup", backup, "--home", str(home)],
-            ["verify", backup],
-            ["restore", backup, "--home", str(restored)],
+            ["verify", backup, "--home", str(home), "--require-signature"],
+            ["restore", backup, "--home", str(restored), "--public-key", key],
         ):
             subprocess.run([admin, *args], check=True, stdout=subprocess.DEVNULL)  # noqa: S603
         with running(root, restored):

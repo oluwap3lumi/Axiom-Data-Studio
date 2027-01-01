@@ -345,6 +345,21 @@ groups:
           summary: "No successful Axiom backup has ever been recorded"
           description: "Schedule axiom-admin backup (deploy/monitoring/systemd/axiom-backup.timer)."
           runbook: "docs/operations/observability.md#axiombackupfailed"
+      - alert: AxiomBackupOffsiteFailed
+        expr: max by (job) (axiom_ops_last_run_success{task="backup_offsite"}) == 0
+        labels: {severity: warning, owner: data-operations, component: backup, alertgroup: backup-offsite}
+        annotations:
+          summary: "The latest off-site backup copy failed"
+          description: "axiom-admin backup-push could not copy, lock or confirm the archive off-site; the local archive is kept."
+          runbook: "docs/operations/observability.md#axiombackupoffsitefailed"
+      - alert: AxiomBackupOffsiteTooOld
+        expr: time() - max by (job) (axiom_ops_last_run_timestamp_seconds{task="backup_offsite", outcome="ok"}) > 26 * 3600
+        for: 10m
+        labels: {severity: warning, owner: data-operations, component: backup, alertgroup: backup-offsite}
+        annotations:
+          summary: "No successful off-site backup copy in the last 26 hours"
+          description: "Off-site copies were made before but have stopped; a site loss would lose more than a day."
+          runbook: "docs/operations/observability.md#axiombackupoffsitefailed"
       - alert: AxiomBackupVerifyFailed
         expr: max by (job) (axiom_ops_last_run_success{task="backup_verify"}) == 0
         labels: {severity: critical, owner: data-operations, component: backup, alertgroup: backup-verify}

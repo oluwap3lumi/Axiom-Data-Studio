@@ -1,0 +1,21 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadCopies",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:GetObjectRetention"],
+      "Resource": "arn:aws:s3:::AXIOM_BACKUP_BUCKET/AXIOM_BACKUP_PREFIX*"
+    },
+    {
+      "Sid": "ListAndInspect",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucketVersioning",
+        "s3:GetBucketObjectLockConfiguration"
+      ],
+      "Resource": "arn:aws:s3:::AXIOM_BACKUP_BUCKET"
+    }
+  ]
+}

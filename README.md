@@ -85,12 +85,13 @@ uv run axiom optimize --model @model.json --config '{"kind": "solve"}'
 ### Backup and restore
 
 ```powershell
-uv run axiom-admin backup backups/axiom.zip        # consistent snapshot, safe while running
-uv run axiom-admin verify backups/axiom.zip
-uv run axiom-admin restore backups/axiom.zip --home D:/axiom-restored   # empty directory only
+uv run axiom-admin backup backups                  # consistent snapshot, safe while running; never overwrites
+uv run axiom-admin signing-key                     # note the public key; restore needs it
+uv run axiom-admin verify backups/axiom-backup-<UTC>.zip --require-signature
+uv run axiom-admin restore backups/axiom-backup-<UTC>.zip --home D:/axiom-restored --public-key <key>   # empty directory only
 ```
 
-To encrypt backups, create a key pair once with `uv run axiom-admin backup-keygen backup-identity.key`, keep that file somewhere safe and offline, and set `AXIOM_BACKUP_RECIPIENT` to the printed public key. Then pass `--identity backup-identity.key` to `verify` and `restore`. See [ADR-020](docs/adr/ADR-020-encrypted-backups.md).
+Each archive has a signature file beside it (`.sig.json`). Restore refuses an archive that is not signed by a trusted key, and checks the restored data (counts, references, object checksums, audit chain) before reporting success. To encrypt backups, create a key pair once with `uv run axiom-admin backup-keygen backup-identity.key`, keep that file somewhere safe and offline, and set `AXIOM_BACKUP_RECIPIENT` to the printed public key. Then pass `--identity backup-identity.key` to `verify` and `restore`. Server mode refuses unencrypted backups. Scheduling, retention (`backup-prune`), locked off-site copies (`--push`, `AXIOM_BACKUP_S3_*`), recovery objectives, the restore runbook and the restore drill: [docs/operations/backup-and-recovery.md](docs/operations/backup-and-recovery.md) ([ADR-020](docs/adr/ADR-020-encrypted-backups.md), [ADR-028](docs/adr/ADR-028-backup-disaster-recovery.md)).
 
 Jobs run in isolated processes with a hard timeout and memory budget (Windows Job Objects; Linux per-job cgroup v2 `memory.max` when the runner has a delegated cgroup, otherwise `RLIMIT_AS`, see [ADR-018](docs/adr/ADR-018-linux-job-memory-cgroups.md)); see [ADR-006](docs/adr/ADR-006-execution-hardening-backup.md) for what is enforced versus advisory.
 

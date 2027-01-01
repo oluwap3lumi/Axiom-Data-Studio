@@ -401,6 +401,16 @@ class S3BlobRemote:
                 return False  # uploaded again: a fresh timestamp keeps it out of deletion
         return True
 
+    def describe(self, locator: str) -> tuple[str | None, int] | None:
+        """ADR-028 recovery checks: the stored sha256 metadata and size, or None if absent."""
+        try:
+            head = self._client.head_object(Bucket=self.bucket, Key=self._key(locator))
+        except Exception as exc:
+            if _code(exc) in _MISSING:
+                return None
+            raise _unavailable("head", exc) from exc
+        return head.get("Metadata", {}).get("sha256"), int(head.get("ContentLength", -1))
+
     def put(self, locator: str, path: Path, hex_digest: str, byte_size: int) -> None:
         if byte_size > MAX_PUT_BYTES:
             raise EngineError(

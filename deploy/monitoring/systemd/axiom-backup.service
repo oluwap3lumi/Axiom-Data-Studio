@@ -1,9 +1,12 @@
-# Nightly encrypted backup (ADR-020), recorded for monitoring (ADR-027: AxiomBackupFailed,
-# AxiomBackupTooOld). Install to /etc/systemd/system/ with axiom-backup.timer.
+# Nightly encrypted backup with an off-site copy and local retention (ADR-020, ADR-028),
+# recorded for monitoring (ADR-027: AxiomBackupFailed, AxiomBackupTooOld,
+# AxiomBackupOffsiteFailed) and in the audit log. Install to /etc/systemd/system/ with
+# axiom-backup.timer. Guide: docs/operations/backup-and-recovery.md.
 #
-# Verification needs the backup private key, which stays off this host: run
-# `axiom-admin verify <archive> --identity <key> --require-signature` on the restore-test
-# machine (with AXIOM_DATABASE_URL set there, so the result is recorded as backup_verify).
+# api.env (or a separate backup.env) needs AXIOM_BACKUP_RECIPIENT (public key only; the
+# private identity never comes to this host) and, for the off-site copy, AXIOM_BACKUP_S3_*.
+# Verifying the contents needs the identity: do that in the restore drill on another machine
+# (deploy/backup/restore-drill.sh), where the result is recorded as backup_verify.
 [Unit]
 Description=Axiom Data Studio backup
 After=network-online.target
@@ -13,9 +16,18 @@ Wants=network-online.target
 Type=oneshot
 User=axiom-api
 EnvironmentFile=/etc/axiom/api.env
-# AXIOM_BACKUP_ENCRYPTION=required and AXIOM_BACKUP_RECIPIENT belong in api.env.
-ExecStart=/bin/sh -ec 'exec /opt/axiom/venv/bin/axiom-admin backup "/var/backups/axiom/axiom-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).zip"'
+Environment=AXIOM_BACKUP_ENCRYPTION=required
+# Plaintext staging (the metadata snapshot, the zip before encryption) stays in this
+# service's private /tmp (PrivateTmp) and is removed afterwards, also when the unit is stopped.
+# 1. Dated, encrypted, signed archive in /var/backups/axiom, copied off-site (fails the unit
+#    if the copy fails: the local archive is kept either way).
+ExecStart=/opt/axiom/venv/bin/axiom-admin backup /var/backups/axiom --push
+# 2. Only after a successful backup: keep 3 latest, 7 daily, 5 weekly, 12 monthly.
+ExecStartPost=/opt/axiom/venv/bin/axiom-admin backup-prune /var/backups/axiom --keep-last 3 --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --confirm
+TimeoutStartSec=6h
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
+ProtectHome=yes
 ReadWritePaths=/var/backups/axiom /var/lib/axiom
+UMask=0077

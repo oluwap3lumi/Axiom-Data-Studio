@@ -1,0 +1,44 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WriteNewCopiesOnly",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:PutObjectRetention",
+        "s3:GetObject",
+        "s3:GetObjectRetention",
+        "s3:AbortMultipartUpload"
+      ],
+      "Resource": "arn:aws:s3:::AXIOM_BACKUP_BUCKET/AXIOM_BACKUP_PREFIX*"
+    },
+    {
+      "Sid": "InspectTheBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucketVersioning",
+        "s3:GetBucketObjectLockConfiguration"
+      ],
+      "Resource": "arn:aws:s3:::AXIOM_BACKUP_BUCKET"
+    },
+    {
+      "Sid": "NeverDeleteOrWeaken",
+      "Effect": "Deny",
+      "Action": [
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion",
+        "s3:BypassGovernanceRetention",
+        "s3:PutObjectLegalHold",
+        "s3:PutBucketVersioning",
+        "s3:PutBucketObjectLockConfiguration",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketPolicy",
+        "s3:DeleteBucketPolicy",
+        "s3:DeleteBucket"
+      ],
+      "Resource": ["arn:aws:s3:::AXIOM_BACKUP_BUCKET", "arn:aws:s3:::AXIOM_BACKUP_BUCKET/*"]
+    }
+  ]
+}

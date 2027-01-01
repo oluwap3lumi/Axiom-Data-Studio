@@ -26,13 +26,14 @@ under `AXIOM_HOME/secrets/` with owner-only permissions.
 | --- | --- | --- | --- | --- | --- | --- |
 | `AXIOM_SECRETS_KEY` | AES-256-GCM key for stored connector passwords and tokens | key | critical | API (encrypts), runner (decrypts one secret per connector job) | yearly or on suspicion (§4.1) | with a copy of the database: every connector credential of every project |
 | `AXIOM_SECRETS_PREVIOUS_KEYS` | earlier connector keys, decrypt only | key | critical | API, runner | remove once `secrets-check` shows nothing under them | as above, for secrets not yet re-encrypted |
-| `AXIOM_SIGNING_KEY` | Ed25519 seed that signs reports, workflow exports and backup manifests | key | critical | API, runner (after a job ends), `axiom-admin backup` | yearly or on suspicion (§4.2) | forged signatures that verifiers trust |
+| `AXIOM_SIGNING_KEY` | Ed25519 seed that signs reports, workflow exports, backup manifests and backup archive signatures | key | critical | API, runner (after a job ends), `axiom-admin backup` | yearly or on suspicion (§4.2) | forged signatures that verifiers trust |
 | `AXIOM_SERVICE_TOKEN` | bearer token between the web server (BFF) and the API | token | critical | API, web server | on suspicion or staff change (§4.3) | API calls as the BFF; signed-in users' project rights still apply |
 | `AXIOM_OIDC_CLIENT_SECRET` | OpenID Connect client secret | credential | high | API | per the provider's policy (§4.4) | someone can finish sign-ins as this client; they still need a user's login |
 | `AXIOM_DATABASE_URL` | PostgreSQL address with the app (API) or worker (runner) role's password | credential | critical | API, runner, `axiom-admin` | §4.5 | read and change of all metadata the role may reach (ADR-023 grants) |
 | `AXIOM_DATABASE_MIGRATION_URL` | PostgreSQL address with the owner role's password | credential | critical | `axiom-migrate`, `axiom-admin restore` | §4.5; keep it off API and runner hosts | the schema and all data |
 | `AXIOM_S3_ACCESS_KEY_ID` | object storage access key id | credential | high | API, runner, `axiom-admin` | with the secret key | identifies the credential |
 | `AXIOM_S3_SECRET_ACCESS_KEY` | object storage secret key | credential | critical | API, runner, `axiom-admin` | §4.6 (or use instance roles and have no key at all) | every project's stored content (ADR-024) |
+| `AXIOM_BACKUP_S3_ACCESS_KEY_ID` / `AXIOM_BACKUP_S3_SECRET_ACCESS_KEY` | off-site backup bucket credentials (ADR-028): write-only on backup hosts, read-only for drills and recovery | credential | high | `axiom-admin backup --push`, `backup-push`, `backup-pull` | with the provider's key policy; or use instance roles | the writer key: new copies, but no reading or deletion with the example policy; the reader key: encrypted archives only, useless without the backup identity |
 | `AXIOM_METRICS_TOKEN` | bearer token for `/api/v1/metrics` | token | high | API, metrics scraper | on suspicion | operational metrics only (no data, ids or names) |
 | `ANTHROPIC_API_KEY` | optional AI copilot provider key | credential | high | API (copilot only) | in the provider console | spending on the account. Prompts contain no rows unless the user opted in (ADR-012) |
 
@@ -44,6 +45,7 @@ under `AXIOM_HOME/secrets/` with owner-only permissions.
 | `AXIOM_KEY_ESCROW_RECIPIENT` | X25519 public key that key escrow files are encrypted for. It must differ from the backup recipient |
 | `AXIOM_SIGNING_TRUSTED_KEYS` | public keys of earlier signing keys whose signatures still count |
 | `AXIOM_SIGNING_REVOKED_KEYS` | ids of signing keys whose signatures must never count |
+| `AXIOM_BACKUP_S3_BUCKET`, `_ENDPOINT`, `_LOCK_MODE`, `_LOCK_DAYS` | where off-site copies go and how long they are locked; a changed bucket would send copies elsewhere |
 
 An attacker who could change these could get new backups encrypted to their own key, or
 make forged signatures look trusted. Change them only through the same controlled path as

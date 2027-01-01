@@ -23,6 +23,7 @@ from axiom_api.persistence.models import ArtifactSignature
 from axiom_api.scheduler import tick
 from axiom_api.settings import Settings
 from axiom_api.state import AppState
+from axiom_engine.errors import EngineError
 from axiom_runner.worker import Runner
 from tests.conftest import TOKEN, drain
 from tests.integration.test_backup_restore import _target
@@ -191,10 +192,16 @@ def test_workflow_export_and_backup_signatures(
             dst.writestr(n, data)
     assert admin.main(["verify", str(forged), *home]) == 1
 
-    # Restore on a machine without the key: allowed, with the key reported as untrusted.
+    # ADR-028: a machine without the key refuses the restore unless told which key to trust
+    # (or, knowingly, --allow-unsigned); nothing is written before that check.
     target = _target(settings, tmp_path / "restored")  # with server storage: an empty database
-    restored = restore_backup(archive, target)
+    with pytest.raises(EngineError) as untrusted:
+        restore_backup(archive, target)
+    assert untrusted.value.code == "backup_signature_required"
+    assert not (target.home / "metadata.sqlite").exists()
+    restored = restore_backup(archive, target, allow_unsigned=True)
     assert restored["signature"]["signed"] and not restored["signature"]["key_trusted"]
+    assert restored["signature_trusted"] is False
     if os.name == "posix":
         assert not (target.home / "secrets" / "artifact_signing_key").exists()
 

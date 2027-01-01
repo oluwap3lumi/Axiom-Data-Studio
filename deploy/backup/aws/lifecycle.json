@@ -1,0 +1,12 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-axiom-backups-after-a-year",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "AXIOM_BACKUP_PREFIX"},
+      "Expiration": {"Days": 400},
+      "NoncurrentVersionExpiration": {"NoncurrentDays": 30},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 2}
+    }
+  ]
+}

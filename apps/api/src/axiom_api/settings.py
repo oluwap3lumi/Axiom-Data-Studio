@@ -35,6 +35,8 @@ JOB_NETWORK_MODES = ("landlock", "host")
 RATE_LIMIT_MODES = ("auto", "on", "off")
 ADMIN_PROVISIONING_MODES = ("sign_in", "cli")
 BACKUP_ENCRYPTION_MODES = ("auto", "required", "off")
+# ADR-028: S3 Object Lock modes for off-site backup copies ("" = no lock requested).
+BACKUP_LOCK_MODES = ("", "GOVERNANCE", "COMPLIANCE")
 POOL_NAME = r"[a-z0-9][a-z0-9_-]{0,63}"
 DATABASE_MIGRATION_MODES = ("startup", "external")
 # ADR-024 object storage. "none": no encryption header (the operator accepts the bucket's own
@@ -138,6 +140,23 @@ def signing_key_id(seed: bytes) -> str:
         .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     )
     return hashlib.sha256(public).hexdigest()[:16]
+
+
+def _check_s3_endpoint(name: str, endpoint: str, loopback_http: bool) -> None:
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    if not endpoint:
+        return
+    parts = urlsplit(endpoint)
+    loopback = parts.hostname in LOOPBACK_HOSTS
+    plain_ok = parts.scheme == "http" and loopback and loopback_http
+    if parts.scheme != "https" and not plain_ok:
+        raise ValueError(
+            f"{name} must use https (http only on this computer with "
+            "AXIOM_S3_ALLOW_LOOPBACK_HTTP=1, for tests)"
+        )
+    if parts.path not in ("", "/") or parts.query or parts.username:
+        raise ValueError(f"{name} must be a bare https://host[:port] address")
 
 
 def _choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
@@ -296,6 +315,24 @@ class Settings:
     # when a recipient is set; "required" refuses to write an unencrypted backup.
     backup_recipient: str | None = None
     backup_encryption: str = "auto"
+    # ADR-028. Plaintext staging (the metadata snapshot, the signed zip before encryption, a
+    # decrypted copy during verify) happens in a private directory under this one, never next
+    # to the archive; unset: the system temporary directory.
+    backup_work_dir: str | None = None
+    # Off-site copies (axiom-admin backup-push, backup --push): a separate bucket, ideally in
+    # another region or with another provider, with credentials that cannot delete, and S3
+    # Object Lock (mode + days) so a copy cannot be removed before its retention ends.
+    backup_s3_bucket: str = ""
+    backup_s3_prefix: str = ""
+    backup_s3_endpoint: str = ""
+    backup_s3_region: str = ""
+    backup_s3_access_key_id: str | None = field(default=None, repr=False)
+    backup_s3_secret_access_key: str | None = field(default=None, repr=False)
+    backup_s3_ca_file: str | None = None
+    backup_s3_sse: str = ""
+    backup_s3_kms_key_id: str = ""
+    backup_s3_lock_mode: str = ""
+    backup_s3_lock_days: int = 0
     rate_limit: str = "auto"
     rate_limit_reads_per_minute: int = 600
     rate_limit_writes_per_minute: int = 120
@@ -331,6 +368,10 @@ class Settings:
     @property
     def object_store(self) -> bool:
         return bool(self.s3_bucket)
+
+    @property
+    def backup_offsite(self) -> bool:
+        return bool(self.backup_s3_bucket)
 
     @property
     def database_path(self) -> Path:
@@ -436,6 +477,18 @@ class Settings:
             ready_timeout_s=_float("AXIOM_READY_TIMEOUT_S", 5.0) or 5.0,
             backup_recipient=os.environ.get("AXIOM_BACKUP_RECIPIENT") or None,
             backup_encryption=_choice("AXIOM_BACKUP_ENCRYPTION", "auto", BACKUP_ENCRYPTION_MODES),
+            backup_work_dir=os.environ.get("AXIOM_BACKUP_WORK_DIR") or None,
+            backup_s3_bucket=os.environ.get("AXIOM_BACKUP_S3_BUCKET", ""),
+            backup_s3_prefix=os.environ.get("AXIOM_BACKUP_S3_PREFIX", ""),
+            backup_s3_endpoint=(os.environ.get("AXIOM_BACKUP_S3_ENDPOINT") or "").rstrip("/"),
+            backup_s3_region=os.environ.get("AXIOM_BACKUP_S3_REGION", ""),
+            backup_s3_access_key_id=_secret("AXIOM_BACKUP_S3_ACCESS_KEY_ID"),
+            backup_s3_secret_access_key=_secret("AXIOM_BACKUP_S3_SECRET_ACCESS_KEY"),
+            backup_s3_ca_file=os.environ.get("AXIOM_BACKUP_S3_CA_FILE") or None,
+            backup_s3_sse=_choice("AXIOM_BACKUP_S3_SSE", "", S3_SSE_MODES),
+            backup_s3_kms_key_id=os.environ.get("AXIOM_BACKUP_S3_KMS_KEY_ID", ""),
+            backup_s3_lock_mode=_choice("AXIOM_BACKUP_S3_LOCK_MODE", "", BACKUP_LOCK_MODES),
+            backup_s3_lock_days=_int("AXIOM_BACKUP_S3_LOCK_DAYS", 0),
             rate_limit=_choice("AXIOM_RATE_LIMIT", "auto", RATE_LIMIT_MODES),
             rate_limit_reads_per_minute=_int("AXIOM_RATE_LIMIT_READS_PER_MINUTE", 600),
             rate_limit_writes_per_minute=_int("AXIOM_RATE_LIMIT_WRITES_PER_MINUTE", 120),
@@ -458,6 +511,7 @@ class Settings:
     def validated(self) -> Settings:
         """Refuse configurations that would be unsafe or cannot work."""
         self._validate_storage()
+        self._validate_backup_offsite()
         self._validate_keys()
         import re  # noqa: PLC0415
 
@@ -498,6 +552,11 @@ class Settings:
             raise ValueError(
                 "Server mode with object storage needs AXIOM_S3_SSE: AES256 (SSE-S3), aws:kms "
                 "(SSE-KMS) or none (only if the provider encrypts by other means)"
+            )
+        if self.backup_offsite and not self.backup_s3_sse:
+            raise ValueError(
+                "Server mode with an off-site backup bucket needs AXIOM_BACKUP_S3_SSE: AES256, "
+                "aws:kms or none (archives are encrypted by Axiom either way)"
             )
         missing = [
             n
@@ -693,6 +752,7 @@ class Settings:
             "AXIOM_SERVICE_TOKEN": self.service_token,
             "AXIOM_OIDC_CLIENT_SECRET": self.oidc_client_secret,
             "AXIOM_S3_SECRET_ACCESS_KEY": self.s3_secret_access_key,
+            "AXIOM_BACKUP_S3_SECRET_ACCESS_KEY": self.backup_s3_secret_access_key,
             "AXIOM_METRICS_TOKEN": self.metrics_token,
         }
         for name, url in (
@@ -709,7 +769,6 @@ class Settings:
 
     def _validate_storage(self) -> None:
         import re  # noqa: PLC0415
-        from urllib.parse import urlsplit  # noqa: PLC0415
 
         self._validate_database()
         if not self.s3_bucket:
@@ -720,17 +779,7 @@ class Settings:
             raise ValueError("AXIOM_S3_BUCKET is not a valid bucket name")
         if self.s3_prefix and not re.fullmatch(r"([A-Za-z0-9_-]+/)+", self.s3_prefix):
             raise ValueError("AXIOM_S3_PREFIX must look like 'name/' or 'a/b/'")
-        if self.s3_endpoint:
-            parts = urlsplit(self.s3_endpoint)
-            loopback = parts.hostname in LOOPBACK_HOSTS
-            plain_ok = parts.scheme == "http" and loopback and self.s3_allow_loopback_http
-            if parts.scheme != "https" and not plain_ok:
-                raise ValueError(
-                    "AXIOM_S3_ENDPOINT must use https (http only on this computer with "
-                    "AXIOM_S3_ALLOW_LOOPBACK_HTTP=1, for tests)"
-                )
-            if parts.path not in ("", "/") or parts.query or parts.username:
-                raise ValueError("AXIOM_S3_ENDPOINT must be a bare https://host[:port] address")
+        _check_s3_endpoint("AXIOM_S3_ENDPOINT", self.s3_endpoint, self.s3_allow_loopback_http)
         if (self.s3_access_key_id is None) != (self.s3_secret_access_key is None):
             raise ValueError("Set both AXIOM_S3_ACCESS_KEY_ID and AXIOM_S3_SECRET_ACCESS_KEY")
         if self.s3_sse == "aws:kms" and not self.s3_kms_key_id:
@@ -745,3 +794,52 @@ class Settings:
             raise ValueError("AXIOM_S3_VERSIONING must be off or required")
         if not 1 <= self.s3_orphan_grace_days <= 3650:
             raise ValueError("AXIOM_S3_ORPHAN_GRACE_DAYS must be between 1 and 3650")
+
+    def _validate_backup_offsite(self) -> None:
+        """ADR-028: the off-site backup bucket is a separate, fully specified target."""
+        import re  # noqa: PLC0415
+
+        if not self.backup_s3_bucket:
+            stray = [
+                name
+                for name, value in (
+                    ("AXIOM_BACKUP_S3_ENDPOINT", self.backup_s3_endpoint),
+                    ("AXIOM_BACKUP_S3_PREFIX", self.backup_s3_prefix),
+                    ("AXIOM_BACKUP_S3_LOCK_MODE", self.backup_s3_lock_mode),
+                )
+                if value
+            ]
+            if stray or self.backup_s3_lock_days:
+                raise ValueError(
+                    f"{', '.join(stray) or 'AXIOM_BACKUP_S3_LOCK_DAYS'} need(s) "
+                    "AXIOM_BACKUP_S3_BUCKET"
+                )
+            return
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", self.backup_s3_bucket):
+            raise ValueError("AXIOM_BACKUP_S3_BUCKET is not a valid bucket name")
+        if self.backup_s3_prefix and not re.fullmatch(r"([A-Za-z0-9_-]+/)+", self.backup_s3_prefix):
+            raise ValueError("AXIOM_BACKUP_S3_PREFIX must look like 'name/' or 'a/b/'")
+        _check_s3_endpoint(
+            "AXIOM_BACKUP_S3_ENDPOINT", self.backup_s3_endpoint, self.s3_allow_loopback_http
+        )
+        if self.backup_s3_bucket == self.s3_bucket and (
+            self.backup_s3_endpoint == self.s3_endpoint
+        ):
+            raise ValueError(
+                "AXIOM_BACKUP_S3_BUCKET must not be the application's bucket: an off-site "
+                "copy has to survive the loss of primary storage"
+            )
+        if (self.backup_s3_access_key_id is None) != (self.backup_s3_secret_access_key is None):
+            raise ValueError(
+                "Set both AXIOM_BACKUP_S3_ACCESS_KEY_ID and AXIOM_BACKUP_S3_SECRET_ACCESS_KEY"
+            )
+        if self.backup_s3_sse not in S3_SSE_MODES:
+            raise ValueError("AXIOM_BACKUP_S3_SSE must be AES256, aws:kms or none")
+        if (self.backup_s3_sse == "aws:kms") != bool(self.backup_s3_kms_key_id):
+            raise ValueError("AXIOM_BACKUP_S3_KMS_KEY_ID goes with AXIOM_BACKUP_S3_SSE=aws:kms")
+        if self.backup_s3_lock_mode not in BACKUP_LOCK_MODES:
+            raise ValueError("AXIOM_BACKUP_S3_LOCK_MODE must be GOVERNANCE or COMPLIANCE")
+        if bool(self.backup_s3_lock_mode) != (self.backup_s3_lock_days > 0):
+            raise ValueError("AXIOM_BACKUP_S3_LOCK_MODE and AXIOM_BACKUP_S3_LOCK_DAYS go together")
+        if not 0 <= self.backup_s3_lock_days <= 36500:
+            raise ValueError("AXIOM_BACKUP_S3_LOCK_DAYS must be between 1 and 36500")

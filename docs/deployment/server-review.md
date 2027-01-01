@@ -84,15 +84,17 @@ Encryption keys:
 |---|---|---|
 | backup identity (private key) | offline, never on servers | encrypted backups cannot be restored; create a new pair and take a new backup at once |
 
-Test a restore regularly, on a machine that may hold the private key for the duration of the test:
+Backups, off-site copies, retention, RPO/RTO and the restore runbook: **[docs/operations/backup-and-recovery.md](../operations/backup-and-recovery.md)** ([ADR-028](../adr/ADR-028-backup-disaster-recovery.md)). In short:
 
 ```bash
-axiom-admin backup /backups/axiom-$(date +%F).zip.enc
-axiom-admin verify /backups/axiom-$(date +%F).zip.enc --identity backup-identity.key --require-signature
-AXIOM_DATABASE_URL=<empty database> axiom-admin restore /backups/axiom-….zip.enc --identity backup-identity.key --home /tmp/restore-test
+axiom-admin backup /var/backups/axiom --push       # encrypted, signed, copied to a locked off-site bucket
+axiom-admin verify /var/backups/axiom/axiom-backup-<UTC>.zip.enc --require-signature    # no key needed
+sh deploy/backup/restore-drill.sh                  # monthly: pull, verify, restore into scratch, check
 ```
 
-Verify and restore decrypt into a temporary file: next to the archive for verify, inside the restore target for restore. The temporary file is removed afterwards, and a damaged or altered file is rejected before any of it is used. Still keep backups on access-controlled storage: encryption hides content, not the fact or size of a backup.
+- Each archive has a detached Ed25519 signature (`.sig.json`) that is checked before decryption; restore refuses archives that are not signed by a trusted key (`--public-key` on the recovery machine).
+- Plaintext is staged only in a private 0700 directory (`AXIOM_BACKUP_WORK_DIR`) and removed afterwards, including after a failure or SIGTERM. Put it on an encrypted volume: removal is an ordinary delete.
+- Keep backups on access-controlled storage: encryption hides content, not the fact or size of a backup.
 
 ## Monitoring
 
@@ -175,7 +177,10 @@ Before relying on Axiom for a team, run the same script on the target hardware w
 - [ ] each pool's `IPAddressAllow=` lists only its database, object store and resolver; `169.254.0.0/16` is not reachable from pool users
 - [ ] projects that must not see each other's data are in different pools
 - [ ] JSON logs collected (API, runners, nginx `axiom_json`); every API host scraped with the token; the rules in `deploy/monitoring/` loaded and `scripts/check-monitoring.sh` passing; Alertmanager receivers mapped to the owners in [observability.md](../operations/observability.md); a test alert delivered
-- [ ] scheduled `axiom-admin backup` with `AXIOM_BACKUP_ENCRYPTION=required` + `verify --identity … --require-signature`, and a tested restore
+- [ ] scheduled `axiom-admin backup … --push` and `backup-prune --confirm` (`axiom-backup.timer`) with `AXIOM_BACKUP_ENCRYPTION=required`; `AXIOM_BACKUP_WORK_DIR` on an encrypted volume
+- [ ] off-site bucket in another region or provider, versioned, with Object Lock (`AXIOM_BACKUP_S3_LOCK_MODE`/`_LOCK_DAYS`) and SSE; backup hosts use write-only credentials (`deploy/backup/aws/`); `axiom-admin backup-offsite-check` passes
+- [ ] **a restore drill (`deploy/backup/restore-drill.sh`) succeeded on your own infrastructure**, its output kept with the date, and the measured times compared with your RTO; repeated monthly
+- [ ] signing public key and the restore runbook ([backup-and-recovery.md](../operations/backup-and-recovery.md) §8) stored where they can be reached without production
 - [ ] backup identity (private key) created offline, stored in two places, and never on a server
 - [ ] scheduled `axiom-admin audit-verify` (`deploy/monitoring/systemd/axiom-audit-verify.timer`); `AxiomBackupNeverSucceeded` and `AxiomAuditVerifyNeverRun` resolved after the first runs
 - [ ] load test run on the target hardware with the expected number of users (`scripts/load_test.py`)

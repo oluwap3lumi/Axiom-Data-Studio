@@ -445,6 +445,46 @@ tests:
         summary: No successful Axiom backup has ever been recorded
         description: Schedule axiom-admin backup (deploy/monitoring/systemd/axiom-backup.timer).
         runbook: docs/operations/observability.md#axiombackupfailed
+- name: failed and overdue off-site copies
+  interval: 1m
+  input_series:
+  - series: axiom_ops_last_run_success{job="axiom-api",instance="a",task="backup_offsite"}
+    values: 1x1500 0x200
+  - series: axiom_ops_last_run_timestamp_seconds{job="axiom-api",instance="a",task="backup_offsite",outcome="ok"}
+    values: '0x1700'
+  alert_rule_test:
+  - eval_time: 20h
+    alertname: AxiomBackupOffsiteTooOld
+    exp_alerts: []
+  - eval_time: 20h
+    alertname: AxiomBackupOffsiteFailed
+    exp_alerts: []
+  - eval_time: 26h
+    alertname: AxiomBackupOffsiteFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: data-operations
+        component: backup
+        alertgroup: backup-offsite
+        job: axiom-api
+      exp_annotations:
+        summary: The latest off-site backup copy failed
+        description: axiom-admin backup-push could not copy, lock or confirm the archive off-site; the local archive is kept.
+        runbook: docs/operations/observability.md#axiombackupoffsitefailed
+  - eval_time: 27h
+    alertname: AxiomBackupOffsiteTooOld
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        owner: data-operations
+        component: backup
+        alertgroup: backup-offsite
+        job: axiom-api
+      exp_annotations:
+        summary: No successful off-site backup copy in the last 26 hours
+        description: Off-site copies were made before but have stopped; a site loss would lose more than a day.
+        runbook: docs/operations/observability.md#axiombackupoffsitefailed
 - name: audit chain broken and audit writes lost
   interval: 1m
   input_series:

@@ -2,6 +2,21 @@
 
 ## Unreleased (P8, in development)
 
+- **Backups and disaster recovery (ADR-028).** Guide and runbook: `docs/operations/backup-and-recovery.md`.
+  - Every archive gets a detached Ed25519 signature, `<archive>.sig.json`. It covers the file as stored and names the inner manifest. `verify` checks it without the decryption key, and tampered or substituted archives are refused before anything is decrypted.
+  - **Breaking:** `restore` requires an archive signed by a trusted key (the deployment's, `AXIOM_SIGNING_TRUSTED_KEYS` or `--public-key`). `--allow-unsigned` accepts others knowingly and is audited.
+  - **Breaking:** server mode refuses unencrypted backups unless `AXIOM_BACKUP_ENCRYPTION=off`.
+  - **Breaking:** an existing archive is never overwritten (`backup_exists`). Given a directory, `backup` names the archive `axiom-backup-<UTC>.zip[.enc]`. Archives are published whole and left read-only.
+  - **Changed:** `verify` without `--identity` on an encrypted archive checks its signature and reports `contents_checked: false` instead of failing.
+  - Plaintext is staged only in private 0700 directories under `AXIOM_BACKUP_WORK_DIR`, never next to the archive, and removed on success, failure or SIGTERM. Leftovers of killed runs are swept.
+  - Stricter zip checks: duplicate names, links, directories, devices, encrypted members and unusual compression are refused. Restore checks free space.
+  - The manifest gains a `recovery` section: key ids, pools, object count and bytes, consistency and what a restore needs. It holds no secrets.
+  - Restore checks the result and exits 1 with `restore_check_failed` unless all pass: schema at head, no broken references, audit chain, counts equal to the manifest, every object present with its checksum (`--objects full|head|none`). `axiom-admin recovery-check` runs the same checks on any deployment.
+  - `axiom-admin backup-prune`: grandfather-father-son retention (3 latest, 7 daily, 5 weekly, 12 monthly by default). It deletes only with `--confirm`.
+  - Off-site copies to a separate S3 bucket: `backup --push`, `backup-push`, `backup-list`, `backup-pull` and `backup-offsite-check`, configured with `AXIOM_BACKUP_S3_*`. Only encrypted archives are copied, and versioning is required. Object Lock is applied and read back. An existing copy is never replaced, and downloads are re-hashed.
+  - Backup, verify, restore, push, prune and recovery checks are audited (`admin backup`, …). The off-site result is exported as `task="backup_offsite"`. New alerts: `AxiomBackupOffsiteFailed`, `AxiomBackupOffsiteTooOld`.
+  - `deploy/backup/`: a restore drill script, a Windows scheduled task, and AWS IAM, Object Lock, lifecycle and bucket-policy examples. The systemd backup unit now backs up, pushes and prunes.
+  - The archive and encryption formats are unchanged. Archives from before this release restore when their inner signature is trusted.
 - **Production observability (ADR-027).**
   - A `trace_id` joins a request, the jobs it queued and their logs. It comes from the proxy's `X-Request-ID` or a W3C `traceparent`, or is generated, and is returned as `X-Trace-ID`. nginx writes JSON access logs with the same id; the BFF forwards both headers. Log lines also carry `project_id` when known.
   - Logs drop fields with sensitive names and redact signed-URL parameters, bearer/basic credentials and URL passwords. Slow statements (`AXIOM_DB_SLOW_QUERY_MS`, default 1000) are logged with their type and duration only.

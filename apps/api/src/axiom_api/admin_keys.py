@@ -200,6 +200,7 @@ def _value(settings: Settings, name: str) -> str | None:
         "AXIOM_SERVICE_TOKEN": settings.service_token,
         "AXIOM_OIDC_CLIENT_SECRET": settings.oidc_client_secret,
         "AXIOM_S3_SECRET_ACCESS_KEY": settings.s3_secret_access_key,
+        "AXIOM_BACKUP_S3_SECRET_ACCESS_KEY": settings.backup_s3_secret_access_key,
         "AXIOM_METRICS_TOKEN": settings.metrics_token,
     }.get(name)
 

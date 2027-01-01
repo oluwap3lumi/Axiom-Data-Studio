@@ -46,14 +46,17 @@ If a port is already in use, set `AXIOM_WEB_PORT` (default 3000) or `AXIOM_API_P
 Run these from the program folder. On Linux and macOS, use `.venv/bin/axiom-admin`.
 
 ```powershell
-.venv\Scripts\axiom-admin backup D:\backups\axiom.zip --home "$env:LOCALAPPDATA\AxiomDataStudio"
-.venv\Scripts\axiom-admin verify D:\backups\axiom.zip
-.venv\Scripts\axiom-admin restore D:\backups\axiom.zip --home D:\axiom-restored
+.venv\Scripts\axiom-admin backup D:\backups --home "$env:LOCALAPPDATA\AxiomDataStudio"
+.venv\Scripts\axiom-admin signing-key --home "$env:LOCALAPPDATA\AxiomDataStudio"
+.venv\Scripts\axiom-admin verify D:\backups\axiom-backup-<date>.zip --require-signature --public-key <key>
+.venv\Scripts\axiom-admin restore D:\backups\axiom-backup-<date>.zip --home D:\axiom-restored --public-key <key>
 ```
 
-- You can back up while Axiom is running.
-- Restore needs an empty folder. To use the restored data, set `AXIOM_HOME` to that folder and start Axiom.
-- A backup contains your data, unencrypted. Store it as carefully as the data itself.
+- You can back up while Axiom is running. Each backup gets a new dated name and a signature file (`.sig.json`) beside it; keep the two together. An existing backup is never overwritten.
+- `signing-key` prints the public key that signed your backups. Write it down with your backups: restore refuses an archive it cannot trust.
+- Restore needs an empty folder. It checks the restored data before reporting success. To use the restored data, set `AXIOM_HOME` to that folder and start Axiom.
+- A backup contains your data, unencrypted unless you set up encryption ([backup guide](operations/backup-and-recovery.md)). Store it as carefully as the data itself.
+- `deploy\backup\axiom-backup-task.ps1` schedules a daily backup and removes old ones.
 - The key that signs trained models is not in the backup. After restoring to another folder, train models again before scoring with them.
 
 ## Update

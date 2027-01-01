@@ -6,6 +6,77 @@ Only items verified by executed checks are ticked. `[~]` = partially done (gap s
 
 **P0–P7 approved by the owner. P8 (enterprise extension):** P8.1–P8.5 are implemented; P8 awaits the owner's review. Sessions 17–18 added go-live hardening (ADR-018 to ADR-026) and production observability (ADR-027). Owner decisions for P8: Docker test services locally and in CI, new CI jobs on Linux only, five slices in order (1 sign-in/roles/audit, 2 PostgreSQL + object storage + backups, 3 worker pools, 4 read-only connectors + secrets, 5 observability/signing/load/deployment review); model serving, dbt/Dagster and a plugin SDK left out unless a concrete need arises.
 
+## Session 19 — 2027-01-01 (encrypted backups and disaster recovery: ADR-028)
+
+The owner asked for production-grade encrypted backups and disaster recovery:
+- encryption before data leaves the process, with keys kept apart from archives;
+- independent signatures, checked before restore; tampered and unsigned archives refused;
+- safe extraction and protected plaintext;
+- metadata-object consistency, scheduling, retention and RPO;
+- deletion protection and off-site copies;
+- clean-environment restore with verification, and audit.
+
+Decision record: [ADR-028](adr/ADR-028-backup-disaster-recovery.md). Guide and runbook: [operations/backup-and-recovery.md](operations/backup-and-recovery.md). No new dependency, no migration, and the archive and encryption formats are unchanged. **Disaster recovery is shown to work only in the test environments below; it is operational for a deployment only after its own restore drill succeeds there.**
+
+- [x] **Detached archive signature** `<archive>.sig.json` (Ed25519, subject `backup-archive`, bound to the inner manifest). It is checked before decryption and needs no private key.
+- [x] **Restore requires a trusted key** (`--public-key`; `--allow-unsigned` is explicit and audited). `verify --require-signature` works without the identity.
+- [x] **Fail-closed defaults.** Server mode `auto` refuses unencrypted backups. No-clobber publish: archives are read-only and `backup_exists` stops a run that would overwrite one. Dated names when a directory is given.
+- [x] **Plaintext staging** in private 0700 directories (`AXIOM_BACKUP_WORK_DIR`), removed on success, failure and SIGTERM. Stale directories are swept (POSIX: dead pid and same owner; Windows: 24 h).
+- [x] **Stricter zip checks:** duplicate names, links, directories, devices, encrypted members, unknown compression and oversize members are refused. Free space is checked before restore.
+- [x] **Recovery manifest section**, and a post-restore check (`recovery.py`, `axiom-admin recovery-check`): schema head, FK orphans, audit chain, counts, object checksums. `restore_check_failed` if any fails.
+- [x] **Retention:** `axiom-admin backup-prune`, GFS 3/7/5/12; it deletes only with `--confirm`.
+- [x] **Off-site copies** (`backup_offsite.py`, `AXIOM_BACKUP_S3_*`):
+  - commands: push, list, pull, check;
+  - only encrypted archives; versioning required;
+  - Object Lock applied and read back; never replaced; downloads re-hashed;
+  - SSE required in server mode.
+- [x] **Audit and monitoring:**
+  - audit events for backup, verify, restore, push, prune and recovery-check (operator and host);
+  - `ops_runs` task `backup_offsite`;
+  - alerts `AxiomBackupOffsiteFailed` and `AxiomBackupOffsiteTooOld`, with rule tests and runbook sections.
+- [x] **Deploy files:**
+  - the systemd unit now backs up, pushes and prunes;
+  - `deploy/backup/`: restore drill script, Windows scheduled task, AWS IAM, Object Lock, lifecycle and bucket-policy examples.
+- [x] **Docs:**
+  - the guide (contents, keys, consistency, schedules, retention, RPO/RTO, checks, restore runbook, drill, compatibility, error codes);
+  - README, INSTALL, server review and checklist, PostgreSQL guide, secrets inventory (`secrets-check` now lists the off-site credentials), threat model (ADR-028 table, open item 1), `.env.example`, CHANGELOG (breaking changes listed).
+- Defects found while testing ADR-028:
+  - Python's `zipfile` clears the encrypted flag on write, so the test patches the bytes.
+  - The Windows stale sweep skipped everything because the pid check always reported alive. The pid check is now POSIX only.
+  - The same-bucket settings check ignored the endpoint under server storage.
+  - The secrets inventory lacked the off-site credentials; found by `test_every_secret_setting_is_in_the_inventory_and_the_guides`.
+
+### Commands executed and results (ADR-028)
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest` (full, SQLite, Windows) | 928 passed, 90 skipped, 1 failed (secrets inventory, fixed; the test then passed) |
+| `uv run pytest` (full) on PostgreSQL + SeaweedFS | 936 passed, 82 skipped, 1 failed (the same test, fixed); then `test_secret_management.py` + `test_disaster_recovery.py` on PostgreSQL + S3: 42 passed, 7 skipped |
+| Backup, DR, retention and signing tests in the Linux container (Debian 12, unprivileged, SQLite) | 25 passed, 1 skipped (the live drill needs PostgreSQL + S3) |
+| Live drill test (PostgreSQL + S3 source → COMPLIANCE-locked off-site copy; deletion refused by the storage → pull → verify → restore into a new database and prefix → checks → API serves the data) | passed (24.6 s) |
+| Manual drill with the CLI and `deploy/backup/restore-drill.sh` (synthetic 200,000-row dataset, 16 MB encrypted archive, SeaweedFS with Object Lock) | backup + push 6.8 s; drill ok in 13 s (pull 5 s, verify 3 s, restore + full check 5 s); 5 objects checked, no problems; restored dataset versions and artifacts identical to the source; work directory empty |
+| ruff check / format (388 files), mypy strict (208 files) | clean |
+| shellcheck `deploy/backup/restore-drill.sh` and `scripts/*.sh` | clean |
+| systemd-analyze verify `axiom-backup.service` / `.timer` (Debian 12) | exit 0 |
+| `bash scripts/check-monitoring.sh` | all checks passed |
+| web lint/typecheck/test | not run (no web changes) |
+
+### Known limitations (ADR-028)
+
+- Plaintext staging is removed by an ordinary delete. On SSDs and copy-on-write filesystems the blocks may remain; use an encrypted volume.
+- AWS policies and Object Lock were tested only against SeaweedFS, not AWS. Geo-separation of the off-site bucket cannot be checked by Axiom.
+- There is no point-in-time recovery: the RPO is the backup interval.
+- Each backup is a full copy.
+- Restores of large data volumes are untested; the RTO target (4 h for about 50 GB) is an estimate until measured.
+- The drill result is not exported to monitoring.
+- Audit writes during backup and restore are best effort: reported as `audited: false` when the database is unreachable.
+- Archives from before ADR-028 have no outer signature; they rely on the inner one.
+- A backup on POSIX running longer than 1 h is swept only if its process is dead; on Windows a 24 h age is used.
+
+### Next task
+
+The owner runs `deploy/backup/restore-drill.sh` on their own infrastructure (off-site bucket with Object Lock, scratch database and bucket) and records the measured RTO. Until then, disaster recovery is not operational for that deployment.
+
 ## Session 18 — 2027-01-01 (production observability: ADR-027)
 
 The owner asked for production observability: structured logs with correlation ids and no secrets, standardised metrics, liveness/readiness/dependency checks, protected `/metrics`, actionable alerts without duplicates, documented severity/ownership/response, Prometheus and Grafana integration, and restart detection. Decision record: [ADR-027](adr/ADR-027-production-observability.md). Guide: [operations/observability.md](operations/observability.md). No new dependency. Axiom is still **not** claimed to be production ready.

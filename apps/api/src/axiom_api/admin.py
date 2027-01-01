@@ -8,6 +8,9 @@ uv run axiom-admin restore backups/axiom-2026-12-01.zip --home D:/axiom-restored
 uv run axiom-admin backup-keygen backup-identity.key   # ADR-020: prints the public key
 uv run axiom-admin verify  backups/axiom.zip.enc --identity backup-identity.key
 uv run axiom-admin audit-verify [--home .axiom]   # exit 1 if the audit hash chain is broken
+uv run axiom-admin backup /var/backups/axiom --push   # ADR-028: dated name, signed, off-site
+uv run axiom-admin restore axiom-backup-….zip.enc --identity KEY --home DIR   # trusted only
+uv run axiom-admin recovery-check [--objects full|head|none]   # after a restore
 uv run axiom-admin pools                          # worker pools, their projects and queues
 uv run axiom-admin set-pool <project id> <pool>   # move a project (and its queued jobs)
 uv run axiom-admin users | admins                 # ADR-022: accounts and administrator grants
@@ -42,8 +45,13 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="axiom-admin", description="Axiom workspace administration")
     sub = p.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("backup", help="consistent backup of metadata + referenced artifacts")
-    b.add_argument("archive")
+    b.add_argument(
+        "archive", help="new archive file, or a directory for axiom-backup-<UTC>.zip[.enc]"
+    )
     b.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
+    b.add_argument(
+        "--push", action="store_true", help="then copy it to the off-site bucket (ADR-028)"
+    )
     v = sub.add_parser(
         "verify",
         help="check a backup, a workflow export or a downloaded artifact and its signature",
@@ -71,6 +79,23 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("archive")
     r.add_argument("--home", required=True)
     r.add_argument("--identity", help=IDENTITY_HELP)
+    r.add_argument(
+        "--public-key",
+        action="append",
+        default=[],
+        help="trust this base64 Ed25519 public key (the backed-up deployment's; repeatable)",
+    )
+    r.add_argument(
+        "--allow-unsigned",
+        action="store_true",
+        help="accept a backup that is unsigned (before P8.5) or signed by an untrusted key",
+    )
+    r.add_argument(
+        "--objects",
+        choices=("full", "head", "none"),
+        default="full",
+        help="after restoring, re-read every object (full), compare stored checksums (head)",
+    )
     g = sub.add_parser(
         "backup-keygen",
         help="create a private key for encrypted backups (keep it offline); prints the public key",
@@ -113,11 +138,15 @@ def main(argv: list[str] | None = None) -> int:
     po.add_argument("project_id")
     po.add_argument("user_id")
     po.add_argument("--home", help="workspace (default: AXIOM_HOME or ./.axiom)")
-    from axiom_api import admin_accounts, admin_keys, admin_storage  # noqa: PLC0415
+    from axiom_api import admin_accounts, admin_backup, admin_keys, admin_storage  # noqa: PLC0415
 
     admin_storage.add_parsers(sub)
     admin_keys.add_parsers(sub)
+    admin_backup.add_parsers(sub)
     args = p.parse_args(argv)
+    admin_backup.cleanup_on_sigterm()  # plaintext staging is removed when the run is stopped
+    if args.cmd in admin_backup.COMMANDS:
+        return admin_backup.run(_settings(args.home), args.cmd, args)
     if args.cmd in admin_accounts.COMMANDS:
         return admin_accounts.run(_settings(args.home), args.cmd, args)
     if args.cmd in admin_storage.COMMANDS:
@@ -136,39 +165,75 @@ def main(argv: list[str] | None = None) -> int:
         return _backup_keygen(Path(args.identity_file))
     try:
         if args.cmd == "backup":
-            return _backup(_settings(args.home), Path(args.archive))
+            return _backup(_settings(args.home), Path(args.archive), push=args.push)
         if args.cmd == "verify":
             return _verify(args)
-        m = restore_backup(Path(args.archive), _settings(args.home), _identity(args))
-        print(
-            json.dumps(
-                {
-                    "ok": True,
-                    "restored_schema_revision": m["restored_schema_revision"],
-                    "counts": m["counts"],
-                },
-                indent=2,
-            )
+        m = restore_backup(
+            Path(args.archive),
+            _settings(args.home),
+            _identity(args),
+            public_keys=args.public_key,
+            allow_unsigned=args.allow_unsigned,
+            objects=args.objects,
         )
     except EngineError as exc:
         print(f"error: {exc.code}: {exc.message}", file=sys.stderr)
-        return 2
+        return 1 if exc.code in _INTEGRITY_CODES else 2
+    check = m["verification"]
+    print(
+        json.dumps(
+            {
+                "ok": check["ok"],
+                "restored_schema_revision": m["restored_schema_revision"],
+                "backup_created_at": m.get("created_at"),
+                "signature_trusted": m["signature_trusted"],
+                "signature": m["signature_reason"],
+                "counts": m["counts"],
+                "verification": check,
+                "recovery": m.get("recovery"),
+                "audited": m["audited"],
+            },
+            indent=2,
+        )
+    )
+    if not check["ok"]:
+        print(
+            "error: restore_check_failed: the restored deployment failed its checks; do not "
+            "use it (see verification.problems)",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
-def _backup(settings: Settings, archive: Path) -> int:
-    """ADR-027: the outcome is recorded for monitoring (``axiom_ops_last_run_*``)."""
+# Exit 1: the archive is damaged, tampered with or not trusted; exit 2: unusable input.
+_INTEGRITY_CODES = frozenset(
+    {
+        "backup_corrupt",
+        "backup_signature_invalid",
+        "backup_signature_required",
+        "backup_unsafe",
+        "backup_incomplete",
+        "backup_wrong_key",
+    }
+)
+
+
+def _backup(settings: Settings, archive: Path, *, push: bool = False) -> int:
+    """ADR-027: the outcome is recorded for monitoring (``axiom_ops_last_run_*``); ADR-028:
+    and in the audit log, and the archive is optionally copied off-site."""
+    from axiom_api import admin_backup  # noqa: PLC0415
     from axiom_api.fleet import record_ops_run  # noqa: PLC0415
     from axiom_api.persistence.db import utcnow  # noqa: PLC0415
+    from axiom_api.recovery import audit  # noqa: PLC0415
 
     started = utcnow()
     try:
         rep = create_backup(settings, archive)
-    except EngineError as exc:
-        record_ops_run(settings, "backup", "failed", started, {"error": exc.code})
-        raise
     except Exception as exc:
-        record_ops_run(settings, "backup", "failed", started, {"error": type(exc).__name__})
+        reason = exc.code if isinstance(exc, EngineError) else type(exc).__name__
+        record_ops_run(settings, "backup", "failed", started, {"error": reason})
+        audit(settings, "admin backup", False, {"error": reason})
         raise
     record_ops_run(
         settings,
@@ -177,20 +242,37 @@ def _backup(settings: Settings, archive: Path) -> int:
         started,
         {"bytes": rep.bytes, "files": rep.files, "encrypted": bool(rep.encrypted_for)},
     )
-    print(
-        json.dumps(
-            {
-                "archive": str(rep.path),
-                "schema_revision": rep.schema_revision,
-                "files": rep.files,
-                "bytes": rep.bytes,
-                "counts": rep.counts,
-                "encrypted_for": rep.encrypted_for,
-            },
-            indent=2,
-        )
+    audited = audit(
+        settings,
+        "admin backup",
+        True,
+        {
+            "archive": rep.path.name,
+            "archive_sha256": rep.archive_sha256,
+            "bytes": rep.archive_bytes,
+            "encrypted_for": rep.encrypted_for,
+        },
     )
-    return 0
+    out: dict[str, Any] = {
+        "archive": str(rep.path),
+        "signature": str(rep.signature_path),
+        "archive_sha256": rep.archive_sha256,
+        "archive_bytes": rep.archive_bytes,
+        "created_at": rep.created_at,
+        "schema_revision": rep.schema_revision,
+        "files": rep.files,
+        "bytes": rep.bytes,
+        "counts": rep.counts,
+        "encrypted_for": rep.encrypted_for,
+        "restore_needs": (rep.recovery or {}).get("restore_needs"),
+        "audited": audited,
+    }
+    status = 0
+    if push:
+        result, status = admin_backup.push(settings, rep.path)
+        out["offsite"] = result
+    print(json.dumps(out, indent=2))
+    return status
 
 
 def _verify(args: argparse.Namespace) -> int:
@@ -214,36 +296,58 @@ def _verify(args: argparse.Namespace) -> int:
         }
         ok = bool(out["content_matches"]) and bool(out["signature_valid"])
     elif _is_backup(path):
+        from axiom_api.backup import signature_verdict, work_root  # noqa: PLC0415
         from axiom_api.fleet import record_ops_run  # noqa: PLC0415
         from axiom_api.persistence.db import utcnow  # noqa: PLC0415
+        from axiom_api.recovery import audit  # noqa: PLC0415
 
+        settings = _settings(args.home)
         started = utcnow()
         try:
-            m = verify_backup(path, trusted, _identity(args))
+            m = verify_backup(path, trusted, _identity(args), work_dir=work_root(settings))
         except EngineError as exc:
-            record_ops_run(
-                _settings(args.home), "backup_verify", "failed", started, {"error": exc.code}
-            )
+            record_ops_run(settings, "backup_verify", "failed", started, {"error": exc.code})
+            audit(settings, "admin backup-verify", False, {"archive": path.name, "error": exc.code})
             print(f"error: {exc.code}: {exc.message}", file=sys.stderr)
-            return 1 if exc.code in ("backup_corrupt", "backup_signature_invalid") else 2
-        verified = m["signature"].get("verified") if isinstance(m["signature"], dict) else None
-        record_ops_run(
-            _settings(args.home),
-            "backup_verify",
-            "ok" if verified or not args.require_signature else "failed",
-            started,
-            {"files": len(m["files"]), "signature_verified": bool(verified)},
+            return 1 if exc.code in _INTEGRITY_CODES else 2
+        trusted_ok, reason = signature_verdict(m)
+        ok = trusted_ok or not args.require_signature
+        if m["contents_checked"]:  # a check of the ciphertext alone is not a verification
+            record_ops_run(
+                settings,
+                "backup_verify",
+                "ok" if ok else "failed",
+                started,
+                {"files": len(m["files"]), "signature_verified": trusted_ok},
+            )
+        audited = audit(
+            settings,
+            "admin backup-verify",
+            ok,
+            {
+                "archive": path.name,
+                "contents_checked": m["contents_checked"],
+                "signature_trusted": trusted_ok,
+            },
         )
         out = {
             "kind": "backup",
+            "contents_checked": m["contents_checked"],
             "schema_revision": m["schema_revision"],
+            "created_at": m.get("created_at"),
             "counts": m["counts"],
             "files": len(m["files"]),
+            "archive_signature": m["archive_signature"],
             "signature": m["signature"],
+            "signature_trusted": trusted_ok,
+            "signature_reason": reason,
             "encrypted_for": m["encrypted_for"],
+            "recovery": m.get("recovery"),
+            "audited": audited,
         }
-        sig = m["signature"]
-        ok = True
+        out["ok"] = ok
+        print(json.dumps(out, indent=2))
+        return 0 if ok else 1
     else:
         try:
             sig = signing.verify_zip(path, trusted)

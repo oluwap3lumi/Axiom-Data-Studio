@@ -133,6 +133,26 @@ INVENTORY: tuple[SecretSpec, ...] = (
         "every project's stored content in the bucket (ADR-024)",
     ),
     SecretSpec(
+        "AXIOM_BACKUP_S3_ACCESS_KEY_ID",
+        "off-site backup bucket access key id (ADR-028)",
+        "credential",
+        "high",
+        "axiom-admin backup --push, backup-push, backup-pull, backup-list",
+        "with AXIOM_BACKUP_S3_SECRET_ACCESS_KEY",
+        "identifies the off-site backup credential",
+    ),
+    SecretSpec(
+        "AXIOM_BACKUP_S3_SECRET_ACCESS_KEY",
+        "off-site backup bucket secret key: write-only on backup hosts, read-only for "
+        "drills and recovery",
+        "credential",
+        "high",
+        "axiom-admin backup --push, backup-push, backup-pull, backup-list",
+        "create a second access key, switch, delete the old one (or use instance roles)",
+        "writer: new copies but no reading or deletion (example policy); reader: encrypted "
+        "archives, unreadable without the backup identity",
+    ),
+    SecretSpec(
         "AXIOM_METRICS_TOKEN",
         "bearer token for /api/v1/metrics",
         "token",

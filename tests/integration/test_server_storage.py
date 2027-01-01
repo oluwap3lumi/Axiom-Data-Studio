@@ -26,7 +26,7 @@ from axiom_runner.worker import Runner
 from tests import server_storage
 from tests.conftest import FIXTURES, TOKEN, drain
 from tests.integration.test_api_workflows import _import, _project
-from tests.integration.test_backup_restore import _populate, _snapshot
+from tests.integration.test_backup_restore import _populate, _snapshot, trust
 
 pytestmark = [
     pytest.mark.services,
@@ -66,7 +66,7 @@ def test_local_workspace_moves_to_server_storage_and_back(tmp_path: Path) -> Non
 
     server = server_storage.apply(_local(tmp_path, "server"), empty_database=True)
     assert server.database_url and server.object_store
-    restore_backup(archive, server)
+    restore_backup(archive, server, public_keys=trust(local))
     sstate = AppState.build(server)
     try:
         # Every referenced blob is in the bucket, not only in the new (empty) cache.
@@ -75,14 +75,16 @@ def test_local_workspace_moves_to_server_storage_and_back(tmp_path: Path) -> Non
         with _client(sstate) as c:
             assert _snapshot(c, ids) == before
         with pytest.raises(EngineError) as err:  # never restore over existing metadata
-            restore_backup(archive, replace(server, home=tmp_path / "again"))
+            restore_backup(
+                archive, replace(server, home=tmp_path / "again"), public_keys=trust(local)
+            )
         assert err.value.code == "restore_target_not_empty"
         archive2 = tmp_path / "server.zip"
         create_backup(server, archive2)  # PostgreSQL + S3 back to a local workspace
     finally:
         sstate.engine.dispose()
     back = _local(tmp_path, "back")
-    restore_backup(archive2, back)
+    restore_backup(archive2, back, public_keys=trust(server))
     bstate = AppState.build(back)
     with _client(bstate) as c:
         assert _snapshot(c, ids) == before

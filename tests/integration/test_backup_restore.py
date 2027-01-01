@@ -69,6 +69,11 @@ def _snapshot(client: TestClient, ids: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def trust(settings: Settings) -> list[str]:
+    """The backed-up deployment's public signing key, as an operator passes --public-key."""
+    return [signing.load_signer(settings, create=False).public_b64]
+
+
 def _target(settings: Settings, home: Path) -> Settings:
     """Restore target: a new directory (and, with server storage, a new empty database)."""
     return server_storage.apply(
@@ -92,7 +97,11 @@ def test_backup_restore_round_trip(
     )
 
     restored = _target(settings, tmp_path / "restored")
-    restore_backup(archive, restored)
+    result = restore_backup(archive, restored, public_keys=trust(settings))
+    assert result["signature_trusted"] and result["verification"]["ok"], result["verification"]
+    assert result["verification"]["count_mismatches"] == {}
+    assert result["verification"]["objects"]["checked"] == report.files - 1
+    assert result["audited"]
     state = AppState.build(restored)
     with TestClient(
         create_app(restored, state), headers={"Authorization": f"Bearer {TOKEN}"}
@@ -162,8 +171,10 @@ def test_admin_cli(
     target = _target(settings, tmp_path / "r")
     for name, value in server_storage.env_for(target).items():
         monkeypatch.setenv(name, value)
-    assert admin(["restore", str(archive), "--home", str(tmp_path / "r")]) == 0
-    assert admin(["restore", str(archive), "--home", str(tmp_path / "r")]) == 2  # not empty now
+    key = ["--public-key", trust(settings)[0]]
+    assert admin(["restore", str(archive), "--home", str(tmp_path / "r")]) == 1  # untrusted
+    assert admin(["restore", str(archive), "--home", str(tmp_path / "r"), *key]) == 0
+    assert admin(["restore", str(archive), "--home", str(tmp_path / "r"), *key]) == 2  # not empty
 
 
 def test_encrypted_backup_round_trip_and_fail_closed(
@@ -186,11 +197,18 @@ def test_encrypted_backup_round_trip_and_fail_closed(
     assert backup_crypto.is_encrypted(archive)
     assert not zipfile.is_zipfile(archive)
     assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("backup")) == [
-        "backup.zip.enc"
+        "backup.zip.enc",
+        "backup.zip.enc.sig.json",
     ]  # no plaintext copy left beside it
 
+    # ADR-028: without the key only the archive signature can be checked, and it is.
+    outer_only = verify_backup(archive, signing.trusted_keys(settings))
+    assert outer_only["contents_checked"] is False
+    assert outer_only["archive_signature"]["verified"] is True
+    bare = tmp_path / "bare.zip.enc"
+    bare.write_bytes(archive.read_bytes())  # copied without its signature
     with pytest.raises(EngineError) as no_key:
-        verify_backup(archive)
+        verify_backup(bare)
     assert no_key.value.code == "backup_key_required"
     other = tmp_path / "other.key"
     backup_crypto.generate_identity(other)
@@ -211,11 +229,14 @@ def test_encrypted_backup_round_trip_and_fail_closed(
     assert bad.value.code == "backup_corrupt"
 
     restored = _target(settings, tmp_path / "restored")
-    with pytest.raises(EngineError) as needs_key:
+    with pytest.raises(EngineError) as untrusted:  # the signature is checked first
         restore_backup(archive, restored)
+    assert untrusted.value.code == "backup_signature_required"
+    with pytest.raises(EngineError) as needs_key:
+        restore_backup(archive, restored, public_keys=trust(settings))
     assert needs_key.value.code == "backup_key_required"
     assert not (tmp_path / "restored").exists() or not any((tmp_path / "restored").iterdir())
-    restore_backup(archive, restored, identity)
+    restore_backup(archive, restored, identity, public_keys=trust(settings))
     assert not any(p.name.startswith(".axiom-decrypt-") for p in (tmp_path / "restored").iterdir())
     state = AppState.build(restored)
     with TestClient(
@@ -255,10 +276,14 @@ def test_admin_cli_encrypted(
     archive = tmp_path / "cli.zip.enc"
     assert admin(["backup", str(archive), "--home", str(settings.home)]) == 0
     assert json.loads(capsys.readouterr().out)["encrypted_for"]
-    assert admin(["verify", str(archive)]) == 2  # encrypted: the key is needed
-    assert admin(["verify", str(archive), "--identity", str(id_file)]) == 0
+    home = ["--home", str(settings.home)]
+    assert admin(["verify", str(archive), *home, "--require-signature"]) == 0  # archive signature
+    assert json.loads(capsys.readouterr().out)["contents_checked"] is False
+    assert admin(["verify", str(archive), "--identity", str(id_file), *home]) == 0
+    assert json.loads(capsys.readouterr().out)["contents_checked"] is True
     target = _target(settings, tmp_path / "r")
     for name, value in server_storage.env_for(target).items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("AXIOM_BACKUP_IDENTITY_FILE", str(id_file))
-    assert admin(["restore", str(archive), "--home", str(tmp_path / "r")]) == 0
+    key = ["--public-key", trust(settings)[0]]
+    assert admin(["restore", str(archive), "--home", str(tmp_path / "r"), *key]) == 0

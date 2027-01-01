@@ -203,14 +203,14 @@ Migrations live in `apps/api/src/axiom_api/persistence/migrations/versions/` and
 
 Procedure:
 
-1. `axiom-admin backup` (with `AXIOM_BACKUP_ENCRYPTION=required`), then `axiom-admin verify` the archive.
+1. `axiom-admin backup` (with `AXIOM_BACKUP_ENCRYPTION=required`), then `axiom-admin verify --require-signature` the archive.
 2. Stop the runners (queued jobs wait), install the new version everywhere.
 3. With `migrate.env`: `axiom-migrate`, then `axiom-migrate --check` and `axiom-admin database-check`.
 4. Start the API hosts, check `/api/v1/ready` shows `schema: true`, then start the runners.
 
 An API or runner of the new version that starts before step 3 refuses to run ("schema is at revision …; run axiom-migrate"). It changes nothing. The previous version keeps running until you stop it.
 
-Restore (`axiom-admin restore`) creates the schema with the migration URL and re-applies the grants. It refuses a database that already has tables.
+Restore (`axiom-admin restore`) creates the schema with the migration URL and re-applies the grants. It refuses a database that already has tables, refuses archives not signed by a trusted key, and checks the restored database and objects before reporting success. Full runbook: [backup-and-recovery.md](../operations/backup-and-recovery.md) §8.
 
 ## 9. Moving an existing deployment to separated roles
 
@@ -250,7 +250,7 @@ Axiom cannot see or enforce how the database stores data. For a team deployment:
   - provider snapshots, `pg_basebackup` copies and WAL archives contain everything Axiom stores, including encrypted connector secrets and hashed session tokens;
   - encrypt them (provider-managed keys, or `pgBackRest` / `WAL-G` encryption), restrict who may restore them, and keep them apart from Axiom's `AXIOM_SECRETS_KEY`;
   - replicas need the same TLS and `pg_hba` rules as the primary.
-- **Axiom's own backups** (`axiom-admin backup`) are encrypted for an offline key with `AXIOM_BACKUP_ENCRYPTION=required` ([ADR-020](../adr/ADR-020-encrypted-backups.md)). Test a restore regularly.
+- **Axiom's own backups** (`axiom-admin backup`) are encrypted for an offline key with `AXIOM_BACKUP_ENCRYPTION=required` ([ADR-020](../adr/ADR-020-encrypted-backups.md)). Test a restore regularly with `deploy/backup/restore-drill.sh` ([backup-and-recovery.md](../operations/backup-and-recovery.md) §9).
 - **Logs:** Axiom sends values as bound parameters, so statement *text* in the server log holds no data. PostgreSQL does log the parameters themselves next to logged statements by default (`log_parameter_max_length = -1`). If you log statements (`log_statement`, `log_min_duration_statement`), set `log_parameter_max_length = 0`, and keep `log_parameter_max_length_on_error = 0` (the default).
 
 ## 11. Extensions, permissions and SQL

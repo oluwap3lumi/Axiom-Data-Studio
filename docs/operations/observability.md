@@ -125,7 +125,7 @@ The series read from the database are then missing. Rules that need them simply 
 | `axiom_runner_cpu_seconds_total`, `axiom_runner_resident_memory_bytes` | counter, gauge | pool, runner | Each runner process (not its jobs) |
 | `axiom_runner_jobs_total`, `axiom_runner_object_store_errors_total`, `axiom_runner_db_errors_total` | counter | pool, runner, … | Counters from each runner |
 | `axiom_user_sessions_active`, `axiom_users_active` | gauge | window (`15m`, `24h`) | Signed-in sessions and active users (server mode) |
-| `axiom_ops_last_run_timestamp_seconds` | gauge | task, outcome | When backup, backup_verify and audit_verify last finished |
+| `axiom_ops_last_run_timestamp_seconds` | gauge | task, outcome | When backup, backup_verify, backup_offsite and audit_verify last finished |
 | `axiom_ops_last_run_success` | gauge | task | 1 if the latest run succeeded |
 | `axiom_backup_last_size_bytes` | gauge | | Size of the latest successful backup |
 
@@ -147,7 +147,7 @@ The alert thresholds assume these objectives. Change them to suit your workload,
 | API availability | 99.5% of requests answer without a 5xx over 30 days (error budget 0.5%) | `AxiomApiErrorBudgetBurnFast` (14.4× burn over 1 h and 5 min: 2% of the month's budget in an hour), `AxiomApiErrorBudgetBurnSlow` (6× over 6 h and 30 min) |
 | Interactive latency | p95 under 1.5 s. Uploads, downloads, exports, SQL runs, copilot messages and render requests are excluded | `AxiomApiHighLatency`, `AxiomApiVeryHighLatency` |
 | Job start | p95 queue delay under 5 minutes | `AxiomJobStartDelayHigh`, `AxiomJobQueueDelayHigh`, `AxiomJobQueueStalled` |
-| Backups | a successful backup at least every 24 h (alerting at 26 h) | `AxiomBackupFailed`, `AxiomBackupTooOld`, `AxiomBackupNeverSucceeded` |
+| Backups | a successful backup at least every 24 h (alerting at 26 h), copied off-site | `AxiomBackupFailed`, `AxiomBackupTooOld`, `AxiomBackupNeverSucceeded`, `AxiomBackupOffsiteFailed`, `AxiomBackupOffsiteTooOld` |
 | Audit integrity | the hash chain verified daily | `AxiomAuditChainBroken`, `AxiomAuditVerifyStale`, `AxiomAuditVerifyNeverRun` |
 
 The error-budget alerts need at least 100 requests in the hour (300 in 6 hours). Below that a handful of errors is not a meaningful rate; the individual errors are in the logs.
@@ -205,6 +205,8 @@ The error-budget alerts need at least 100 requests in the hour (300 in 6 hours).
 | AxiomBackupFailed | warning | data-operations | The latest backup failed |
 | AxiomBackupTooOld | critical | data-operations | No successful backup in 26 h |
 | AxiomBackupNeverSucceeded | warning | data-operations | No successful backup has ever been recorded (after 1 h) |
+| AxiomBackupOffsiteFailed | warning | data-operations | The latest off-site copy failed (ADR-028) |
+| AxiomBackupOffsiteTooOld | warning | data-operations | Off-site copies were made before, but none succeeded in 26 h |
 | AxiomBackupVerifyFailed | critical | data-operations | The latest backup verification failed |
 | AxiomAuditChainBroken | critical | security | The latest audit-chain verification failed |
 | AxiomAuditVerifyStale | warning | security | No successful audit verification in 26 h |
@@ -332,6 +334,14 @@ A release is running against a schema it was not built for.
 3. Run `systemctl start axiom-backup` once fixed, and check that the alert resolves.
 4. If the database itself was down, the failure could not be recorded. `AxiomBackupTooOld` still fires.
 
+#### AxiomBackupOffsiteFailed
+
+The local archive exists, but the copy that survives a site loss does not. Guide: [backup-and-recovery.md](backup-and-recovery.md).
+1. `journalctl -u axiom-backup`: the `offsite` part of the output and the error code (`offsite_unavailable`, `offsite_unsafe`, `offsite_unlocked`, `offsite_exists`, ...).
+2. `axiom-admin backup-offsite-check` shows versioning and Object Lock on the off-site bucket.
+3. Once fixed, copy the missed archive: `axiom-admin backup-push /var/backups/axiom/<archive>`. Existing copies are never replaced.
+4. `offsite_unlocked` means the bucket accepted the upload without the requested lock: treat that copy as deletable and fix the bucket before relying on it.
+
 #### AxiomBackupVerifyFailed
 
 The backup may be corrupt, tampered with or unreadable. Do not delete older backups.
@@ -388,7 +398,7 @@ This covers `AxiomSignInFailuresHigh`, `AxiomSignInLockouts`, `AxiomServiceToken
    - The dashboard has a headline row and then rows for the API, the database, jobs and runners, and storage and resources.
    - API restarts are marked as annotations.
 5. **Schedules.** Install `deploy/monitoring/systemd/axiom-backup.{service,timer}` and `axiom-audit-verify.{service,timer}`, then `systemctl enable --now axiom-backup.timer axiom-audit-verify.timer`.
-   - Verify backups on the restore-test machine with the backup private key and `AXIOM_DATABASE_URL` set, so the result is recorded.
+   - The unit backs up, copies off-site and prunes ([backup-and-recovery.md](backup-and-recovery.md)). Check contents with the monthly restore drill (`deploy/backup/restore-drill.sh`) on another machine, with the backup private key.
 6. **Proxy logs.** The nginx example writes `/var/log/nginx/axiom-access.log` in the `axiom_json` format.
 7. **Probes.** Use `/api/v1/live` for liveness and `/api/v1/ready` for readiness, with a probe timeout above `AXIOM_READY_TIMEOUT_S`.
 8. **Test an alert** after set-up: stop one runner of a pool that has queued jobs, and expect `AxiomNoRunnerForQueuedJobs` after 5 minutes.

@@ -185,6 +185,7 @@ def secret_values(settings: Settings) -> list[str]:
         settings.service_token,
         settings.oidc_client_secret,
         settings.s3_secret_access_key,
+        settings.backup_s3_secret_access_key,
         settings.secrets_key,
         *settings.secrets_previous_keys,
         settings.metrics_token,
